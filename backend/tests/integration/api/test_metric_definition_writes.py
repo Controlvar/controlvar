@@ -557,3 +557,223 @@ def test_a_draft_put_answers_422_for_a_lead_the_criteria_cannot_read(
     assert put.status_code == 422, put.text
     assert put.json()["detail"][0]["msg"] == route.DECISION_CRITERIA_LEAD_NOT_DECIDED
     assert _rows(db_session, created["id"])["Lead"].event_name == "purchase"
+
+
+# --- an earlier release decides nothing from a lead it reads as zero --------------------
+
+ABSOLUTE = {"target_effect": {"kind": "absolute", "value": 0.02}, "min_runtime_days": 7}
+RELATIVE = {"target_effect": {"kind": "relative", "value": 0.05}, "min_runtime_days": 7}
+ROPE = {"bayesian_enabled": True, "bayesian_config": {"rope": [-0.01, 0.01]}}
+#: A lead metric of each new setting (each with its placeholder).
+NEW_SETTINGS = {
+    "delay": {"delay_hours": 24},
+    "lookback": {"lookback_hours": 24},
+    "retention": RETENTION,
+}
+
+
+def _unchanged(db_session, created, name, **windows):
+    rows = _rows(db_session, created["id"])
+    for field, value in windows.items():
+        assert getattr(rows[name], field) == value, (field, rows[name])
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("setting", list(NEW_SETTINGS))
+def test_an_absolute_target_or_a_rope_is_refused_on_a_lead_with_a_new_setting(
+    admin_client, db_session, made, setting
+):
+    """A lead metric with a delay, a lookback or retention reads as zero in
+    every arm on an earlier release, where an absolute target or a ROPE is
+    met by zero against zero. A create with either answers 422 at
+    ``decision_criteria`` or ``bayesian_config``, and nothing is stored; a
+    relative target, no target and no ROPE are taken."""
+    from backend.app.api.v1.endpoints import experiments as route
+
+    lead = _metric("Lead", is_primary=True, **NEW_SETTINGS[setting])
+    before = db_session.query(Experiment).count()
+    _refused(
+        admin_client.post(f"{BASE}/", json=_body(lead, decision_criteria=ABSOLUTE)),
+        ["body", "decision_criteria"],
+        route.ABSOLUTE_TARGET_ON_NEW_SETTING,
+    )
+    _refused(
+        admin_client.post(f"{BASE}/", json=_body(lead, **ROPE)),
+        ["body", "bayesian_config"],
+        route.ROPE_ON_NEW_SETTING,
+    )
+    db_session.expire_all()
+    assert db_session.query(Experiment).count() == before
+    _create(admin_client, made, lead, decision_criteria=RELATIVE)
+    _create(admin_client, made, lead, decision_criteria={"min_runtime_days": 7})
+    _create(admin_client, made, lead, bayesian_enabled=True)
+    # A secondary metric's setting is not the lead's.
+    _create(
+        admin_client,
+        made,
+        _metric("Plain", is_primary=True),
+        _metric("Other", **NEW_SETTINGS[setting]),
+        decision_criteria=ABSOLUTE,
+        **ROPE,
+    )
+
+
+@pytest.mark.regression
+def test_a_draft_put_refuses_them_in_either_order_judging_the_lead_as_stored(
+    admin_client, db_session, made
+):
+    """A draft's PUT is judged on what it leaves (#2599): the lead as stored,
+    after a window left out is carried over and after a change of primary.
+    Metrics with a delay on the lead sent to a draft with an absolute target
+    or a ROPE, an absolute target or a ROPE sent to a draft whose lead has a
+    delay, the same lead sent without ``delay_hours`` (the old dashboard's
+    body, which keeps the stored delay) with an absolute target, and a change
+    of primary to a metric with a delay: each 422, nothing written."""
+    from backend.app.api.v1.endpoints import experiments as route
+
+    plain = _create(
+        admin_client, made, _metric("Lead", is_primary=True), decision_criteria=ABSOLUTE
+    )
+    _refused(
+        admin_client.put(
+            f"{BASE}/{plain['id']}",
+            json={"metrics": [_metric("Lead", is_primary=True, delay_hours=24)]},
+        ),
+        ["body", "decision_criteria"],
+        route.ABSOLUTE_TARGET_ON_NEW_SETTING,
+    )
+    _unchanged(db_session, plain, "Lead", delay_hours=None)
+    roped = _create(admin_client, made, _metric("Lead", is_primary=True), **ROPE)
+    _refused(
+        admin_client.put(
+            f"{BASE}/{roped['id']}",
+            json={"metrics": [_metric("Lead", is_primary=True, delay_hours=24)]},
+        ),
+        ["body", "bayesian_config"],
+        route.ROPE_ON_NEW_SETTING,
+    )
+    _unchanged(db_session, roped, "Lead", delay_hours=None)
+
+    delayed = _create(
+        admin_client, made, _metric("Lead", is_primary=True, delay_hours=24)
+    )
+    url = f"{BASE}/{delayed['id']}"
+    _refused(
+        admin_client.put(url, json={"decision_criteria": ABSOLUTE}),
+        ["body", "decision_criteria"],
+        route.ABSOLUTE_TARGET_ON_NEW_SETTING,
+    )
+    _refused(
+        admin_client.put(url, json={"bayesian_config": {"rope": [-0.01, 0.01]}}),
+        ["body", "bayesian_config"],
+        route.ROPE_ON_NEW_SETTING,
+    )
+    # Judged as stored: the delay the save leaves out is kept, so it counts.
+    _refused(
+        admin_client.put(
+            url,
+            json={
+                "metrics": [_metric("Lead", is_primary=True)],
+                "decision_criteria": ABSOLUTE,
+            },
+        ),
+        ["body", "decision_criteria"],
+        route.ABSOLUTE_TARGET_ON_NEW_SETTING,
+    )
+    db_session.expire_all()
+    stored = db_session.get(Experiment, uuid.UUID(delayed["id"]))
+    assert stored.decision_criteria is None
+    _unchanged(db_session, delayed, "Lead", delay_hours=24)
+    # Null clears the delay: then the absolute target is taken.
+    taken = admin_client.put(
+        url,
+        json={
+            "metrics": [_metric("Lead", is_primary=True, delay_hours=None)],
+            "decision_criteria": ABSOLUTE,
+        },
+    )
+    assert taken.status_code == 200, taken.text
+
+    # A change of primary to a metric with a delay.
+    two = _create(
+        admin_client,
+        made,
+        _metric("Lead", is_primary=True),
+        _metric("Later", delay_hours=24),
+        decision_criteria=ABSOLUTE,
+    )
+    _refused(
+        admin_client.put(
+            f"{BASE}/{two['id']}",
+            json={
+                "metrics": [
+                    _metric("Lead", is_primary=False),
+                    _metric("Later", is_primary=True),
+                ]
+            },
+        ),
+        ["body", "decision_criteria"],
+        route.ABSOLUTE_TARGET_ON_NEW_SETTING,
+    )
+
+
+@pytest.mark.regression
+def test_a_bandits_lead_cannot_have_a_delay_or_a_lookback(
+    admin_client, db_session, made
+):
+    """An earlier release counts a lead with a delay or a lookback as no
+    conversion, and a bandit allocates traffic by it (#2599). A bandit with
+    such a lead answers 422 at the lead's window on a create and on a PUT
+    that sends the metrics (a window left out is carried over), and at
+    ``optimization_type`` when a bandit is sent to a draft whose lead has
+    one; nothing is written. A secondary metric's window is taken."""
+    from backend.app.api.v1.endpoints import experiments as route
+
+    bandit = {"optimization_type": "thompson_sampling"}
+    before = db_session.query(Experiment).count()
+    for field in ("delay_hours", "lookback_hours"):
+        _refused(
+            admin_client.post(
+                f"{BASE}/",
+                json=_body(_metric("Lead", is_primary=True, **{field: 24}), **bandit),
+            ),
+            ["body", "metrics", 0, field],
+            route.BANDIT_LEAD_WITH_WINDOWS,
+        )
+    db_session.expire_all()
+    assert db_session.query(Experiment).count() == before
+
+    delayed = _create(
+        admin_client, made, _metric("Lead", is_primary=True, delay_hours=24)
+    )
+    _refused(
+        admin_client.put(f"{BASE}/{delayed['id']}", json=bandit),
+        ["body", "optimization_type"],
+        route.BANDIT_LEAD_WITH_WINDOWS,
+    )
+    db_session.expire_all()
+    stored = db_session.get(Experiment, uuid.UUID(delayed["id"]))
+    assert (
+        str(
+            getattr(stored.optimization_type, "value", stored.optimization_type)
+            or "fixed"
+        )
+        == "fixed"
+    )
+
+    allocating = _create(
+        admin_client,
+        made,
+        _metric("Lead", is_primary=True),
+        _metric("Later", delay_hours=24),
+        **bandit,
+    )
+    _refused(
+        admin_client.put(
+            f"{BASE}/{allocating['id']}",
+            json={"metrics": [_metric("Lead", is_primary=True, lookback_hours=24)]},
+        ),
+        ["body", "metrics", 0, "lookback_hours"],
+        route.BANDIT_LEAD_WITH_WINDOWS,
+    )
+    _unchanged(db_session, allocating, "Lead", lookback_hours=None)

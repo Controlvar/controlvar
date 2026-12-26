@@ -10,7 +10,7 @@ import copy
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from fastapi import (
@@ -134,7 +134,16 @@ from backend.app.services.experiment_service import (
     record_end_date,
     unarchive_refusal,
 )
-from backend.app.services.metric_definition import definition_lost
+from backend.app.services.metric_definition import (
+    ABSOLUTE_TARGET_ON_NEW_SETTING,
+    BANDIT_LEAD_WITH_WINDOWS,
+    ROPE_ON_NEW_SETTING,
+    WINDOW_FIELDS,
+    as_it_will_be_stored,
+    definition_lost,
+    holds_a_new_setting,
+)
+from backend.app.services.metric_definition import windows as metric_windows
 from backend.app.services.metric_kinds import (
     MEAN,
     PROPORTION,
@@ -645,51 +654,75 @@ BANDIT_LEAD_KIND_REFUSED = (
 )
 
 
-def _bandit_lead_refusal(loc: List[Any]) -> HTTPException:
+def _bandit_lead_refusal(loc: List[Any], message: str) -> HTTPException:
     """The 422 for a bandit's lead metric it cannot optimise, at *loc*."""
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail=[
-            {
-                "loc": ["body", *loc],
-                "msg": BANDIT_LEAD_KIND_REFUSED,
-                "type": "value_error",
-            }
-        ],
+        detail=[{"loc": ["body", *loc], "msg": message, "type": "value_error"}],
     )
 
 
-def _bandit_lead_position(optimization_type: Any, metrics: Any) -> Optional[int]:
-    """The position in *metrics* of the lead metric when the experiment is a
-    bandit and the bandit cannot optimise its lead (``known_kind`` neither a
-    proportion nor a mean: retention, #2599), else None."""
+def _metrics_as_stored(
+    experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent
+) -> List[Any]:
+    """The metrics an update leaves on *experiment*, as the write will store
+    them (#2599): the metrics the request sent, each window it left out
+    carried over from the stored metric of the same name
+    (``metric_definition.as_it_will_be_stored``), or the stored metrics when
+    it sent none. A check of the lead metric reads these, never the raw
+    request, so a save that leaves a stored delay out is judged with it."""
+    stored = list(experiment.metric_definitions or [])
+    if "metrics" not in fields_sent or experiment_in.metrics is None:
+        return stored
+    by_name = {metric.name: metric for metric in stored}
+    return [
+        SimpleNamespace(**as_it_will_be_stored(metric, by_name.get(metric.name)))
+        for metric in experiment_in.metrics
+    ]
+
+
+def _bandit_lead_problem(
+    optimization_type: Any, metrics: Any
+) -> Optional[Tuple[int, str, str]]:
+    """``(position, field, sentence)`` of the lead metric in *metrics* when
+    the experiment is a bandit and the bandit cannot allocate by its lead,
+    else None: a kind that is neither a proportion nor a mean (retention,
+    #2599) at its ``metric_type``; a delay or a lookback, which an earlier
+    release counts as no conversion, at that window."""
     if not _is_bandit(optimization_type):
         return None
     listed = list(metrics or [])
     lead = AnalysisService.lead_metric(SimpleNamespace(metric_definitions=listed))
-    if lead is None or known_kind(lead) in (PROPORTION, MEAN):
+    if lead is None:
         return None
-    return next(i for i, metric in enumerate(listed) if metric is lead)
+    position = next(i for i, metric in enumerate(listed) if metric is lead)
+    if known_kind(lead) not in (PROPORTION, MEAN):
+        return position, "metric_type", BANDIT_LEAD_KIND_REFUSED
+    for field, value in zip(WINDOW_FIELDS, metric_windows(lead)):
+        if value is not None:
+            return position, field, BANDIT_LEAD_WITH_WINDOWS
+    return None
 
 
 def _refuse_bandit_lead_create(experiment_in: ExperimentCreate) -> None:
-    """Refuse a new bandit whose lead metric it cannot optimise: 422 at that
-    metric's ``metric_type``."""
-    position = _bandit_lead_position(
+    """Refuse a new bandit whose lead metric it cannot allocate by: 422 at
+    that metric's ``metric_type``, or at its delay or lookback."""
+    problem = _bandit_lead_problem(
         experiment_in.optimization_type, experiment_in.metrics
     )
-    if position is not None:
-        raise _bandit_lead_refusal(["metrics", position, "metric_type"])
+    if problem is not None:
+        position, field, message = problem
+        raise _bandit_lead_refusal(["metrics", position, field], message)
 
 
 def _refuse_bandit_lead_update(
     experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent
 ) -> None:
     """Refuse an update whose result is a bandit with a lead metric it cannot
-    optimise: at the lead's ``metric_type`` when the request sent the
-    metrics, else at ``optimization_type``. Only a request that sends
-    ``metrics`` or ``optimization_type`` is judged (both are in
-    ``FIXED_AFTER_DRAFT``)."""
+    allocate by, the lead judged as stored (``_metrics_as_stored``): at the
+    lead's field when the request sent the metrics, else at
+    ``optimization_type``. Only a request that sends ``metrics`` or
+    ``optimization_type`` is judged (both are in ``FIXED_AFTER_DRAFT``)."""
     if not fields_sent & {"metrics", "optimization_type"}:
         return
     if "optimization_type" in fields_sent:
@@ -697,12 +730,14 @@ def _refuse_bandit_lead_update(
     else:
         optimization_type = experiment.optimization_type
     sent = "metrics" in fields_sent and experiment_in.metrics is not None
-    metrics = experiment_in.metrics if sent else experiment.metric_definitions
-    position = _bandit_lead_position(optimization_type, metrics)
-    if position is None:
+    problem = _bandit_lead_problem(
+        optimization_type, _metrics_as_stored(experiment, experiment_in, fields_sent)
+    )
+    if problem is None:
         return
-    loc = ["metrics", position, "metric_type"] if sent else ["optimization_type"]
-    raise _bandit_lead_refusal(loc)
+    position, field, message = problem
+    loc = ["metrics", position, field] if sent else ["optimization_type"]
+    raise _bandit_lead_refusal(loc, message)
 
 
 #: The 422 for decision criteria on a bandit experiment (#2598): the results
@@ -753,6 +788,13 @@ def _criteria_problem(
     lead = AnalysisService.lead_metric(
         SimpleNamespace(metric_definitions=list(metrics or []))
     )
+    # #2599: a lead that holds a new setting reads as zero in every arm on an
+    # earlier release, where an absolute target is met by zero against zero
+    # (a keep). Relative targets and none are not.
+    target = (criteria or {}).get("target_effect")
+    absolute = isinstance(target, dict) and target.get("kind") == "absolute"
+    if absolute and lead is not None and holds_a_new_setting(lead):
+        return ABSOLUTE_TARGET_ON_NEW_SETTING
     try:
         parse_criteria(criteria, proportion_lead=analysed_as_share(lead))
     except MetricKindRefused:
@@ -812,9 +854,9 @@ def _refuse_criteria_update(
         optimization_type = experiment_in.optimization_type
     else:
         optimization_type = experiment.optimization_type
-    metrics = experiment_in.metrics if "metrics" in fields_sent else None
-    if metrics is None:
-        metrics = experiment.metric_definitions
+    # The lead as the write will store it (#2599): a stored delay that the
+    # save leaves out is kept, so it is judged with it.
+    metrics = _metrics_as_stored(experiment, experiment_in, fields_sent)
     problem = _criteria_problem(criteria, optimization_type, metrics)
     if problem is None:
         return
@@ -824,6 +866,60 @@ def _refuse_criteria_update(
     if bandit_sent and "decision_criteria" not in fields_sent:
         raise _criteria_refusal(["optimization_type"], problem)
     raise _criteria_refusal(["decision_criteria"], problem)
+
+
+def _rope_of(config: Any) -> Any:
+    """The ``rope`` of a Bayesian config, sent (a model) or stored (a dict)."""
+    if config is None:
+        return None
+    if isinstance(config, dict):
+        return config.get("rope")
+    return getattr(config, "rope", None)
+
+
+def _rope_problem(config: Any, metrics: Any) -> Optional[str]:
+    """``ROPE_ON_NEW_SETTING`` when *config* has a ROPE and the lead metric of
+    *metrics* holds a new setting (#2599): an earlier release reads that lead
+    as zero in every arm, which a ROPE reads as equivalent (a stop). Else
+    None."""
+    if _rope_of(config) is None:
+        return None
+    lead = AnalysisService.lead_metric(
+        SimpleNamespace(metric_definitions=list(metrics or []))
+    )
+    if lead is not None and holds_a_new_setting(lead):
+        return ROPE_ON_NEW_SETTING
+    return None
+
+
+def _refuse_rope_create(experiment_in: ExperimentCreate) -> None:
+    """Refuse a new experiment whose Bayesian ROPE its lead metric cannot
+    carry (``_rope_problem``): 422 at ``bayesian_config``."""
+    problem = _rope_problem(experiment_in.bayesian_config, experiment_in.metrics)
+    if problem is not None:
+        raise _criteria_refusal(["bayesian_config"], problem)
+
+
+def _refuse_rope_update(
+    experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent: set
+) -> None:
+    """Refuse an update whose result has a Bayesian ROPE its lead metric, as
+    stored (``_metrics_as_stored``), cannot carry, in either order: a ROPE
+    sent to an experiment whose lead holds a new setting, or such metrics sent
+    to one with a stored ROPE. 422 at ``bayesian_config``. Only a request
+    that sends ``bayesian_config`` or ``metrics`` is judged (both are in
+    ``FIXED_AFTER_DRAFT``)."""
+    if not fields_sent & {"bayesian_config", "metrics"}:
+        return
+    if "bayesian_config" in fields_sent:
+        config = experiment_in.bayesian_config
+    else:
+        config = experiment.bayesian_config
+    problem = _rope_problem(
+        config, _metrics_as_stored(experiment, experiment_in, fields_sent)
+    )
+    if problem is not None:
+        raise _criteria_refusal(["bayesian_config"], problem)
 
 
 def _end_transaction_on_refusal(db: Session) -> None:
@@ -1248,8 +1344,10 @@ async def create_experiment(
     _refuse_bandit_lead_create(experiment_in)
 
     # Nor decision criteria, and the criteria can be read with the lead
-    # metric (#2598).
+    # metric (#2598); nor an absolute target or a ROPE on a lead that holds a
+    # new setting (#2599).
     _refuse_criteria_create(experiment_in)
+    _refuse_rope_create(experiment_in)
 
     # Every segment the rules name exists and is active (#440).
     refuse_unusable_segments(db, experiment_in.targeting_rules)
@@ -1838,8 +1936,10 @@ async def _apply_experiment_update(
         # Nor decision criteria, and the criteria can be read with the lead
         # metric, on the result too (#2598). Outside draft it judges nothing:
         # a request sending any of the three fields it reads was refused
-        # above (FIXED_AFTER_DRAFT).
+        # above (FIXED_AFTER_DRAFT). Nor an absolute target or a ROPE on a
+        # lead that holds a new setting, the lead judged as stored (#2599).
         _refuse_criteria_update(experiment, experiment_in, fields_sent)
+        _refuse_rope_update(experiment, experiment_in, fields_sent)
 
         # Every segment a draft is set to balance within exists and is
         # active (#448).

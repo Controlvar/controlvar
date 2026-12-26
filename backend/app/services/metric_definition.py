@@ -19,8 +19,13 @@ reserved placeholder as its ``event_name``, ``RESERVED_EVENT_NAME_PREFIX``
 followed by ``metric:`` and the row's own id, and its real event in
 ``definition`` (``{"event_name": ...}``). The tracking API refuses an event
 name with that prefix, so an earlier release, which counts the stored
-``event_name``, finds no event of such a metric: it shows the metric as zero,
-never as a count without its delay, and never as a ship or keep decision.
+``event_name``, finds no event of such a metric, never a count without its
+delay. For metrics set up in 0.54.0, an older release shows them as zero,
+never an error, and decides nothing from them: a lead metric that holds a new
+setting cannot carry an absolute target or a ROPE, and a bandit's lead cannot
+have a delay or a lookback (``ABSOLUTE_TARGET_ON_NEW_SETTING``,
+``ROPE_ON_NEW_SETTING``, ``BANDIT_LEAD_WITH_WINDOWS``), the settings zero
+against zero could meet.
 
 **Answers.** ``public_type`` and ``public_event`` are what a response, the
 audit log and the design etag read: the public type, and the real event (the
@@ -309,6 +314,54 @@ LOOKBACK_WITH_WINDOW = (
 GUARDRAIL_WITH_WINDOWS = (
     "A guardrail cannot be set on a metric with delay_hours or lookback_hours for now."
 )
+
+#: The refusals that keep an earlier release from deciding anything from a
+#: metric it reads as zero (#2599): a lead metric that holds a new setting
+#: (``holds_a_new_setting``) cannot carry an absolute target or a Bayesian
+#: ROPE, which zero against zero can meet, and a bandit cannot allocate by a
+#: lead with a delay or a lookback, which it would count as no conversion.
+#: Each sentence names what to send instead and promises no version.
+ABSOLUTE_TARGET_ON_NEW_SETTING = (
+    "decision_criteria cannot have an absolute target_effect when the lead "
+    "metric has delay_hours or lookback_hours or is a retention metric: send a "
+    "relative target_effect, or none."
+)
+ROPE_ON_NEW_SETTING = (
+    "bayesian_config cannot have a rope when the lead metric has delay_hours "
+    "or lookback_hours or is a retention metric: send rope: null."
+)
+BANDIT_LEAD_WITH_WINDOWS = (
+    "A bandit experiment's lead metric cannot have delay_hours or "
+    "lookback_hours: send them as null, or keep optimization_type fixed."
+)
+
+
+def holds_a_new_setting(metric: Any) -> bool:
+    """Whether *metric* (a stored row, or a request's metric as it will be
+    stored) uses a setting a release before #2599 does not read: a kind (a
+    retention metric, or a kind stored by a later part), a delay or a
+    lookback (``uses_a_new_setting``). Such a metric stores the placeholder,
+    and an earlier release reads it as zero in every arm. Never raises."""
+    kind = stored_kind(metric)
+    if kind is None:
+        mapped = stored_as(_field(metric, "metric_type"))
+        kind = mapped[1] if mapped is not None else None
+    delay, lookback = windows(metric)
+    return uses_a_new_setting(kind, delay, lookback)
+
+
+def as_it_will_be_stored(sent: Any, stored: Any) -> Dict[str, Any]:
+    """*sent* (a request's metric: a pydantic model, its unset fields left
+    out) as a draft's save will store it: every field it holds, and each
+    window it left out carried over from *stored*, the metric of the same
+    name (``carried_over``), each window None when neither has one. What a
+    check of the metrics an update leaves reads (#2599: judged as stored,
+    never as the raw request)."""
+    carried = carried_over(sent.model_dump(exclude_unset=True), stored)
+    return {
+        **sent.model_dump(),
+        **{field: carried.get(field) for field in WINDOW_FIELDS},
+    }
 
 
 def window_problem(

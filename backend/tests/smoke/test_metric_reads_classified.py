@@ -165,6 +165,9 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     (f"{_S}metric_definition.py::definition_lost", _EN, _H): (1, DEFINITION),
     (f"{_S}metric_definition.py::public_event", _EN, _H): (1, DEFINITION),
     (f"{_S}metric_definition.py::public_type", _MT, _H): (1, DEFINITION),
+    # Whether a metric holds a setting an earlier release does not read: its
+    # stored kind, else the kind its type is stored with (#2599).
+    (f"{_S}metric_definition.py::holds_a_new_setting", _MT, _H): (1, DEFINITION),
     # The frozen file: labels in each result, and metric_type_name itself.
     (f"{_S}sufficient_stats_analysis.py::binomial_metric_result", _MT, _A): (
         3,
@@ -212,8 +215,7 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     (f"{_S}experiment_service.py::_stored_kinds", _MT, _D): (1, WRITE),
     (f"{_S}experiment_service.py::_new_metric", _EN, _D): (1, WRITE),
     # A bandit's lead it cannot optimise: the 422's location.
-    (f"{_R}experiments.py::_refuse_bandit_lead_create", _MT, _L): (1, WRITE),
-    (f"{_R}experiments.py::_refuse_bandit_lead_update", _MT, _L): (1, WRITE),
+    (f"{_R}experiments.py::_bandit_lead_problem", _MT, _L): (1, WRITE),
     (f"{_S}library_metric_service.py::create_library_metric", _EN, _A): (1, WRITE),
     (f"{_S}library_metric_service.py::create_library_metric", _MT, _A): (1, WRITE),
     # A library metric's change: the public type and event it would have.
@@ -642,8 +644,9 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     # Decision criteria on a create and a draft's PUT: read with the lead's
     # kind, a share's absolute target bounded by 1 (#2598, #2599).
     (f"{_R}experiments.py::_criteria_problem", "analysed_as_share"): (1, CLASSIFY),
-    # A bandit's lead it can optimise (#2599): a proportion or a mean.
-    (f"{_R}experiments.py::_bandit_lead_position", _MK): (1, CHECK),
+    # A bandit's lead it can optimise (#2599): a proportion or a mean, with
+    # no delay and no lookback.
+    (f"{_R}experiments.py::_bandit_lead_problem", _MK): (1, CHECK),
     # The bandit's lead.
     (
         "backend/app/core/bandit_scheduler.py::BanditScheduler._primary_metric_events",

@@ -2265,9 +2265,9 @@ routes answer `500` too.
 still answered. The release that adds the columns writes none of them. From
 0.54.0 they hold each metric's delay, lookback and retention, and the event of
 a metric with one of those, whose own `event_name` is then a reserved
-placeholder: the downgrade loses them, and such a metric counts no event in
-the previous release. Start the previous release straight after the
-downgrade.
+placeholder: the downgrade loses them. For metrics set up in 0.54.0, an older
+release shows them as zero, never an error, and decides nothing from them.
+Start the previous release straight after the downgrade.
 
 Roll back to a specific revision:
 

@@ -28,7 +28,11 @@ new row), and ``services/library_metric_service.py``, which reads a library
 metric's windows through it; on the copy, whose models have no such columns,
 every read is None (no kind, no definition, no window) and every write sets
 a plain attribute that no statement stores, so the copy computes, stores and
-answers what the release before did.
+answers what the release before did. Its placeholder test
+(``metric_definition.is_placeholder``) answers False, for the release before
+had no placeholder: it reads a stored one as the plain event name it is,
+counts the events of that name (none can carry it) and never reads a metric
+as a lost definition.
 
 Each pattern is a whole statement and is found exactly once; if one is not
 found, the test that uses this says so rather than testing the wrong tree.
@@ -200,12 +204,22 @@ ADDED = {
             r'                "delay_hours",\n                "lookback_hours",\n'
         ),
     ),
+    # The placeholder test: the release before has none, so it reads a
+    # stored placeholder as the plain event name it is (REPLACEMENTS).
+    ("services", "metric_definition.py"): (
+        re.compile(
+            r"(?m)^    return isinstance\(name, str\) and "
+            r"name\.startswith\(RESERVED_EVENT_NAME_PREFIX\)\n"
+        ),
+    ),
 }
 #: What each removal in ``library_metric.py`` leaves in its place, in the
 #: order above: the docstring's line as it was, the sentence as it was, and
 #: the import as it was. The rest leave nothing. And #2599's P1: the type's
-#: description, the copied fields and the change's docstring as they were.
+#: description, the copied fields and the change's docstring as they were;
+#: and the placeholder test answering that no name is one.
 REPLACEMENTS = {
+    ("services", "metric_definition.py"): ("    return False\n",),
     ("models", "library_metric.py"): (
         "  metric is archived, never deleted.\n",
         "these names; the revision spells",

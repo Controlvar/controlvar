@@ -699,8 +699,9 @@ refuse, and nothing restores them: an upgrade afterwards adds every column
 empty. The release that adds them writes none of them. From 0.54.0 they hold
 each metric's delay, lookback and retention, and the event of a metric with
 one of those, whose own `event_name` is then a reserved placeholder: the
-downgrade loses them, and such a metric counts no event in the previous
-release. Once the downgrade has
+downgrade loses them. For metrics set up in 0.54.0, an older release shows
+them as zero, never an error, and decides nothing from them. Once the
+downgrade has
 committed, plan for every request that reads an experiment, a metric or a
 library metric to answer `500` until the API is rolled back: the release
 still serving answers `500` to the experiment list, to reading, creating,

@@ -1,17 +1,23 @@
 """The release before #2599's metrics meets their rows (#2599).
 
+For metrics set up in 0.54.0, an older release shows them as zero, never an
+error, and decides nothing from them. This file holds the release before to
+that, in two rehearsals.
+
 This tree writes, through its own API in a copy (``tree_profiles``), an
 experiment with a conversion metric with a delay (primary), a retention
 metric and a plain conversion metric, starts it, assigns users and tracks
 their purchases and visits. Then the release before (this tree without the
-metric kinds, ``metric_kinds_tree.without_the_metric_kinds``) reads them on
+metric kinds, ``metric_kinds_tree.without_the_metric_kinds``, whose
+placeholder test answers False as the release before had none) reads them on
 the same schema:
 
 * the experiment, the list and ``/results`` answer 200;
-* the delayed and the retention metric are zero in every arm, because their
-  stored ``event_name`` is the reserved placeholder that no tracked event can
-  carry, while the plain metric counts the same purchases as this release;
-* the recommendation is never to ship or to keep the control.
+* the delayed and the retention metric are counted, not refused or lost, and
+  are zero in each arm, because their stored ``event_name`` is the reserved
+  placeholder that no tracked event can carry, while the plain metric counts
+  every purchase;
+* the recommendation is never ``SHIP_VARIANT`` or ``KEEP_CONTROL``.
 
 Then the release before saves the draft clone of it as its dashboard would
 (``PUT`` with the metrics as it answered them) and clones it again, and this
@@ -21,6 +27,16 @@ and starting either answers 422.
 A placeholder stored as the real event name instead is what this guards
 against: the release before would then count the delayed metric's purchases
 without its delay.
+
+The second rehearsal sets up, through this tree's API, experiments whose lead
+metric has a delay, with decision criteria (a relative target, or none) and
+Bayesian analysis, on a fixed horizon and with sequential testing, left active
+or completed. The release before reads each lead with variants and zero in
+every arm, and never answers ``SHIP_VARIANT`` or ``KEEP_CONTROL`` (in the
+recommendation or the decision) or a Bayesian ``STOP_*``. An absolute target
+and a ROPE, which zero against zero meets, are refused by this tree; were
+either taken, the release before would read ``KEEP_CONTROL`` or
+``STOP_EQUIVALENT`` for it, and this fails.
 """
 
 from __future__ import annotations
@@ -31,6 +47,7 @@ import pytest
 from sqlalchemy import text
 
 from backend.app.services import metric_definition as md
+from backend.app.services.decision import KEEP_CONTROL, SHIP_VARIANT
 from backend.tests.integration.database import tree_profiles
 from backend.tests.integration.database.test_flag_environments_migration import (
     _insert_key,
@@ -155,14 +172,21 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
     )
     assert [a[0] for a in read] == [200, 200, 200], read
     results = read[2][1]
+    # Each arm of each metric, as the release before answers it: the two
+    # metrics with a new setting are counted (not refused, not lost) and are
+    # zero in every arm; the plain one counts every purchase.
     conversions = {
-        m["metric_name"]: sum(v["conversions"] for v in m["variants"])
+        m["metric_name"]: {v["variant_name"]: v["conversions"] for v in m["variants"]}
         for m in results["metrics"]
     }
     print(f"[previous release] conversions {conversions}")
-    assert conversions["Delayed"] == 0 and conversions["Retained"] == 0, conversions
-    assert conversions["Plain"] > 0, conversions
-    assert results["summary"]["recommendation"] not in ("SHIP", "KEEP_CONTROL")
+    for name in ("Delayed", "Retained"):
+        entry = _by_name(results["metrics"], "metric_name")[name]
+        assert entry.get("unavailable_reason") is None, entry
+        assert conversions[name] == {"control": 0, "treatment": 0}, conversions
+    assert sorted(conversions["Plain"]) == ["control", "treatment"], conversions
+    assert sum(conversions["Plain"].values()) == USERS, conversions
+    assert results["summary"]["recommendation"] not in (SHIP_VARIANT, KEEP_CONTROL)
 
     # The release before clones it and saves the clone as its dashboard does:
     # the metrics as it answered them, each with its stored event name (the
@@ -230,3 +254,184 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
         assert metrics["Plain"]["event_name"] == f"purchase_{suffix}"
         assert start_status == 422, start
         assert start["unavailable_reason"] == "metric_definition_lost"
+
+
+#: The criteria a lead with a delay may carry: a relative target, or none.
+#: A minimum runtime of 0 days, so nothing waits for the runtime.
+TARGETS = {
+    "relative": {"kind": "relative", "value": 0.05},
+    "no target": None,
+}
+#: Each decision path: a fixed horizon, or sequential testing.
+PATHS = {
+    "fixed": {"sequential_testing_enabled": False},
+    "sequential": {
+        "sequential_testing_enabled": True,
+        "sequential_testing_config": {"method": "msprt"},
+    },
+}
+#: What this tree refuses, as (fields, the 422's field, its sentence): an
+#: absolute target (above zero against zero's interval at 6 users an arm) and
+#: a ROPE wide enough to hold zero against zero at 6 users an arm.
+REFUSED = {
+    "absolute target": (
+        {
+            "decision_criteria": {
+                "target_effect": {"kind": "absolute", "value": 0.5},
+                "min_runtime_days": 0,
+            }
+        },
+        "decision_criteria",
+        md.ABSOLUTE_TARGET_ON_NEW_SETTING,
+    ),
+    "rope": (
+        {"bayesian_config": {"rope": [-0.5, 0.5]}},
+        "bayesian_config",
+        md.ROPE_ON_NEW_SETTING,
+    ),
+}
+#: What the release before must never answer for such a lead.
+DECIDED = (SHIP_VARIANT, KEEP_CONTROL)
+
+
+def _criteria_body(suffix: str, name: str, fields: dict) -> dict:
+    """An experiment whose lead metric has a delay, with Bayesian analysis
+    on and *fields* (its criteria, its path, a ROPE)."""
+    key = f"cri-{suffix}-{name.replace(' ', '-')}"
+    return {
+        "name": f"Criteria {suffix} {name}",
+        "key": key,
+        "experiment_type": "a_b",
+        "variants": [
+            {"name": "control", "is_control": True, "traffic_allocation": 50},
+            {"name": "treatment", "is_control": False, "traffic_allocation": 50},
+        ],
+        "metrics": [
+            {
+                "name": "Delayed",
+                "event_name": f"purchase_{suffix}",
+                "metric_type": "conversion",
+                "is_primary": True,
+                "delay_hours": 1,
+            },
+            {
+                "name": "Plain",
+                "event_name": f"purchase_{suffix}",
+                "metric_type": "conversion",
+            },
+        ],
+        "bayesian_enabled": True,
+        **fields,
+    }
+
+
+@pytest.mark.regression
+def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
+    test_db,
+    scratch_schema,
+    tmp_path,
+):
+    _at_head(test_db, CORE, BOOTSTRAPPED, scratch_schema, tmp_path)
+    older = _older(CORE, tmp_path, BEFORE_THIS)
+    this = tree_profiles.core_tree(tmp_path / "this-release")
+    user = _user(test_db, scratch_schema)
+    headers = {"Authorization": f"Bearer {_token(user)}"}
+    _, api_key = _insert_key(test_db, scratch_schema, user.id, "production")
+    suffix = uuid.uuid4().hex[:8]
+
+    cases = {}
+    for target, criteria in TARGETS.items():
+        for path, path_fields in PATHS.items():
+            for state in ("active", "completed"):
+                fields = {
+                    "decision_criteria": {
+                        "target_effect": criteria,
+                        "min_runtime_days": 0,
+                    },
+                    **path_fields,
+                }
+                cases[f"{target} {path} {state}"] = (fields, state)
+    for name, (fields, _, _) in REFUSED.items():
+        cases[name] = (fields, "active")
+    names = list(cases)
+    created = _answers(
+        this,
+        scratch_schema,
+        tmp_path,
+        [
+            [
+                "POST",
+                "/api/v1/experiments/",
+                headers,
+                _criteria_body(suffix, n, cases[n][0]),
+            ]
+            for n in names
+        ],
+    )
+    built = {}
+    for name, (status, body, _) in zip(names, created):
+        if name in REFUSED and status == 422:
+            _, field, message = REFUSED[name]
+            assert body["detail"] == [
+                {"loc": ["body", field], "msg": message, "type": "value_error"}
+            ], body
+            continue
+        # A refusal taken out lets the experiment be built: it then runs
+        # with the rest, and the release before decides from it.
+        assert status in (200, 201), (name, body)
+        built[name] = body
+    assert set(built) >= {n for n in names if n not in REFUSED}, sorted(built)
+
+    started, tracked, completed = [], [], []
+    for name, body in built.items():
+        url = f"/api/v1/experiments/{body['id']}"
+        key = _criteria_body(suffix, name, {})["key"]
+        started.append(["POST", f"{url}/start", headers, None])
+        for n in range(USERS):
+            user_id = f"cri-{suffix}-{name}-{n}"
+            tracked.append(
+                [
+                    "POST",
+                    "/api/v1/tracking/assign",
+                    {"X-API-Key": api_key},
+                    {"experiment_key": key, "user_id": user_id},
+                ]
+            )
+            tracked.append(
+                [
+                    "POST",
+                    "/api/v1/tracking/track",
+                    {"X-API-Key": api_key},
+                    {
+                        "experiment_key": key,
+                        "user_id": user_id,
+                        "event_type": f"purchase_{suffix}",
+                    },
+                ]
+            )
+        if cases[name][1] == "completed":
+            completed.append(["POST", f"{url}/complete", headers, None])
+    answered = _answers(this, scratch_schema, tmp_path, started + tracked + completed)
+    assert all(a[0] == 200 for a in answered), [a for a in answered if a[0] != 200][:3]
+
+    reads = []
+    for body in built.values():
+        results = f"/api/v1/results/{body['id']}"
+        reads.append(["GET", f"{results}?use_cache=false", headers, None])
+        reads.append(["GET", f"{results}/bayesian", headers, None])
+    read = _answers(older, scratch_schema, tmp_path, reads)
+    assert all(a[0] == 200 for a in read), [a for a in read if a[0] != 200][:3]
+    seen = {}
+    for index, name in enumerate(built):
+        results, bayesian = read[2 * index][1], read[2 * index + 1][1]
+        lead = _by_name(results["metrics"], "metric_name")["Delayed"]
+        arms = {v["variant_name"]: v["conversions"] for v in lead["variants"]}
+        summary = results["summary"]
+        decision = (summary.get("decision") or {}).get("verdict")
+        seen[name] = (summary["recommendation"], decision, bayesian.get("decision"))
+        assert lead.get("unavailable_reason") is None, (name, lead)
+        assert arms == {"control": 0, "treatment": 0}, (name, arms)
+    print(f"[previous release] decisions {seen}")
+    for name, (recommendation, decision, bayesian) in seen.items():
+        assert recommendation not in DECIDED and decision not in DECIDED, (name, seen)
+        assert not str(bayesian or "").startswith("STOP_"), (name, seen)
