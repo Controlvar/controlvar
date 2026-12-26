@@ -627,6 +627,9 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     (f"{EVENT_MATCHING}::metric_events", _AE): (1, DISPATCH),
     # A retention metric is marked as one (#2599).
     (f"{EVENT_MATCHING}::metric_events", _AK): (1, DISPATCH),
+    # Whether metric_events would refuse a window with no end, answered
+    # without raising for the interaction pair (#2599 fix round 1).
+    (f"{EVENT_MATCHING}::window_end_missing", _MK): (1, CHECK),
     # The results routes.
     (f"{_R}results.py::_compute_dimensional_breakdown", _AM): (1, CLASSIFY),
     (f"{_R}results.py::_compute_dimensional_breakdown", _ME): (1, READ),

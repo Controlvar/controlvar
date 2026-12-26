@@ -22,10 +22,10 @@ name with that prefix, so an earlier release, which counts the stored
 ``event_name``, finds no event of such a metric, never a count without its
 delay. For metrics set up in 0.54.0, an older release shows them as zero,
 never an error, and decides nothing from them: a lead metric that holds a new
-setting cannot carry an absolute target or a ROPE, and a bandit's lead cannot
-have a delay or a lookback (``ABSOLUTE_TARGET_ON_NEW_SETTING``,
-``ROPE_ON_NEW_SETTING``, ``BANDIT_LEAD_WITH_WINDOWS``), the settings zero
-against zero could meet.
+setting (``holds_a_new_setting``) cannot carry an absolute target or a ROPE,
+and a bandit's lead cannot have a delay or a lookback
+(``BANDIT_LEAD_WITH_WINDOWS``; the experiment routes refuse the other two),
+the settings zero against zero could meet.
 
 **Answers.** ``public_type`` and ``public_event`` are what a response, the
 audit log and the design etag read: the public type, and the real event (the
@@ -315,21 +315,12 @@ GUARDRAIL_WITH_WINDOWS = (
     "A guardrail cannot be set on a metric with delay_hours or lookback_hours for now."
 )
 
-#: The refusals that keep an earlier release from deciding anything from a
-#: metric it reads as zero (#2599): a lead metric that holds a new setting
-#: (``holds_a_new_setting``) cannot carry an absolute target or a Bayesian
-#: ROPE, which zero against zero can meet, and a bandit cannot allocate by a
-#: lead with a delay or a lookback, which it would count as no conversion.
-#: Each sentence names what to send instead and promises no version.
-ABSOLUTE_TARGET_ON_NEW_SETTING = (
-    "decision_criteria cannot have an absolute target_effect when the lead "
-    "metric has delay_hours or lookback_hours or is a retention metric: send a "
-    "relative target_effect, or none."
-)
-ROPE_ON_NEW_SETTING = (
-    "bayesian_config cannot have a rope when the lead metric has delay_hours "
-    "or lookback_hours or is a retention metric: send rope: null."
-)
+#: The refusal that keeps an earlier release from allocating traffic by a
+#: metric it reads as zero (#2599): a bandit cannot allocate by a lead with a
+#: delay or a lookback, which it would count as no conversion. The absolute
+#: target's and the ROPE's refusals (a lead that holds a new setting) are the
+#: experiment routes', beside the criteria they refuse. Each sentence names
+#: what to send instead and promises no version.
 BANDIT_LEAD_WITH_WINDOWS = (
     "A bandit experiment's lead metric cannot have delay_hours or "
     "lookback_hours: send them as null, or keep optimization_type fixed."

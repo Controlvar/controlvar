@@ -135,9 +135,7 @@ from backend.app.services.experiment_service import (
     unarchive_refusal,
 )
 from backend.app.services.metric_definition import (
-    ABSOLUTE_TARGET_ON_NEW_SETTING,
     BANDIT_LEAD_WITH_WINDOWS,
-    ROPE_ON_NEW_SETTING,
     WINDOW_FIELDS,
     as_it_will_be_stored,
     definition_lost,
@@ -762,6 +760,22 @@ DECISION_CRITERIA_LEAD_NOT_DECIDED = (
     "decision_criteria cannot be read with this experiment's lead metric: the "
     "results do not decide from a metric of its kind, or from one whose "
     "definition was lost."
+)
+#: The refusals that keep an earlier release from deciding anything from a
+#: lead it reads as zero in every arm (#2599): a lead metric that holds a
+#: new setting (``metric_definition.holds_a_new_setting``) cannot carry an
+#: absolute target or a Bayesian ROPE, which zero against zero meets. The
+#: window fields are named from ``metric_definition.WINDOW_FIELDS``. Each
+#: sentence names what to send instead and promises no version.
+_DELAY, _LOOKBACK = WINDOW_FIELDS
+ABSOLUTE_TARGET_ON_NEW_SETTING = (
+    "decision_criteria cannot have an absolute target_effect when the lead "
+    f"metric has {_DELAY} or {_LOOKBACK} or is a retention metric: send a "
+    "relative target_effect, or none."
+)
+ROPE_ON_NEW_SETTING = (
+    f"bayesian_config cannot have a rope when the lead metric has {_DELAY} or "
+    f"{_LOOKBACK} or is a retention metric: send rope: null."
 )
 
 

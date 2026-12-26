@@ -79,6 +79,7 @@ from backend.app.services.metric_kinds import (
     MetricKindRefused,
     analysis_event_name,
     analysis_kind,
+    known_kind,
 )
 
 logger = logging.getLogger(__name__)
@@ -174,6 +175,19 @@ def metric_events(metric: Any, at: Optional[datetime] = None) -> Optional[Metric
                 RETENTION if retention else None
             )
     return MetricEvents(name, window, delay, lookback, retention, until)
+
+
+def window_end_missing(metric: Any, at: Optional[datetime] = None) -> bool:
+    """Whether ``metric_events`` refuses *metric* with ``WINDOW_NOT_COMPUTED``
+    (#2599): it has a lookback or is a retention metric, and when its
+    experiment's counting stopped is not recorded (paused, or archived
+    without an end date). The check that answers that in place of catching
+    the refusal, for a reader with no ``try`` (the interaction pair). Never
+    raises: a kind that cannot be read is no retention here."""
+    _, lookback = metric_windows(metric)
+    if lookback is None and known_kind(metric) != RETENTION:
+        return False
+    return _counting_stopped(metric, at) is None
 
 
 def _counting_stopped(metric: Any, at: Optional[datetime]) -> Optional[datetime]:

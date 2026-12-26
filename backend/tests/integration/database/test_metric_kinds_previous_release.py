@@ -46,6 +46,7 @@ import uuid
 import pytest
 from sqlalchemy import text
 
+from backend.app.api.v1.endpoints import experiments as route
 from backend.app.services import metric_definition as md
 from backend.app.services.decision import KEEP_CONTROL, SHIP_VARIANT
 from backend.tests.integration.database import tree_profiles
@@ -282,12 +283,12 @@ REFUSED = {
             }
         },
         "decision_criteria",
-        md.ABSOLUTE_TARGET_ON_NEW_SETTING,
+        route.ABSOLUTE_TARGET_ON_NEW_SETTING,
     ),
     "rope": (
         {"bayesian_config": {"rope": [-0.5, 0.5]}},
         "bayesian_config",
-        md.ROPE_ON_NEW_SETTING,
+        route.ROPE_ON_NEW_SETTING,
     ),
 }
 #: What the release before must never answer for such a lead.
