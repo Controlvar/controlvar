@@ -229,8 +229,10 @@ def test_null_is_refused_where_a_field_has_no_empty_value(field):
     assert (error["type"], error["msg"]) == ("value_error", f"{field} cannot be null")
 
 
-@pytest.mark.parametrize("field", ["description", WINDOW])
-def test_null_clears_the_description_and_the_window(field):
+@pytest.mark.parametrize(
+    "field", ["description", WINDOW, "delay_hours", "lookback_hours", "definition"]
+)
+def test_null_clears_a_field_that_has_an_empty_value(field):
     change = LibraryMetricUpdate.model_validate({field: None})
     assert change.model_dump(exclude_unset=True) == {field: None}
 

@@ -221,6 +221,33 @@ def test_a_ratio_is_stored_copied_and_answered_by_its_numerator(
     _never_a_placeholder(entry.new_value)
 
 
+@pytest.mark.regression
+def test_a_library_ratio_s_definition_cannot_be_cleared(admin_client, made):
+    """``null`` clears a library metric's definition only with a change to a
+    type that has none; a retention metric's delay is held the same way."""
+    retention = {
+        "event_name": "open",
+        "metric_type": "retention",
+        "delay_hours": 168,
+        "conversion_window_hours": 24,
+    }
+    for sent, field, message in (
+        (RATIO, "definition", md.RATIO_NEEDS_DEFINITION),
+        (retention, "delay_hours", None),
+    ):
+        library = admin_client.post(
+            LIBRARY, json={"name": f"N {uuid.uuid4().hex[:8]}", **sent}
+        )
+        assert library.status_code == 201, library.text
+        path = f"{LIBRARY}/{library.json()['id']}"
+        made.append(uuid.UUID(library.json()["id"]))
+        _refused(admin_client.patch(path, json={field: None}), ["body", field], message)
+        assert admin_client.get(path).json()[field] == sent[field]
+    counted = admin_client.patch(path, json={"metric_type": "count", field: None})
+    assert counted.status_code == 200, counted.text
+    assert counted.json()[field] is None
+
+
 # --- M20: a draft's PUT ----------------------------------------------------------------
 
 

@@ -79,6 +79,12 @@ text = "conversions is still the number of users who sent the metric's event, an
 by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_export_leaves_the_rate_empty_for_a_revenue_primary"]
 
 [[unit]]
+text = "For a ratio metric (beta) conversion_rate is empty too: its mean in /results is a ratio of two totals, and its p_value there is a permutation test's."
+by = [
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_or_refuses_a_stored_ratio_metric",
+]
+
+[[unit]]
 text = "p_value is the unadjusted p-value, while is_significant is decided on the corrected one."
 by = ["test:backend/tests/unit/services/test_export_columns_and_rules.py::test_p_value_is_unadjusted_and_significance_is_decided_on_the_corrected_one"]
 
@@ -356,8 +362,9 @@ by = [
 ]
 
 [[unit]]
-text = "conversion_rate | float | Conversion rate [0, 1] (mean in /results); empty when the primary metric is a revenue, count, duration or custom metric"
+text = "conversion_rate | float | Conversion rate [0, 1] (mean in /results); empty when the primary metric is a revenue, count, duration, custom or ratio metric"
 by = [
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_or_refuses_a_stored_ratio_metric",
     "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
     "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_export_leaves_the_rate_empty_for_a_revenue_primary",
 ]

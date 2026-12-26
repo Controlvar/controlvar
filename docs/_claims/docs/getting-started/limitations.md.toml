@@ -159,17 +159,18 @@ by = [
 ]
 
 [[unit]]
-text = "The average time one event takes, such as page load time | A duration metric is each user's total of its events' values, 0 for a user with none, averaged over every assigned user: a variant whose users send the event less often reads as less time. No metric averages over events rather than users."
+text = "The average time one event takes, such as page load time | A duration metric is each user's total of its events' values, 0 for a user with none, averaged over every assigned user: a variant whose users send the event less often reads as less time."
 by = [
     "test:backend/tests/unit/services/test_value_metrics_per_user.py::test_a_duration_is_time_per_assigned_user_not_per_event",
     "test:backend/tests/unit/services/test_revenue_per_user_routing.py::test_the_results_analyse_every_type_but_conversion_as_a_mean",
 ]
 
 [[unit]]
-text = "A ratio metric (revenue per order, clicks per session) | There is no ratio metric type. Metric types are conversion, revenue, count, duration and custom, each averaged over assigned users: see the row on the average time one event takes. Revenue per order can only be computed outside the platform."
+text = "A ratio metric (beta; revenue per order, clicks per session) as a guardrail, a bandit's lead metric or a segment's result | A ratio metric is one total over another, each a count of an event or a sum of its values, and the results, the export, and the sequential and Bayesian analyses of a ratio lead metric compute it. As a guardrail or a bandit's lead metric it answers 422, as do GET /api/v1/results/{experiment_id}/segments/{segment_id} and GET /api/v1/results/{experiment_id}/sample-size for it."
 by = [
-    "test:backend/tests/unit/services/test_value_metrics_per_user.py::test_every_metric_type_is_classified",
-    "test:backend/tests/unit/services/test_value_metrics_per_user.py::test_the_mean_types_are_every_type_but_conversion",
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_ratio_is_refused_where_it_cannot_be_read",
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_ratio_is_stored_copied_and_answered_by_its_numerator",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_or_refuses_a_stored_ratio_metric",
 ]
 
 [[unit]]
