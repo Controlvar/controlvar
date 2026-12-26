@@ -1785,3 +1785,77 @@ def test_no_path_can_send_a_status_read_or_a_cancel():
 )
 def test_the_request_check_refuses_each_way_round_it(planted):
     assert request_problems(planted) != []
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "status, code",
+    [
+        pytest.param(
+            {
+                "state": "FAILED",
+                "error": {"error_code": "BAD_REQUEST", "message": SENTINEL},
+                "sql_state": "22018",
+            },
+            C.UNRECOGNISED_WAREHOUSE_ERROR,
+            id="real:22018",
+        ),
+        pytest.param(
+            {
+                "state": "FAILED",
+                "error": {"error_code": "BAD_REQUEST", "message": SENTINEL},
+                "sql_state": "42501",
+            },
+            C.PERMISSION_DENIED,
+            id="real:42501",
+        ),
+        pytest.param(
+            {
+                "state": "FAILED",
+                "error": {"error_code": "BAD_REQUEST", "message": SENTINEL},
+                "sql_state": "42P01",
+            },
+            C.OBJECT_NOT_FOUND,
+            id="real:42P01",
+        ),
+        pytest.param(
+            {
+                "state": "FAILED",
+                "error": {"error_code": "BAD_REQUEST", "message": SENTINEL},
+                "sql_state": "42000",
+            },
+            C.UNRECOGNISED_WAREHOUSE_ERROR,
+            id="real:42000",
+        ),
+        pytest.param(
+            {
+                "state": "FAILED",
+                "error": {
+                    "error_code": "BAD_REQUEST",
+                    "message": SENTINEL,
+                    "sql_state": "42501",
+                },
+            },
+            C.UNRECOGNISED_WAREHOUSE_ERROR,
+            id="old-shape:42501",
+        ),
+    ],
+)
+def test_a_refused_statement_maps_by_the_sql_state_where_a_workspace_sends_it(
+    status, code, caplog
+):
+    """A real workspace sends a refused statement's SQL state in
+    ``status.sql_state``; ``status.error`` holds only ``error_code`` and
+    ``message``.  These answers are written out here rather than built by the
+    fake, so the fake and the connector cannot agree on a shape no workspace
+    sends; a SQL state inside ``status.error`` is not read."""
+    caplog.set_level(logging.DEBUG)
+    w = world(submit=[(200, {"statement_id": STATEMENT_ID, "status": status})])
+    with pytest.raises(WarehouseError) as err:
+        w.adapter.run_query(metric_query(), w.deadline())
+    assert err.value.code is code
+    assert err.value.vendor_code == "BAD_REQUEST"
+    assert err.value.http_status is None
+    for surface in (*_surfaces(err.value), caplog.text):
+        assert SENTINEL not in surface
+    assert w.kinds() == ["token", "submit"]

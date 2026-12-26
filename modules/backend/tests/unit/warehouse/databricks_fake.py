@@ -1,10 +1,10 @@
 """A Databricks written from the vendor's documentation, for the connector's tests.
 
-Nothing here was recorded.  Every answer is built from the documentation of
-the Statement Execution API (``/api/2.0/sql/statements``) and of OAuth
-machine-to-machine sign-in (``/oidc/v1/token``), as read before any real
-workspace was used.  The check against a real warehouse records real answers,
-which then replace these; until it has run, a test that passes against this
+Almost every answer here is built from the documentation of the Statement
+Execution API (``/api/2.0/sql/statements``) and of OAuth machine-to-machine
+sign-in (``/oidc/v1/token``), as read before any real workspace was used.  The
+one exception is a refused statement (:func:`failed`), whose shape is the one a
+real workspace answered with.  A test that passes against the rest of this
 fake shows that the connector does what the documentation describes, not that
 Databricks does.
 
@@ -135,10 +135,18 @@ def succeeded(
 
 
 def failed(sql_state: Optional[str] = None, error_code: str = "BAD_REQUEST") -> Answer:
-    error: Dict[str, Any] = {"error_code": error_code, "message": SENTINEL}
+    """A ``FAILED`` statement, in the shape a real workspace answers with.
+
+    The SQL state, when there is one, is ``status.sql_state``, beside
+    ``status.error``, which holds only ``error_code`` and ``message``.
+    """
+    status: Dict[str, Any] = {
+        "state": "FAILED",
+        "error": {"error_code": error_code, "message": SENTINEL},
+    }
     if sql_state is not None:
-        error["sql_state"] = sql_state
-    return 200, statement("FAILED", status={"state": "FAILED", "error": error})
+        status["sql_state"] = sql_state
+    return 200, statement("FAILED", status=status)
 
 
 def api_error(status: int, error_code: str = "BAD_REQUEST") -> Answer:
