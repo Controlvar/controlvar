@@ -466,13 +466,13 @@ def decode_result(
 
 def error_for_failed(answer: Mapping[str, Any]) -> WarehouseError:
     """Our code for a ``FAILED`` statement: its SQLSTATE, else unrecognised."""
-    error = _mapping(_mapping(answer.get("status")).get("error"))
-    state = error.get("sql_state")
+    status = _mapping(answer.get("status"))
+    state = status.get("sql_state")
     mapped = SQLSTATE_CODES.get(state) if isinstance(state, str) else None
     return WarehouseError(
         mapped or _C.UNRECOGNISED_WAREHOUSE_ERROR,
         warehouse=WAREHOUSE,
-        vendor_code=error.get("error_code"),
+        vendor_code=_mapping(status.get("error")).get("error_code"),
     )
 
 
