@@ -69,7 +69,7 @@ function App() {
 }
 ```
 
-The API refuses the browser's calls unless your app's origin is allowed: add it to the server's
+The browser blocks the API's responses unless your app's origin is allowed: add it to the server's
 `CORS_ORIGINS` ([Environment setup](../getting-started/environment-setup.md#security-settings)).
 
 ### Provider Props

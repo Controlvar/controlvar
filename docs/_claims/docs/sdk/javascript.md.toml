@@ -232,7 +232,7 @@ by = [
 ]
 
 [[unit]]
-text = "In a browser, the API refuses the SDK's calls unless your app's origin is allowed: add it to the server's CORS_ORIGINS (Environment setup)."
+text = "In a browser, the browser blocks the API's responses unless your app's origin is allowed: add it to the server's CORS_ORIGINS (Environment setup)."
 by = [
     "test:backend/tests/unit/core/test_cors_origin_normalisation.py::test_a_backend_cors_origins_entry_with_a_slash_gets_allow_origin",
     "test:backend/tests/smoke/test_wiring.py::TestCORSWiring::test_unknown_origin_does_not_get_acao",

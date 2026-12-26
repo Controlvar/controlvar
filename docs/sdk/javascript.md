@@ -129,8 +129,8 @@ The constructor throws a plain `Error` (`apiKey is required` / `apiUrl is requir
 required field is missing, when `evaluation` is not `'server'` or `'local'`, and when
 `evaluation: 'local'` is used in a browser.
 
-In a browser, the API refuses the SDK's calls unless your app's origin is allowed: add it to the
-server's `CORS_ORIGINS` ([Environment setup](../getting-started/environment-setup.md#security-settings)).
+In a browser, the browser blocks the API's responses unless your app's origin is allowed: add it
+to the server's `CORS_ORIGINS` ([Environment setup](../getting-started/environment-setup.md#security-settings)).
 
 ### `UserContext`
 
