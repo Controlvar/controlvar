@@ -282,21 +282,25 @@ def _data_array(answer: Any) -> Any:
 
 
 def _failed_answers(recorder: Any) -> Dict[str, Any]:
-    """Each FAILED answer recorded so far: its API code and whether it has a SQLSTATE."""
+    """Each FAILED answer recorded so far: its API code (``status.error.error_code``),
+    its SQL state (``status.sql_state``, where a FAILED answer carries it), and
+    whether ``status.error`` carries a SQL state as well."""
     answers: List[Dict[str, Any]] = []
     for exchange in recorder.exchanges:
         body = exchange.get("body")
         if not isinstance(body, dict) or statement_state(body) != "FAILED":
             continue
         status = body.get("status")
-        error = status.get("error") if isinstance(status, dict) else None
+        status = status if isinstance(status, dict) else {}
+        error = status.get("error")
         error = error if isinstance(error, dict) else {}
         answers.append(
             {
                 "check": exchange.get("check"),
                 "error_code": error.get("error_code"),
-                "has_sql_state": "sql_state" in error,
-                "sql_state": error.get("sql_state"),
+                "has_sql_state": "sql_state" in status,
+                "sql_state": status.get("sql_state"),
+                "error_has_sql_state": "sql_state" in error,
             }
         )
     return {

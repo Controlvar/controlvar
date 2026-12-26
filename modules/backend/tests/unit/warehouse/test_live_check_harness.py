@@ -2416,3 +2416,42 @@ def test_the_cold_start_fallback_statement_gets_the_full_wait(live_dbx, cold):
     assert warehouse_test["wait_timeout"] == "20s"
     assert fallback["wait_timeout"] == "20s"
     assert fallback["on_wait_timeout"] == "CANCEL"
+
+
+@pytest.mark.regression
+def test_the_engine_facts_read_a_failed_answers_sql_state_from_its_status(tmp_path):
+    """A FAILED answer carries its SQL state at ``status.sql_state``, and
+    ``status.error`` holds only the API code and a message.  The answer is
+    written out here in that shape, not built by the fake."""
+    from modules.backend.tests.live_warehouse import test_databricks_live as live
+
+    recorder = _dbx_recorder(tmp_path)
+    recorder.add_exchange(
+        {
+            "check": "dbx_missing_grant",
+            "request": {
+                "method": "POST",
+                "host": dbx_fake.HOST,
+                "path": STATEMENTS_PATH,
+                "wait_timeout": "20s",
+                "on_wait_timeout": "CANCEL",
+            },
+            "status": 200,
+            "label": "x",
+            "body": {
+                "statement_id": dbx_fake.STATEMENT_ID,
+                "status": {
+                    "state": "FAILED",
+                    "sql_state": "42501",
+                    "error": {"error_code": "BAD_REQUEST", "message": "refused"},
+                },
+            },
+        }
+    )
+    facts = live._failed_answers(recorder)
+    assert facts["failed"] == 1
+    assert facts["with_sql_state"] == 1, facts
+    (answer,) = facts["answers"]
+    assert answer["sql_state"] == "42501"
+    assert answer["error_has_sql_state"] is False
+    assert answer["error_code"] == "BAD_REQUEST"
