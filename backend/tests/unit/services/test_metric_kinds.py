@@ -138,6 +138,42 @@ def test_a_lost_definition_is_refused_with_its_own_reason():
     assert mk.analysis_event_name(delayed) == "purchase"
 
 
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "metric_type, analysis",
+    [
+        ("revenue", "mean"),
+        ("count", "mean"),
+        ("duration", "mean"),
+        ("custom", "mean"),
+        ("conversion", "proportion"),
+        ("retention", "proportion"),
+        ("ratio", "proportion"),
+        ("mystery", "proportion"),
+    ],
+)
+def test_an_entry_the_results_refuse_names_the_kind_its_type_reads_as(
+    metric_type, analysis
+):
+    """A refused metric's entry answers ``analysis`` ``mean`` for a mean type
+    (a revenue metric with a lookback on a paused experiment), never the
+    schema's default; any other type, a kind not analysed included, carries
+    no analysis and answers the default. No variants either way (#2599)."""
+    from backend.app.schemas.results import MetricResult
+    from backend.app.services.analysis_service import AnalysisService
+
+    metric = _metric(metric_type, is_primary=True, lower_is_better=False)
+    refusal = mk.MetricKindRefused.window_not_computed(metric_type)
+    entry = AnalysisService._unavailable_result(metric, refusal)
+    assert (
+        entry["variants"] == []
+        and entry["unavailable_reason"] == mk.WINDOW_NOT_COMPUTED
+    )
+    assert ("analysis" in entry) is (analysis == "mean"), entry
+    assert MetricResult.model_fields["analysis"].default == "proportion"
+    assert entry.get("analysis", "proportion") == analysis
+
+
 def test_results_kind_and_the_share_lead():
     """The results compute a proportion, a mean and retention, and refuse
     the rest; the criteria read a proportion and retention as a share."""

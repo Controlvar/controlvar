@@ -36,7 +36,12 @@ from backend.app.services.event_matching import (
     converting_user_ids,
     metric_events,
 )
-from backend.app.services.metric_kinds import PROPORTION, known_kind
+from backend.app.services.metric_kinds import (
+    PROPORTION,
+    WINDOW_NOT_COMPUTED,
+    MetricKindRefused,
+    known_kind,
+)
 from backend.app.services.sufficient_stats_analysis import adjusted_p_values
 
 #: How many of the smaller experiment's assignments are streamed per fetch,
@@ -59,6 +64,10 @@ REASON_SENTENCES = {
     ia.NOT_A_PROPORTION_METRIC: (
         "its primary metric is not a conversion metric; only conversion "
         "metrics are tested."
+    ),
+    ia.METRIC_WINDOW_NOT_COMPUTED: (
+        "its primary metric's lookback is not computed while the experiment is "
+        "paused, or archived without an end date."
     ),
     ia.NO_CONTROL_VARIANT: "the experiment has no control variant.",
     ia.TOO_FEW_SHARED_USERS: (
@@ -438,6 +447,7 @@ class InteractionDetectionService:
         }
 
         reason: Optional[str] = None
+        events = None
         if same_group:
             reason = ia.MUTUAL_EXCLUSION_GROUP
         elif not in_both:
@@ -446,12 +456,25 @@ class InteractionDetectionService:
             reason = ia.NO_METRIC
         elif not _is_proportion(metric):
             reason = ia.NOT_A_PROPORTION_METRIC
-        elif control is None:
-            reason = ia.NO_CONTROL_VARIANT
+        else:
+            try:
+                events = metric_events(metric)
+            except MetricKindRefused as refusal:
+                # A conversion metric with a lookback while the experiment is
+                # paused, or archived without an end date, has no end to place
+                # it at (#2599): this row says so, as the results' entry does.
+                reason = (
+                    ia.METRIC_WINDOW_NOT_COMPUTED
+                    if refusal.unavailable_reason == WINDOW_NOT_COMPUTED
+                    else ia.NOT_A_PROPORTION_METRIC
+                )
+            else:
+                if control is None:
+                    reason = ia.NO_CONTROL_VARIANT
         if reason is not None:
             return [InteractionRow(**base, unavailable_reason=reason)]
 
-        converted = self._shared_converters(db, tested, metric_events(metric), in_both)
+        converted = self._shared_converters(db, tested, events, in_both)
 
         # Cells keyed by (variant of the tested experiment, arm of the other).
         users: Dict[Tuple[str, str], int] = {}

@@ -13890,7 +13890,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when tested; otherwise the first of these that applies: mutual_exclusion_group, no_shared_users, no_metric, not_a_proportion_metric, no_control_variant, too_few_shared_users, too_few_conversions.",
+            "description": "Null when tested; otherwise the first of these that applies: mutual_exclusion_group, no_shared_users, no_metric, not_a_proportion_metric, metric_window_not_computed (a conversion metric with a lookback while the experiment is paused, or archived without an end date), no_control_variant, too_few_shared_users, too_few_conversions.",
             "title": "Unavailable Reason"
           },
           "variant_id": {
@@ -15650,7 +15650,7 @@
         "properties": {
           "analysis": {
             "default": "proportion",
-            "description": "How the variants are compared.  'mean' for a revenue, count, duration or custom metric: the mean per assigned user (see VariantResult.mean), compared with a permutation test of Welch's t statistic (statistical_test_used permutation_t_test; engines before 1.13.0 used Welch's t-test).  'proportion' for a conversion metric: the share of users who converted, compared with Fisher's exact test; and for a retention metric (beta): the share of users retained, among those whose window has closed.  A metric that is not analysed (unavailable_reason) has no variants, and this is its default, 'proportion'.",
+            "description": "How the variants are compared.  'mean' for a revenue, count, duration or custom metric: the mean per assigned user (see VariantResult.mean), compared with a permutation test of Welch's t statistic (statistical_test_used permutation_t_test; engines before 1.13.0 used Welch's t-test).  'proportion' for a conversion metric: the share of users who converted, compared with Fisher's exact test; and for a retention metric (beta): the share of users retained, among those whose window has closed.  A metric that is not analysed (unavailable_reason) has no variants: this is 'mean' when its type is a revenue, count, duration or custom metric, else 'proportion'.",
             "enum": [
               "proportion",
               "mean"

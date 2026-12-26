@@ -451,7 +451,8 @@ class MetricResult(BaseModel):
             "compared with Fisher's exact test; and for a retention metric "
             "(beta): the share of users retained, among those whose window "
             "has closed.  A metric that is not analysed (unavailable_reason) "
-            "has no variants, and this is its default, 'proportion'."
+            "has no variants: this is 'mean' when its type is a revenue, "
+            "count, duration or custom metric, else 'proportion'."
         ),
     )
     unavailable_reason: Optional[

@@ -21,6 +21,12 @@ interaction pair's ``not_a_proportion_metric``, the guardrail's
 ``check_failed``, the export's rows with no results, the stream's error
 snapshot); never a 500, and never the accessor's ``MultiEventMetricRead``.
 
+A retention metric, a lost definition and a conversion metric whose lookback
+has no end (the experiment paused, or archived without an end date:
+``metric_window_not_computed``, which the interaction pair answers in its row
+and the decision, with criteria or without, answers ``INCONCLUSIVE``) are
+stored for real.
+
 The site half is ``backend/tests/unit/services/test_metric_kind_sweep.py``;
 the visual goal check, the balanced groups' overall estimate and the bandit's
 lead are pure or need a setting of their own, and are run there only.
@@ -50,6 +56,7 @@ from backend.app.services import experiment_guardrails
 from backend.app.services import metric_definition as md
 from backend.app.services import metric_kinds as mk
 from backend.app.services.guardrail_check import (
+    BREACHED,
     CHECK_FAILED,
     MIN_USERS_MIN,
     NOT_MEASURED,
@@ -408,20 +415,28 @@ def _read_as(monkeypatch, metric_id, name):
     monkeypatch.setattr(mk, "stored_type_name", stored)
 
 
-def _every_route_refuses(client, exp, pair, segment_id, reason, computes=()):
+def _every_route_refuses(
+    client,
+    exp,
+    pair,
+    segment_id,
+    reason,
+    computes=(),
+    pair_reason="not_a_proportion_metric",
+):
     """Each route on an experiment whose one metric is refused with *reason*:
     the per-metric routes answer 200 with that metric's entry carrying it (or,
     for a kind in *computes*, compute it); the export lists the rows with no
-    results and the reason; the interaction pair answers
-    ``not_a_proportion_metric``; every other route answers 422 with *reason*.
-    Never a 500."""
+    results and the reason; the interaction pair answers *pair_reason*
+    (``not_a_proportion_metric`` for a metric that is not a conversion
+    metric); every other route answers 422 with *reason*. Never a 500."""
     for route, (path, params) in _routes(exp, pair, segment_id).items():
         response = client.get(path, params=params)
         body = response.json()
         if route == "interaction pair":
             assert response.status_code == 200, response.text
             reasons = {r["unavailable_reason"] for r in _own_rows(body, exp)}
-            assert reasons == {"not_a_proportion_metric"}, (reason, body)
+            assert reasons == {pair_reason}, (reason, body)
         elif route in PER_METRIC:
             assert response.status_code == 200, (route, response.text)
             (entry,) = body["metrics"]
@@ -509,6 +524,67 @@ def test_every_route_answers_a_lost_definition_with_its_reason(
         "INCONCLUSIVE",
         False,
     )
+
+
+#: Decision criteria a window-not-computed lead must not be decided from: a
+#: minimum runtime the experiment has passed and no target, so the criteria
+#: alone would answer CONTINUE_TESTING (for too few users) or a runtime.
+CRITERIA = {"target_effect": None, "min_runtime_days": 1}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("criteria", [None, CRITERIA], ids=["no criteria", "criteria"])
+@pytest.mark.parametrize("status", ["paused", "archived"])
+def test_every_route_answers_a_window_not_computed_with_its_reason(
+    admin_client, db_session, conversion_world, criteria, status
+):
+    """A conversion metric with a lookback, stored as this version stores one,
+    on an experiment paused or archived without an end date: the lookback has
+    no end to be placed at. The results, their MCP route and the export answer
+    it in its own entry and rows, the interaction pair's row says so, every
+    other route refuses it with ``metric_window_not_computed``; never a 500.
+    The primary metric decides nothing, with decision criteria or without."""
+    exp, pair, segment_id = conversion_world
+    metric = exp.metric_definitions[0]
+    metric.lookback_hours, metric.conversion_window_hours = 24, None
+    metric.definition = {"event_name": "purchase"}
+    metric.event_name = md.placeholder(metric.id)
+    exp.status = ExperimentStatus(status)
+    exp.end_date = None
+    exp.decision_criteria = criteria
+    if criteria is not None:
+        # A breached guardrail, which decide() would answer KEEP_CONTROL: an
+        # unanalysed lead answers INCONCLUSIVE before the guardrail and
+        # sample-ratio rules (AnalysisService._decided).
+        guardrail = (
+            db_session.query(Guardrail).filter(Guardrail.metric_id == metric.id).one()
+        )
+        guardrail.state = BREACHED
+        guardrail.checked_at = datetime.now(timezone.utc)
+        guardrail.reading = {"treatments": [{"breached": True}]}
+    db_session.commit()
+    _every_route_refuses(
+        admin_client,
+        exp,
+        pair,
+        segment_id,
+        mk.WINDOW_NOT_COMPUTED,
+        pair_reason="metric_window_not_computed",
+    )
+    summary = admin_client.get(
+        f"/api/v1/results/{exp.id}", params={"use_cache": "false"}
+    ).json()["summary"]
+    assert (summary["recommendation"], summary["has_winner"]) == (
+        "INCONCLUSIVE",
+        False,
+    ), summary
+    assert summary["recommendation_reason"] == (
+        "Purchases's lookback or retention window is not computed while the "
+        "experiment is paused, or archived without an end date, so no "
+        "recommendation is made from it."
+    )
+    if criteria is not None:
+        assert summary["decision"]["verdict"] == "INCONCLUSIVE", summary
 
 
 @pytest.mark.parametrize("name", REFUSED)

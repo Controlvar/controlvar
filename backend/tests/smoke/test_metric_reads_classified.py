@@ -680,6 +680,12 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     (f"{_S}analysis_service.py::AnalysisService._results_plan", _ME): (1, READ),
     (f"{_S}analysis_service.py::AnalysisService._unavailable_raw", _SE): (1, CHECK),
     (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _ME): (1, READ),
+    # A refused metric's entry names the kind its type reads as, a mean or
+    # the default (#2599 fix round 1); known_kind never raises.
+    (f"{_S}analysis_service.py::AnalysisService._unavailable_result", _MK): (
+        1,
+        CHECK,
+    ),
     # The totals count only the metrics the results analyse (#2599); every
     # other one is left out before its events are read.
     (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _MK): (

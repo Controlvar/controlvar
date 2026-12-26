@@ -548,7 +548,13 @@ class AnalysisService:
         """The recommendation, its reason and ``decision`` for an experiment
         with criteria. Fails closed: criteria that cannot be read (or criteria
         on a bandit, which allocates adaptively) and a decision that raises
-        are each ``INCONCLUSIVE`` with a fixed reason."""
+        are each ``INCONCLUSIVE`` with a fixed reason, and a lead metric the
+        results answer with an ``unavailable_reason`` (#2599) is
+        ``INCONCLUSIVE`` with that reason's sentence, as without criteria.
+        That answer comes before ``decide``'s sample-ratio and guardrail
+        rules: a breached guardrail beside an unanalysed lead is
+        ``INCONCLUSIVE``, never ``KEEP_CONTROL``, for the experiment's own
+        decision is made from its lead, which nothing here can read."""
         lead = self.lead_metric(experiment)
         try:
             # A lead that is neither a mean nor a share of users (a
@@ -571,6 +577,23 @@ class AnalysisService:
                 "recommendation": failed.verdict,
                 "recommendation_reason": failed.sentence,
                 "decision": failed.block(None, computed_at),
+            }
+        # A lead the results could not analyse (#2599: its entry carries
+        # unavailable_reason) decides nothing, as without criteria: never a
+        # ship, a keep, or a "continue" read from a runtime or a sample size.
+        unavailable = (
+            self._primary_result(metrics).get("unavailable_reason") if metrics else None
+        )
+        if unavailable is not None:
+            failed = failed_decision(
+                UNANALYSED_PRIMARY_REASONS[unavailable].format(
+                    name=self._primary_result(metrics)["metric_name"]
+                )
+            )
+            return {
+                "recommendation": failed.verdict,
+                "recommendation_reason": failed.sentence,
+                "decision": failed.block(criteria, computed_at),
             }
         try:
             decision = decide(
@@ -903,9 +926,12 @@ class AnalysisService:
     @staticmethod
     def _unavailable_result(metric: Metric, refusal: Any) -> Dict[str, Any]:
         """The schema-shaped entry of a metric the results refuse: its name,
-        its public type and ``unavailable_reason``, with no analysis and no
-        variant, so nothing in it can read as a winner (#2599)."""
-        return {
+        its public type and ``unavailable_reason``, with no variant, so
+        nothing in it can read as a winner (#2599). ``analysis`` is set only
+        for a type that reads as a mean (a revenue metric with a lookback on a
+        paused experiment): ``mean``; any other entry carries no analysis and
+        answers the schema's default."""
+        entry = {
             "metric_id": str(metric.id),
             "metric_name": metric.name,
             "metric_type": public_type(metric),
@@ -916,6 +942,9 @@ class AnalysisService:
             "winning_variant_id": None,
             "unavailable_reason": refusal.unavailable_reason,
         }
+        if known_kind(metric) == MEAN:
+            entry["analysis"] = "mean"
+        return entry
 
     def _metric_result(
         self,
