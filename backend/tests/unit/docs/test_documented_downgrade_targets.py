@@ -330,7 +330,9 @@ def test_the_documented_way_back_from_modules_0006_unapplies_it_and_says_so():
     script = _script()
     known = {r.revision for r in script.walk_revisions()}
     if _SAML_REQUESTS in known:
+        # After the two added on top of it, newest first.
         assert unapplied(script, _SAML_REQUESTS_PARENT) == [
+            "modules_0008_databricks",
             "modules_0007_sso_client_secret",
             _SAML_REQUESTS,
         ]
@@ -347,11 +349,12 @@ _SSO_CLIENT_SECRET = "modules_0007_sso_client_secret"
 _SSO_CLIENT_SECRET_PARENT = "modules_0006_saml_requests"
 
 
-def test_the_documented_way_back_from_modules_0007_unapplies_it_alone_and_says_so():
+def test_the_documented_way_back_from_modules_0007_unapplies_it_and_says_so():
     """Both documents name ``downgrade modules_0006_saml_requests``, and the
     part that names it says ``modules_0007_sso_client_secret``'s downgrade
-    drops its column; alembic's planner unapplies that revision and nothing
-    else from the current heads, and the reader sees its ``drop_column``.
+    drops its column; alembic's planner unapplies that revision, after the one
+    added on top of it, and nothing else from the current heads, and the
+    reader sees its ``drop_column``.
     ``test_modules_0007_transitions.py`` runs the downgrade and starts the
     previous release on the result. A core tree has neither revision, so
     only the documents are read there."""
@@ -366,7 +369,12 @@ def test_the_documented_way_back_from_modules_0007_unapplies_it_alone_and_says_s
     script = _script()
     known = {r.revision for r in script.walk_revisions()}
     if _SSO_CLIENT_SECRET in known:
-        assert unapplied(script, _SSO_CLIENT_SECRET_PARENT) == [_SSO_CLIENT_SECRET]
+        # modules_0008_databricks first, which drops no column.
+        assert unapplied(script, _SSO_CLIENT_SECRET_PARENT) == [
+            "modules_0008_databricks",
+            _SSO_CLIENT_SECRET,
+        ]
+        assert not drops_a_column(script.get_revision("modules_0008_databricks").path)
         assert drops_a_column(script.get_revision(_SSO_CLIENT_SECRET).path)
         assert script.get_revision(_SSO_CLIENT_SECRET).down_revision == (
             _SSO_CLIENT_SECRET_PARENT

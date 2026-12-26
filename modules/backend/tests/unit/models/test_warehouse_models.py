@@ -8,8 +8,10 @@ constraint here is the database's, not a Python check.
 from __future__ import annotations
 
 import base64
+import importlib.util
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet, InvalidToken
@@ -210,8 +212,10 @@ def _role_connection(warehouse_type: str) -> WarehouseConnection:
 def test_the_role_types_are_athena_and_redshift_and_are_known_types():
     assert ROLE_TYPES == ("athena", "redshift")
     assert set(ROLE_TYPES) < set(WAREHOUSE_TYPES)
-    assert SECRET_TYPES == ("bigquery", "snowflake")
+    # Databricks stores a secret (the service principal's), as these two do.
+    assert SECRET_TYPES == ("bigquery", "snowflake", "databricks")
     assert "redshift" not in BYTE_CAPPED_TYPES
+    assert "databricks" not in BYTE_CAPPED_TYPES
 
 
 @pytest.mark.parametrize("warehouse_type", ROLE_TYPES)
@@ -276,8 +280,10 @@ def test_the_role_constraints_are_built_from_the_role_types():
         for c in WarehouseConnection.__table__.constraints
         if isinstance(c, CheckConstraint)
     }
+    # modules_0008_databricks widened the type list (the next test).
     assert sql["ck_warehouse_connections_type"] == (
-        "warehouse_type IN ('bigquery', 'snowflake', 'athena', 'redshift')"
+        "warehouse_type IN ('bigquery', 'snowflake', 'athena', 'redshift', "
+        "'databricks')"
     )
     assert sql["ck_warehouse_connections_external_id"] == (
         "(warehouse_type IN ('athena', 'redshift')) = (external_id IS NOT NULL)"
@@ -288,6 +294,33 @@ def test_the_role_constraints_are_built_from_the_role_types():
     )
     assert sql["ck_warehouse_connections_byte_cap_type"] == (
         "(warehouse_type IN ('bigquery', 'athena')) = (max_bytes_per_query IS NOT NULL)"
+    )
+
+
+def test_the_type_constraint_is_the_text_modules_0008_databricks_writes():
+    """A migrated database and a bootstrapped one agree on the type list:
+    the model's constraint is the revision's widened literal, and its
+    previous text is the list before ``databricks``
+    (``test_modules_0008_transitions.py`` compares the two catalogues)."""
+    path = (
+        Path(__file__).resolve().parents[3]
+        / "app"
+        / "db"
+        / "migrations"
+        / "versions"
+        / "modules_0008_databricks.py"
+    )
+    spec = importlib.util.spec_from_file_location("_modules_0008_text", path)
+    revision = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(revision)
+    sql = {
+        c.name: str(c.sqltext)
+        for c in WarehouseConnection.__table__.constraints
+        if isinstance(c, CheckConstraint)
+    }
+    assert sql["ck_warehouse_connections_type"] == revision._WIDENED
+    assert revision._PREVIOUS == (
+        "warehouse_type IN ('bigquery', 'snowflake', 'athena', 'redshift')"
     )
 
 
@@ -350,6 +383,14 @@ _REDSHIFT_ID = {"external_id": "exp-" + "2" * 32}
             },
             id="redshift-with-a-byte-cap",
         ),
+        pytest.param(
+            {"warehouse_type": "databricks", "external_id": "exp-" + "3" * 32},
+            id="databricks-with-an-external-id",
+        ),
+        pytest.param(
+            {"warehouse_type": "databricks", "max_bytes_per_query": 10_000_000},
+            id="databricks-with-a-byte-cap",
+        ),
         pytest.param({"name": None}, id="no-name"),
         pytest.param({"parameters": None}, id="no-parameters"),
         pytest.param({"parameters": ["a"]}, id="parameters-not-an-object"),
@@ -374,8 +415,13 @@ def test_the_connection_table_refuses(db_session, overrides):
             "parameters": {"region": "eu-west-1", "workgroup_name": "analytics"},
             "external_id": f"exp-{uuid.uuid4().hex}",
         },
+        {
+            "warehouse_type": "databricks",
+            "parameters": {"warehouse_id": "0a1b2c3d4e5f6a7b"},
+            "credentials_ciphertext": b"gAAAAA-x",
+        },
     ],
-    ids=["snowflake", "bigquery", "athena", "redshift"],
+    ids=["snowflake", "bigquery", "athena", "redshift", "databricks"],
 )
 def test_the_connection_table_accepts_each_type(db_session, overrides):
     conn = _connection(**overrides)

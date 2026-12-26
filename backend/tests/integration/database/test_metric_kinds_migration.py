@@ -140,6 +140,12 @@ MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: 0.53.0's entry in the lock map: its start heads, 0.52.0's, and the
 #: revisions one run of it applies.
 RELEASE = release("0.53.0")
+#: The modules revision 0.53.0's run applies first in a full tree (#1605): it
+#: widens ``ck_warehouse_connections_type``, which 0.53.0's start narrows
+#: back.
+DATABRICKS_REVISION = "modules_0008_databricks"
+#: The modules row of 0.53.0's start, from the lock map.
+(START_MODULES_ROW,) = [h for h in RELEASE.start_heads if h.startswith("modules_")]
 
 ROWS = {CORE: {CORE_HEAD}, FULL: {CORE_HEAD, MODULES_HEAD}}
 #: Where every downgrade leg starts: this revision's own rows.
@@ -198,6 +204,8 @@ EXPECTED_CHECKS = {
 DECISION_COLUMNS = ("decision_criteria", "decision_record")
 #: What the revision locks among the tables that exist before it runs.
 DECLARED = {table: {"AccessExclusiveLock"} for table in TABLES}
+#: The table the modules revision of 0.53.0's run holds, in a full tree.
+WAREHOUSE_CONNECTIONS = "warehouse_connections"
 
 #: The full-profile case needs a ``modules/`` directory; the core one builds
 #: its own sealed tree and runs in either checkout.
@@ -436,10 +444,14 @@ def _keep_only(engine, schema: str, table: str, columns: frozenset) -> None:
 def _to_the_start(engine, profile, schema, start) -> None:
     """Turn a bootstrapped *schema* into what *start* left."""
     if start == FROM_0_52_0:
-        assert set(RELEASE.declared) == {PARENT, REVISION}, (
+        assert set(RELEASE.declared) == {PARENT, REVISION, DATABRICKS_REVISION}, (
             f"0.53.0's run now applies {sorted(RELEASE.declared)}: drop what each "
             "of them adds, here, before the start is stamped"
         )
+        if profile == FULL:
+            # ``modules_0008_databricks``' widened type list, which the same
+            # run applies first: back to 0.52.0's.
+            tree_profiles.warehouse_types_at_0_52_0(engine, schema)
     assert not set(EXPECTED_COLUMNS[EXPERIMENTS]) & COLUMNS_AT_THE_PARENT[EXPERIMENTS]
     for table in TABLES:
         columns = COLUMNS_AT_THE_PARENT[table]
@@ -634,6 +646,9 @@ def test_an_earlier_database_gains_the_columns_and_checks_and_no_data(
     expected = [(PARENT, REVISION)]
     if start == FROM_0_52_0:
         expected = [(BELOW_THE_PARENT, PARENT), *expected]
+        if profile == FULL:
+            # alembic applies the modules branch's revision of the run first.
+            expected = [(START_MODULES_ROW, DATABRICKS_REVISION), *expected]
     assert ran == expected
     assert _rows(test_db, scratch_schema) == ROWS[profile]
     assert _new_columns(test_db, scratch_schema) == EXPECTED_COLUMNS
@@ -985,6 +1000,23 @@ def _parents_block(schema: str) -> list[str]:
     ]
 
 
+def _databricks_block(schema: str) -> list[str]:
+    """``modules_0008_databricks``' upgrade, which 0.53.0's run applies
+    before the parent's in a full tree."""
+    widened = (
+        "warehouse_type IN ('bigquery', 'snowflake', 'athena', 'redshift', "
+        "'databricks')"
+    )
+    return [
+        _set("500ms"),
+        f"ALTER TABLE {schema}.{WAREHOUSE_CONNECTIONS} DROP CONSTRAINT "
+        "ck_warehouse_connections_type",
+        f"ALTER TABLE {schema}.{WAREHOUSE_CONNECTIONS} ADD CONSTRAINT "
+        f"ck_warehouse_connections_type CHECK ({widened})",
+        RESET,
+    ]
+
+
 @pytest.mark.regression
 @pytest.mark.parametrize("start", STARTS)
 @pytest.mark.parametrize("profile", BOTH_PROFILES)
@@ -1005,6 +1037,9 @@ def test_the_upgrade_runs_exactly_its_statements_experiments_first(
     expected = _added(scratch_schema)
     if start == FROM_0_52_0:
         expected = [*_parents_block(scratch_schema), *expected]
+        if profile == FULL:
+            # alembic applies the modules branch's revision of the run first.
+            expected = [*_databricks_block(scratch_schema), *expected]
     assert _set_aside(captured) == expected
     first = captured.index(_added(scratch_schema)[1])
     assert captured[first - 1 : first + len(_added(scratch_schema)) - 1] == _added(
@@ -1064,7 +1099,12 @@ def test_the_run_holds_exactly_experiments_metrics_and_library_metrics_before_it
         found = lock_capture.capture(test_db, held, scratch_schema)
     print(f"[{profile}/{start}] captured: {found}")
     assert held.process.returncode == 0, held.output()[-3000:]
-    lock_capture.assert_locks(found, DECLARED)
+    declared = DECLARED
+    if profile == FULL and start == FROM_0_52_0:
+        # ``modules_0008_databricks`` runs first in the same run and holds
+        # the table whose type list it widens.
+        declared = {**DECLARED, WAREHOUSE_CONNECTIONS: {"AccessExclusiveLock"}}
+    lock_capture.assert_locks(found, declared)
     assert _rows(test_db, scratch_schema) == ROWS[profile]
 
 
@@ -1084,6 +1124,10 @@ def test_a_session_holding_metrics_refuses_the_whole_0_53_0_run(
     parent's columns nor this revision's are there. Once the session is
     gone, the same command runs through."""
     tree = _at(test_db, profile, scratch_schema, tmp_path, FROM_0_52_0)
+    if profile == FULL:
+        types_at_the_start = tree_profiles.warehouse_types_check(
+            test_db, scratch_schema
+        )
     expected = _load_revision(scratch_schema)._lock_refusal(METRICS)
     with _holding(test_db, _reading(scratch_schema, METRICS)):
         upgrade = _leg(tree, scratch_schema, "upgrade", "heads")
@@ -1094,7 +1138,14 @@ def test_a_session_holding_metrics_refuses_the_whole_0_53_0_run(
     _report(profile, "after the refusal", test_db, scratch_schema)
     assert _rows(test_db, scratch_schema) == _start_rows(profile)
     if profile == FULL:
-        assert MODULES_HEAD in _rows(test_db, scratch_schema)
+        # The modules revision the run applied first is rolled back with it:
+        # the modules row is the start's, and the type list 0.52.0's.
+        assert DATABRICKS_REVISION not in _rows(test_db, scratch_schema)
+        assert (
+            tree_profiles.warehouse_types_check(test_db, scratch_schema)
+            == types_at_the_start
+        )
+        assert "databricks" not in types_at_the_start
     present = {row[0] for row in _columns(test_db, scratch_schema, EXPERIMENTS)}
     assert not set(DECISION_COLUMNS) & present
     assert _new_columns(test_db, scratch_schema) == NONE_PRESENT

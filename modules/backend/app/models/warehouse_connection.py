@@ -7,8 +7,8 @@ platform needs to reach the warehouse and nothing it could return to anyone:
   account, user, role and warehouse; the BigQuery billing project, location
   and service-account e-mail; the Athena region, role ARN, workgroup and
   database; the Amazon Redshift region, role ARN, workgroup or cluster and
-  database user, and database), validated by the request schemas before they
-  are stored;
+  database user, and database; the Databricks workspace host, SQL warehouse
+  id and client id), validated by the request schemas before they are stored;
 * the credential, only ever as a Fernet token produced by
   :mod:`modules.backend.app.core.credential_crypto` under the operator's
   ``WAREHOUSE_CREDENTIALS_KEYS`` (``credentials_ciphertext``), and a second
@@ -47,7 +47,16 @@ from modules.backend.app.core import credential_crypto
 
 #: Every warehouse type a connection may name.  Whether a type may be *used*
 #: on a deployment is decided elsewhere; this is only what the table accepts.
-WAREHOUSE_TYPES: tuple[str, ...] = ("bigquery", "snowflake", "athena", "redshift")
+#: The type constraint below is built from it; changing it changes that
+#: constraint's text, which is a migration (``modules_0008_databricks`` added
+#: ``databricks``).
+WAREHOUSE_TYPES: tuple[str, ...] = (
+    "bigquery",
+    "snowflake",
+    "athena",
+    "redshift",
+    "databricks",
+)
 
 #: The types that authenticate by assuming a role in the customer's AWS
 #: account, with an external id, and store no secret.  The constraints below
@@ -55,8 +64,8 @@ WAREHOUSE_TYPES: tuple[str, ...] = ("bigquery", "snowflake", "athena", "redshift
 #: (``modules_0005_redshift`` added ``redshift``).
 ROLE_TYPES: tuple[str, ...] = ("athena", "redshift")
 
-#: The types whose queries are capped in bytes; Snowflake and Amazon Redshift
-#: are capped in time.
+#: The types whose queries are capped in bytes; Snowflake, Amazon Redshift and
+#: Databricks are capped in time.
 BYTE_CAPPED_TYPES: tuple[str, ...] = ("bigquery", "athena")
 
 #: Defaults and lower bounds (the upper bounds are operator settings).

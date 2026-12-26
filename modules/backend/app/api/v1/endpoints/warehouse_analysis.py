@@ -595,6 +595,41 @@ def _generate_key_pair(user: str, slot: int) -> Any:
     return generate_key_pair(user, slot=slot)
 
 
+def _databricks_blob(body: Any) -> bytes:
+    """The credential a Databricks body stores: its workspace host, client id
+    and secret, saved together.  Held in memory until it is encrypted."""
+    from modules.backend.app.warehouse.databricks import DatabricksSecret
+
+    try:
+        secret = DatabricksSecret(
+            host=body.workspace_host,
+            client_id=body.client_id,
+            client_secret=body.client_secret,
+        )
+    except WarehouseError as exc:
+        raise _warehouse_error(exc) from None
+    return secret.to_blob()
+
+
+def _databricks_secret_required(connection: WarehouseConnection, body: Any) -> None:
+    """422 ``client_secret_required`` when a Databricks body changes the
+    workspace host or the client id without a new secret.  Checked before
+    anything is changed."""
+    if connection.warehouse_type != "databricks" or body.client_secret is not None:
+        return
+    stored = connection.parameters or {}
+    host_moved = body.workspace_host != stored.get("workspace_host")
+    client_moved = body.client_id != stored.get("client_id")
+    if host_moved or client_moved:
+        raise _error(
+            422,
+            "client_secret_required",
+            "Changing the workspace host or client ID needs the new client "
+            "secret in the same request.",
+            field="client_secret",
+        )
+
+
 # -- connectors and connections ------------------------------------------------------------
 
 
@@ -614,6 +649,7 @@ def list_connectors(
         "snowflake": "Snowflake",
         "athena": "Amazon Athena",
         "redshift": "Amazon Redshift",
+        "databricks": "Databricks",
     }
     return {
         "connectors": [
@@ -686,6 +722,8 @@ def create_connection(
             shown = pair.shown.to_body()
         elif body.warehouse_type in ROLE_TYPES:
             connection.external_id = clients.new_external_id()
+        elif body.warehouse_type == "databricks":
+            connection.set_credentials(_databricks_blob(body))
         else:  # every create schema is one of the branches above
             raise _warehouse_error(WarehouseError(WarehouseErrorCode.INTERNAL))
     except CredentialKeysUnavailable as exc:
@@ -745,6 +783,7 @@ def update_connection(
         )
     require_enabled(connection.warehouse_type, enabled)
     _check_limits(body)
+    _databricks_secret_required(connection, body)
     before = _connection_audit(connection)
     kept = {
         k: v
@@ -767,6 +806,13 @@ def update_connection(
             **connection.parameters,
             "client_email": key.client_email,
         }
+    if connection.warehouse_type == "databricks" and body.client_secret is not None:
+        # The secret is stored with the body's host and client id, which the
+        # parameters above now hold too.
+        try:
+            connection.set_credentials(_databricks_blob(body))
+        except CredentialKeysUnavailable as exc:
+            raise _credential_error(exc) from None
     _audit(
         db,
         current_user,
@@ -847,6 +893,8 @@ async def test_unsaved_connection(
         key = _service_account(body.service_account_json)
         parameters["client_email"] = key.client_email
         credential = key.to_blob()
+    elif body.warehouse_type == "databricks":
+        credential = _databricks_blob(body)
     spec = clients.ConnectionSpec(
         warehouse_type=body.warehouse_type,
         parameters=parameters,

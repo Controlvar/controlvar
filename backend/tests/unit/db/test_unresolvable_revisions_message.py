@@ -44,32 +44,41 @@ SCHEMA = "rollback_probe"
 BRANCH_POINT = "a7b8c9d0e1f2"
 #: The core chain's head.
 CORE_HEAD = "t2599_metric_kinds"
-#: The modules branch's revisions, first to head.  A full database records
-#: whichever one the full release that migrated it had -- 0.9.x and earlier
-#: record the first, later releases the second, releases from #1386 on the
-#: third, releases from #891 on the fourth, releases from #826 on the fifth,
-#: releases from #123 on the sixth, and later ones on the head -- and a core
-#: build must read any of them as "the other profile".
+#: The modules branch's revisions, first to head: every one of
+#: ``tree_profiles.MODULES_CHAIN``, so a revision added to the branch is a
+#: parameter here without an edit, and none drops out when the head moves.  A
+#: full database records whichever one the full release that migrated it had
+#: -- 0.9.x and earlier record the first, later releases the second, releases
+#: from #1386 on the third, releases from #891 on the fourth, releases from
+#: #826 on the fifth, releases from #123 on the sixth, releases from #2491 on
+#: the seventh, and later ones on the head -- and a core build must read any
+#: of them as "the other profile".  Each parameter's id is the revision's.
 MODULES_FIRST = "modules_0001_rbac"
-MODULES_SECOND = "modules_0002_warehouse_analysis"
-MODULES_THIRD = "modules_0003_lower_is_better"
-MODULES_FOURTH = "modules_0004_rbac_activation"
-MODULES_FIFTH = "modules_0005_redshift"
-MODULES_SIXTH = "modules_0006_saml_requests"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 MODULES_REVISIONS = pytest.mark.parametrize(
     "modules_revision",
-    [
-        MODULES_FIRST,
-        MODULES_SECOND,
-        MODULES_THIRD,
-        MODULES_FOURTH,
-        MODULES_FIFTH,
-        MODULES_SIXTH,
-        MODULES_HEAD,
-    ],
-    ids=["first", "second", "third", "fourth", "fifth", "sixth", "head"],
+    tree_profiles.MODULES_CHAIN,
+    ids=tree_profiles.MODULES_CHAIN,
 )
+
+
+@pytest.mark.regression
+@pytest.mark.modules
+def test_the_parameters_are_every_modules_revision_a_full_build_has():
+    """A modules revision missing from the parameters is one whose row no test
+    here shows a core build reading as "the other profile"."""
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(bootstrap.alembic_config())
+    branch = sorted(
+        rev.revision
+        for rev in script.walk_revisions()
+        if rev.revision.startswith(bootstrap.MODULES_REVISION_PREFIX)
+    )
+    assert sorted(MODULES_REVISIONS.args[1]) == branch
+    assert MODULES_HEAD in branch
+
+
 #: A core-chain id no build of this tree has: what a newer release records.
 NEWER_CORE_REVISION = "zz_newer_release_0001"
 
