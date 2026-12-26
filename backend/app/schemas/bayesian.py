@@ -134,7 +134,7 @@ class BayesianPosteriorResult(BaseModel):
             quantile).
     """
 
-    family: Literal["beta", "student_t"] = Field(
+    family: Literal["beta", "student_t", "normal"] = Field(
         "beta",
         description=(
             "The posterior's distribution. 'beta' for a conversion metric: "
@@ -143,7 +143,9 @@ class BayesianPosteriorResult(BaseModel):
             "assigned user, with N - k degrees of freedom (N the users of "
             "every variant, k the variants) and scale sqrt(s2p / n), s2p the "
             "per-user variance pooled over every variant and n the variant's "
-            "users; the stored alpha and beta are not read. Older servers "
+            "users; the stored alpha and beta are not read. 'normal' for a "
+            "ratio metric (beta): a Normal over the variant's ratio of totals, "
+            "with the ratio's delta-method standard error. Older servers "
             "analysed every metric with a Beta and do not send this field."
         ),
     )
@@ -151,21 +153,22 @@ class BayesianPosteriorResult(BaseModel):
         ...,
         description=(
             "Posterior alpha (prior alpha + conversions). Null when family is "
-            "'student_t'."
+            "'student_t' or 'normal'."
         ),
     )
     beta: Optional[float] = Field(
         ...,
         description=(
             "Posterior beta (prior beta + users who did not convert). Null "
-            "when family is 'student_t'."
+            "when family is 'student_t' or 'normal'."
         ),
     )
     mean: float = Field(
         ...,
         description=(
-            "Posterior mean: the conversion rate, or for family 'student_t' "
-            "the mean per assigned user, in the metric's unit."
+            "Posterior mean: the conversion rate, for family 'student_t' the "
+            "mean per assigned user, and for 'normal' the ratio of totals, in "
+            "the metric's unit."
         ),
     )
     credible_interval_lower: float
@@ -220,7 +223,7 @@ class BayesianResultsResponse(BaseModel):
             "experiment has no metric."
         ),
     )
-    analysis: Literal["proportion", "mean"] = Field(
+    analysis: Literal["proportion", "mean", "ratio"] = Field(
         "proportion",
         description=(
             "How the variants are compared, as in the results' metrics. "
@@ -233,8 +236,13 @@ class BayesianResultsResponse(BaseModel):
             "loss_threshold and rope are fractions of the control's mean. "
             "While a variant has fewer than 2 users, or no user's value "
             "differs from their variant's mean, variant_results is empty and "
-            "decision is null. Older servers compared every metric as a "
-            "proportion and do not send this field."
+            "decision is null. 'ratio' (beta) for a ratio metric: each "
+            "variant's ratio of totals, with a Normal posterior of its "
+            "delta-method standard error; loss_threshold and rope are "
+            "fractions of the control's ratio, and while a variant has fewer "
+            "than 2 users or a denominator total of 0, variant_results is "
+            "empty and decision is null. Older servers compared every metric "
+            "as a proportion and do not send this field."
         ),
     )
     winsorization: Optional[WinsorizationResult] = Field(
@@ -246,8 +254,9 @@ class BayesianResultsResponse(BaseModel):
         description=(
             "Why decision is CONTINUE whatever the data show. "
             "control_mean_zero: analysis is 'mean' and the control's mean is "
-            "0, so loss_threshold and rope, fractions of it, are 0 and neither "
-            "stopping rule can fire. Null otherwise."
+            "0 (or 'ratio' and the control's ratio is 0), so loss_threshold "
+            "and rope, fractions of it, are 0 and neither stopping rule can "
+            "fire. Null otherwise."
         ),
     )
     variant_results: List[BayesianVariantResult] = []

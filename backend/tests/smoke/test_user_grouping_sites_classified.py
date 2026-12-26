@@ -117,6 +117,9 @@ INVENTORY: Dict[str, str] = {
     "backend/app/services/segment_breakdown.py::user_values": RESOLVED_AT_WRITE,
     "backend/app/services/mean_arms.py::_value_map": RESOLVED_AT_WRITE,
     "backend/app/services/mean_arms.py::_daily_assignments": PER_ROW,
+    # A ratio's per-user totals of one side (#2599), grouped by the id its
+    # events are stored under, as value_totals groups a mean's.
+    "backend/app/services/ratio_arms.py::user_totals": RESOLVED_AT_WRITE,
     "backend/app/services/segment_results.py::experiment_users": PER_ROW,
     "backend/app/services/srm_service.py::compute_srm_for_experiment": PER_ROW,
     # BY_HAND below.
@@ -139,7 +142,8 @@ BY_HAND = {
 COUNTS = {
     # 21 with a retention metric's closed-window count (#2599).
     PER_ROW: 21,
-    RESOLVED_AT_WRITE: 10,
+    # 11 with a ratio side's per-user totals (#2599).
+    RESOLVED_AT_WRITE: 11,
     RESOLVED_IN_CODE: 9,
     NOT_ROUTED: 3,
     STATED_LIMIT: 6,

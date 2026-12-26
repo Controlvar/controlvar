@@ -250,7 +250,7 @@ class SequentialTestingResponse(BaseModel):
             "do not send this field."
         ),
     )
-    analysis: Literal["proportion", "mean"] = Field(
+    analysis: Literal["proportion", "mean", "ratio"] = Field(
         "proportion",
         description=(
             "How the control and the treatment are compared, as in the "
@@ -259,8 +259,11 @@ class SequentialTestingResponse(BaseModel):
             "revenue, count, duration or custom metric: the difference in the "
             "mean per assigned user (0 for a user with no value), with the "
             "variance per user pooled over both arms; tau_squared is then a "
-            "multiple of that variance. Older servers compared every metric "
-            "as a proportion and do not send this field."
+            "multiple of that variance. 'ratio' (beta) for a ratio metric: "
+            "the difference in the ratio of totals, with the delta-method "
+            "variance of each user's linearised value pooled over both arms; "
+            "tau_squared is then a multiple of that variance. Older servers "
+            "compared every metric as a proportion and do not send this field."
         ),
     )
     winsorization: Optional[WinsorizationResult] = Field(
@@ -277,10 +280,11 @@ class SequentialTestingResponse(BaseModel):
         None,
         description=(
             "Always-valid confidence interval on the difference, treatment "
-            "minus control: in proportions, or in the metric's value per user "
-            "when analysis is 'mean'. Null for a mean when either arm has "
-            "fewer than 2 users or no user's value differs from its arm's "
-            "mean."
+            "minus control: in proportions, in the metric's value per user "
+            "when analysis is 'mean', or in the ratio's unit when it is "
+            "'ratio'. Null for a mean when either arm has fewer than 2 users "
+            "or no user's value differs from its arm's mean, and for a ratio "
+            "also when either arm's denominator total is 0."
         ),
     )
     evidence_trajectory: List[EvidencePointResponse] = Field(

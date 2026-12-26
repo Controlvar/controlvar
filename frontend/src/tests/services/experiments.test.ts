@@ -196,6 +196,7 @@ describe('ExperimentsService.updateDesign', () => {
           library_metric_id: null,
           delay_hours: null,
           lookback_hours: null,
+          definition: null,
         },
       ],
     };

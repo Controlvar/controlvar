@@ -13,8 +13,11 @@ server and the dashboard call (results, daily, segmented), the export (the
 variant rows and the experiment report), the interaction pair, the guardrail
 pass and the live stream.
 
-A kind no database holds yet (a ratio, a funnel, a retention metric, a type
-in no kind) is reached by reading one stored metric's type as that name
+A retention metric and a ratio (#2599) are stored as this version stores
+them: the per-metric routes and the export compute them, the sequential and
+Bayesian views read a ratio lead with its own statistics, and every other
+route refuses them. A kind no database holds yet (a funnel, a type in no
+kind) is reached by reading one stored metric's type as that name
 (``metric_kinds.stored_type_name``): each route then answers 422 with
 ``unavailable_reason`` ``metric_kind_not_analysed``, or its own refusal (the
 interaction pair's ``not_a_proportion_metric``, the guardrail's
@@ -90,10 +93,11 @@ CONTROL = {
 }
 KIND = {t: ("proportion" if t == "conversion" else "mean") for t in CONTROL}
 #: Kinds no row of this version holds (a later version's, or none): read as
-#: the name. A retention metric and a lost definition are stored for real
-#: (``test_every_route_answers_or_refuses_a_stored_retention_metric``,
+#: the name. A retention metric, a ratio and a lost definition are stored for
+#: real (``test_every_route_answers_or_refuses_a_stored_retention_metric``,
+#: ``test_every_route_answers_or_refuses_a_stored_ratio_metric``,
 #: ``test_every_route_answers_a_lost_definition_with_its_reason``).
-REFUSED = ("ratio", "funnel", "mystery")
+REFUSED = ("funnel", "mystery")
 #: The routes that answer every metric of an experiment in one document: a
 #: metric they cannot analyse answers its own entry, the rest are answered
 #: (#2599, per metric). Every other route answers for one metric, or compares
@@ -607,6 +611,110 @@ def test_every_route_answers_or_refuses_a_stored_retention_metric(
     ).json()
     (entry,) = results["metrics"]
     assert (entry["metric_type"], entry["analysis"]) == ("retention", "proportion")
+
+
+#: A ratio on the dataset's purchases: their value total over their count
+#: (#2599): revenue per order. The event with no value counts as an order
+#: and adds nothing to the revenue.
+RATIO_DEFINITION = {
+    "numerator": {"event_name": "purchase", "value": "sum"},
+    "denominator": {"event_name": "purchase", "value": "count"},
+}
+#: Each arm's ratio of totals: the control's 35.0 over 3 orders, the
+#: treatment's 70.0 over 3.
+RATIO_OF = {"control": 35.0 / 3, "treatment": 70.0 / 3}
+#: The routes that compute a stored ratio (#2599): the per-metric documents
+#: and the export, and the two views that read a ratio lead with its own
+#: statistics. Every other route refuses it.
+RATIO_COMPUTES = (
+    "results",
+    "experiment results (MCP)",
+    "export variants",
+    "export report",
+    "sequential",
+    "bayesian",
+)
+
+
+@pytest.mark.regression
+def test_every_route_answers_or_refuses_a_stored_ratio_metric(
+    admin_client, db_session, conversion_world, accessor_raises, caplog
+):
+    """A ratio stored as this version stores one (a count with its kind, its
+    two sides in its definition, the placeholder from its own id): the
+    results and their MCP route answer it in its unit, each arm's ratio of
+    totals over every assigned user; the export lists its rows, with no
+    rate; the sequential and Bayesian views read it with its own
+    statistics; every other route refuses it with
+    ``metric_kind_not_analysed``, the interaction pair with
+    ``not_a_proportion_metric``, the guardrail pass with ``check_failed`` and
+    the live stream with its error snapshot. Never a 500, and never the
+    accessor's raise."""
+    exp, pair, segment_id = conversion_world
+    metric = exp.metric_definitions[0]
+    metric.metric_type = MetricType.COUNT
+    metric.kind, metric.definition = "ratio", RATIO_DEFINITION
+    metric.event_name = md.placeholder(metric.id)
+    db_session.commit()
+    for route, (path, params) in _routes(exp, pair, segment_id).items():
+        response = admin_client.get(path, params=params)
+        body = response.json()
+        if route == "interaction pair":
+            assert response.status_code == 200, response.text
+            reasons = {r["unavailable_reason"] for r in _own_rows(body, exp)}
+            assert reasons == {"not_a_proportion_metric"}, body
+        elif route in PER_METRIC:
+            assert response.status_code == 200, (route, response.text)
+            (entry,) = body["metrics"]
+            assert (entry["metric_type"], entry["analysis"]) == ("ratio", "ratio")
+            assert entry["unavailable_reason"] is None, entry
+            for variant in entry["variants"]:
+                name = variant["variant_name"]
+                assert variant["sample_size"] == USERS, variant
+                assert variant["mean"] == pytest.approx(RATIO_OF[name], rel=1e-12)
+                assert variant["denominator_total"] == 3.0, variant
+            treatment = next(v for v in entry["variants"] if not v["is_control"])
+            assert treatment["statistical_test_used"] == "permutation_ratio_test"
+        elif route in ("export variants", "export report"):
+            assert response.status_code == 200, response.text
+            rows = (
+                body["variants"]
+                if route == "export report"
+                else [r for r in body if r["experiment_id"] == str(exp.id)]
+            )
+            assert rows and all(r["conversions"] is not None for r in rows), rows
+            assert all(r["conversion_rate"] is None for r in rows), rows
+        elif route in RATIO_COMPUTES:
+            assert response.status_code == 200, (route, response.text)
+            assert body["analysis"] == "ratio", (route, body)
+            if route == "bayesian":
+                posterior = body["variant_results"][0]["posterior"]
+                assert posterior["family"] == "normal", posterior
+                assert posterior["mean"] == pytest.approx(
+                    RATIO_OF["control"], rel=1e-12
+                )
+        else:
+            assert response.status_code == 422, (route, response.text)
+            assert body["unavailable_reason"] == "metric_kind_not_analysed", (
+                route,
+                body,
+            )
+    caplog.clear()
+    experiment_guardrails.run_guardrail_pass(db_session, datetime.now(timezone.utc))
+    row = db_session.query(Guardrail).filter(Guardrail.metric_id == metric.id).one()
+    db_session.refresh(row)
+    assert (row.state, row.reason) == (NOT_MEASURED, CHECK_FAILED)
+    assert f"{row.id} could not be checked (MetricKindRefused)" in caplog.text
+    service = ResultsStreamingService(lambda: _SharedSession(db_session))
+    live = asyncio.run(service.get_live_snapshot(str(exp.id)))
+    assert live["status"] == "error", live
+    assert accessor_raises == []
+    # An experiment holding a ratio answers its numerator's event, never the
+    # placeholder.
+    got = admin_client.get(f"/api/v1/experiments/{exp.id}").json()
+    (answered,) = got["metrics"]
+    assert (answered["event_name"], answered["metric_type"]) == ("purchase", "ratio")
+    assert answered["definition"] == RATIO_DEFINITION
 
 
 @pytest.mark.regression

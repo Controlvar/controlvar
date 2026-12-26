@@ -470,9 +470,10 @@ def test_every_library_value_fits_a_metric_s_column(db_session):
         assert library[field] is not None and library[field] <= metrics[field], field
     type_check = _check(db_session, "library_metrics", "check_library_metric_type")
     # The labels the public types are stored as: retention is a conversion
-    # with its kind (#2599), so the stored labels are the types but retention.
+    # and a ratio a count, each with its kind (#2599), so the stored labels
+    # are the types but those two.
     stored = {label.value for label, _ in PUBLIC_TYPES.values()}
-    assert stored == {m.value for m in MetricType} - {"retention"}
+    assert stored == {m.value for m in MetricType} - {"retention", "ratio"}
     assert set(re.findall(r"'([a-z_]+)'", type_check)) == stored
     # The labels of the enum metrics.metric_type is stored as, wherever it lives.
     labels = db_session.execute(

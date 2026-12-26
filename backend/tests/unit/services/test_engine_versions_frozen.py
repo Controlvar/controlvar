@@ -216,6 +216,9 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # a metric with none of them is analysed as before, and no entry here
     # moves, so 1.26.0's entries.
     "1.27.0": "c14d9e4a817a248cac4e0217bab336a09ddaf4960aeb17a992ddbcdd704a3555",
+    # 1.28.0 (#2599): ratio metrics; a metric that is not a ratio is analysed
+    # as before, and no entry here moves, so 1.27.0's entries.
+    "1.28.0": "c14d9e4a817a248cac4e0217bab336a09ddaf4960aeb17a992ddbcdd704a3555",
 }
 
 
@@ -251,6 +254,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.25.0",
     "1.26.0",
     "1.27.0",
+    "1.28.0",
 )
 
 

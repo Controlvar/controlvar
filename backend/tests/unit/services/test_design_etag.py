@@ -137,10 +137,10 @@ BASE_DESIGN = {
 #: and editor_url, a page's match and url, a click goal's 5 and a page view's
 #: 4); the control's 6 (its visual_changes is null, a leaf); variant B's 5
 #: plus its visual_changes' 17 (version, and set_text 3, set_attribute 4,
-#: set_image 4, hide 2, set_style 3); and the metric's 15 (its conversion
-#: window, its guardrail, its library link, its delay and its lookback are
-#: null, a leaf each).
-LEAVES = 2 + 13 + 6 + 5 + 17 + 15
+#: set_image 4, hide 2, set_style 3); and the metric's 16 (its conversion
+#: window, its guardrail, its library link, its delay, its lookback and its
+#: ratio definition are null, a leaf each).
+LEAVES = 2 + 13 + 6 + 5 + 17 + 16
 
 #: Leaves the etag deliberately does not cover: none.
 EXCLUDED: typing.FrozenSet[str] = frozenset()

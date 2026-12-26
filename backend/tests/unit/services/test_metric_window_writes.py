@@ -67,6 +67,11 @@ FIELD = "conversion_window_hours"
 #: ``test_the_stored_definition_is_written_copied_and_compared`` holds them
 #: through each list below instead.
 DERIVED: set = {"kind", "definition"}
+#: Of those, the one a request also sends: a ratio metric's definition, its
+#: numerator and denominator, stored as sent (#2599, held by
+#: ``test_metric_definition.py`` and ``test_ratio_metric_api.py``); for every
+#: other type it is derived as above, and refused when sent.
+SENT_BY_A_RATIO: set = {"definition"}
 #: A column that cannot go with ``_definition``'s conversion window (a lookback
 #: is refused beside one): held by
 #: ``test_a_lookback_is_written_copied_answered_and_compared``.
@@ -282,11 +287,12 @@ def test_the_definition_covers_every_column():
 
 
 def test_the_derived_columns_are_no_field_a_request_sends():
-    """The kind and the stored definition are derived, never sent (#2599);
-    every other column is a field of ``MetricBase`` and is held as sent."""
+    """The kind and the stored definition are derived (#2599), and only a
+    ratio sends its definition; every other column is a field of
+    ``MetricBase`` and is held as sent."""
     columns = {c.name for c in Metric.__table__.columns}
     assert DERIVED | APART <= columns, sorted((DERIVED | APART) - columns)
-    assert DERIVED & set(MetricBase.model_fields) == set()
+    assert DERIVED & set(MetricBase.model_fields) == SENT_BY_A_RATIO
     assert APART <= set(MetricBase.model_fields)
     assert set(COLUMNS) <= set(MetricBase.model_fields)
 

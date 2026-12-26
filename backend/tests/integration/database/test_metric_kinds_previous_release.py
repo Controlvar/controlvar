@@ -11,17 +11,18 @@ sentence's safe side is ``test_bayesian_zero_counts.py``'s.
 
 This tree writes, through its own API in a copy (``tree_profiles``), an
 experiment with a conversion metric with a delay (primary), a retention
-metric and a plain conversion metric, starts it, assigns users and tracks
-their purchases and visits. Then the release before (this tree without the
-metric kinds, ``metric_kinds_tree.without_the_metric_kinds``, whose
-placeholder test answers False as the release before had none) reads them on
-the same schema:
+metric, a plain conversion metric and a ratio (#2599's P2b: purchases per
+visit), starts it, assigns users and tracks their purchases and visits. Then
+the release before (this tree without the metric kinds,
+``metric_kinds_tree.without_the_metric_kinds``, whose placeholder test
+answers False as the release before had none) reads them on the same schema:
 
 * the experiment, the list and ``/results`` answer 200;
-* the delayed and the retention metric are counted, not refused or lost, and
-  are zero in each arm, because their stored ``event_name`` is the reserved
-  placeholder that no tracked event can carry, while the plain metric counts
-  every purchase;
+* the delayed metric, the retention metric and the ratio are counted, not
+  refused or lost, and are zero in each arm (the ratio read as a count, its
+  stored label: a mean of 0 per user), because their stored ``event_name`` is
+  the reserved placeholder that no tracked event can carry, while the plain
+  metric counts every purchase;
 * the recommendation is never ``SHIP_VARIANT`` or ``KEEP_CONTROL``.
 
 Then the release before saves the draft clone of it as its dashboard would
@@ -106,8 +107,23 @@ def _body(suffix: str) -> dict:
                 "event_name": f"purchase_{suffix}",
                 "metric_type": "conversion",
             },
+            # #2599's P2b: purchases per visit, stored as a count with its
+            # kind, its two sides in its definition, behind the placeholder.
+            {
+                "name": "Ratio",
+                "event_name": f"purchase_{suffix}",
+                "metric_type": "ratio",
+                "definition": {
+                    "numerator": {"event_name": f"purchase_{suffix}", "value": "count"},
+                    "denominator": {"event_name": f"visit_{suffix}", "value": "count"},
+                },
+            },
         ],
     }
+
+
+#: The metrics the release before cannot read, stored behind the placeholder.
+NEW = ("Delayed", "Retained", "Ratio")
 
 
 def _by_name(metrics, field="name") -> dict:
@@ -180,7 +196,7 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
     )
     assert [a[0] for a in read] == [200, 200, 200], read
     results = read[2][1]
-    # Each arm of each metric, as the release before answers it: the two
+    # Each arm of each metric, as the release before answers it: the three
     # metrics with a new setting are counted (not refused, not lost) and are
     # zero in every arm; the plain one counts every purchase.
     conversions = {
@@ -188,10 +204,16 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
         for m in results["metrics"]
     }
     print(f"[previous release] conversions {conversions}")
-    for name in ("Delayed", "Retained"):
+    for name in NEW:
         entry = _by_name(results["metrics"], "metric_name")[name]
         assert entry.get("unavailable_reason") is None, entry
         assert conversions[name] == {"control": 0, "treatment": 0}, conversions
+    # The ratio reads as a count of its placeholder (its stored label): a mean
+    # of 0 per user in each arm.
+    ratio = _by_name(results["metrics"], "metric_name")["Ratio"]
+    assert ratio["analysis"] == "mean", ratio
+    means = {v["variant_name"]: v["mean"] for v in ratio["variants"]}
+    assert means == {"control": 0.0, "treatment": 0.0}, means
     assert sorted(conversions["Plain"]) == ["control", "treatment"], conversions
     assert sum(conversions["Plain"].values()) == USERS, conversions
     assert results["summary"]["recommendation"] not in (SHIP_VARIANT, KEEP_CONTROL)
@@ -218,7 +240,7 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
         {"name": n, "event_name": e, "metric_type": t, "is_primary": p}
         for n, e, t, p in stored
     ]
-    assert sum(md.is_placeholder(m["event_name"]) for m in as_answered) == 2
+    assert sum(md.is_placeholder(m["event_name"]) for m in as_answered) == len(NEW)
     ((saved, saved_body, _),) = _answers(
         older,
         scratch_schema,
@@ -252,7 +274,7 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
         )
         assert read_status == 200, answer
         metrics = _by_name(answer["metrics"])
-        for name in ("Delayed", "Retained"):
+        for name in NEW:
             assert metrics[name]["unavailable_reason"] == "metric_definition_lost", (
                 copy["id"],
                 metrics[name],

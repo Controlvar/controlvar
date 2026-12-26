@@ -114,7 +114,12 @@ READERS = {
     ),
     "backend/app/services/library_metric_service.py": (
         "a library metric's change: the windows it would have (read through "
-        "metric_definition.windows)"
+        "metric_definition.windows), and a ratio's definition (#2599, read "
+        "through metric_definition.public_definition)"
+    ),
+    "backend/app/services/experiment_service.py": (
+        "a request's ratio definition (#2599), handed to metric_definition.store "
+        "rather than set on the row"
     ),
 }
 #: Files that may name the activation event only to leave it out of a row
@@ -384,36 +389,52 @@ def test_the_scan_reads_the_files_it_must():
 
 
 #: Every schema field of these names, by its schema: the windows on a
-#: metric's request and response, a library metric's, and a metric result's.
+#: metric's request and response, a library metric's, and a metric result's;
+#: and a ratio's definition (#2599) on a metric's and a library metric's
+#: request and response, as its public numerator and denominator.
 WINDOW_FIELDS_OF = {
-    "backend.app.schemas.experiment.MetricBase": {"delay_hours", "lookback_hours"},
+    "backend.app.schemas.experiment.MetricBase": {
+        "delay_hours",
+        "lookback_hours",
+        "definition",
+    },
     "backend.app.schemas.experiment.MetricResponse": {
         "delay_hours",
         "lookback_hours",
+        "definition",
     },
     "backend.app.schemas.library_metric.LibraryMetricCreate": {
         "delay_hours",
         "lookback_hours",
+        "definition",
     },
     "backend.app.schemas.library_metric.LibraryMetricUpdate": {
         "delay_hours",
         "lookback_hours",
+        "definition",
     },
     "backend.app.schemas.library_metric.LibraryMetricResponse": {
         "delay_hours",
         "lookback_hours",
+        "definition",
     },
     "backend.app.schemas.results.MetricResult": {"delay_hours", "lookback_hours"},
     # Not a metric's: a decision target's kind (absolute or relative, #2598).
     "backend.app.schemas.results.DecisionTargetEffect": {"kind"},
 }
 
+#: The schema a ``definition`` field takes: a ratio's numerator and
+#: denominator, never the stored column's own shape (a single-event
+#: metric's ``{"event_name": ...}`` is answered as ``event_name``).
+DEFINITION_SCHEMA = "backend.app.schemas.experiment.RatioDefinition"
+
 
 def test_the_request_and_response_fields_are_exactly_these():
-    """No schema carries a metric's kind, its stored definition or the
-    activation event (the kind is a public metric_type, the definition is
-    answered as event_name); the windows are fields of exactly the schemas in
-    ``WINDOW_FIELDS_OF``."""
+    """No schema carries a metric's kind or the activation event (the kind
+    is a public metric_type); a ``definition`` is a ratio's public
+    numerator and denominator (``DEFINITION_SCHEMA``), never the stored
+    column, which for a single-event metric is answered as event_name; the
+    windows are fields of exactly the schemas in ``WINDOW_FIELDS_OF``."""
     from backend.app.schemas import experiment, library_metric, results
 
     models = {
@@ -431,3 +452,11 @@ def test_the_request_and_response_fields_are_exactly_these():
     }
     carrying = {name: fields for name, fields in carrying.items() if fields}
     assert carrying == WINDOW_FIELDS_OF
+    for name, fields in carrying.items():
+        if "definition" not in fields:
+            continue
+        annotation = models[name].model_fields["definition"].annotation
+        assert DEFINITION_SCHEMA.rsplit(".", 1)[1] in str(annotation), (
+            name,
+            annotation,
+        )

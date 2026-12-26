@@ -9,9 +9,10 @@ cannot be read with is refused with the criteria's own 422 at
 with a lead they can read is taken.
 
 No request of this version can send a metric of a kind the criteria refuse
-(the request's types are the five labels and retention, which is a share), so
-the classification is made to read the lead as a ratio, as a stored row of a
-later version would be read.
+(the request's types are the five labels, retention, which is a share, and a
+ratio, read in its own unit, #2599), so the classification is made to refuse
+the lead, as it refuses a kind of a later version (a funnel) read from a
+stored row.
 """
 
 from __future__ import annotations
@@ -59,11 +60,11 @@ def test_the_editor_save_answers_422_for_a_lead_the_criteria_cannot_read(
     before = client.get(url, headers=auth(developer)).json()
     changed = {**lead, "event_name": f"signup_{uuid.uuid4().hex[:6]}"}
 
-    def as_a_ratio(metric):
-        raise MetricKindRefused("ratio")
+    def as_a_funnel(metric):
+        raise MetricKindRefused("funnel")
 
     original = route.analysed_as_share
-    monkeypatch.setattr(route, "analysed_as_share", as_a_ratio)
+    monkeypatch.setattr(route, "analysed_as_share", as_a_funnel)
     refused = client.patch(
         EDITOR_SAVE,
         json={"design_etag": before["design_etag"], "metrics": [changed]},

@@ -143,6 +143,9 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # a metric with none of them is analysed as before, and no entry here
     # moves, so 1.26.0's entries.
     "1.27.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.28.0 (#2599): ratio metrics; a metric that is not a ratio is analysed
+    # as before, and no entry here moves, so 1.27.0's entries.
+    "1.28.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 
