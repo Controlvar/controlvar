@@ -35,8 +35,10 @@ from types import SimpleNamespace
 import jwt
 import numpy as np
 import pytest
+import sqlglot
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from sqlglot import exp
 
 from modules.backend.app.services import warehouse_clients, warehouse_runner
 from modules.backend.app.services.warehouse_query_builder import (
@@ -2344,6 +2346,59 @@ def test_the_scope_check_tells_a_scope_stop_from_a_slow_warehouse(
     assert expected in message
     if fails_with != "SCOPE_STOP":
         assert live_dbx.live.SCOPE_STOP not in message
+
+
+#: What both cancel checks send, byte for byte.
+_LONG_STATEMENT = (
+    "SELECT COUNT(*) AS n FROM range(0, 1000000) AS a "
+    "CROSS JOIN range(0, 1000000) AS b WHERE pmod(a.id + b.id, 7) = 3"
+)
+
+
+def _submitted_statements(live_dbx, wait: str) -> list:
+    """The ``statement`` of every submit the fake answered with this wait."""
+    return [
+        body["statement"]
+        for world in live_dbx.worlds
+        for body in (request.json() for request in world.of_kind("submit"))
+        if body.get("wait_timeout") == wait
+    ]
+
+
+@pytest.mark.regression
+def test_both_cancel_checks_send_a_statement_with_a_predicate_over_both_sides(
+    live_dbx,
+):
+    """The scope check's 5 s submit and the time-limit check's 10 s submit
+    carry one read-only SELECT whose WHERE names both sides of its cross join.
+    A COUNT over a cross join alone came back SUCCEEDED inside both waits on a
+    real warehouse, so neither check saw the server cancel anything."""
+    dbx = live_dbx.session(submit=[_ONE, _STOPPED])
+    live_dbx.run("dbx_scope_wait_and_server_cancel", dbx)
+    live_dbx.allow_client(
+        lambda changes: (
+            changes == {"query_timeout_seconds": harness.DBX_TAMPER_TIMEOUT_SECONDS}
+        ),
+        submit=[_STOPPED],
+    )
+    live_dbx.run("dbx_time_limit_server_cancel", dbx)
+    for wait in ("5s", "10s"):
+        statements = _submitted_statements(live_dbx, wait)
+        assert len(statements) == 1, (wait, statements)
+        (statement,) = statements
+        trees = sqlglot.parse(statement, read="databricks")
+        assert len(trees) == 1 and isinstance(trees[0], exp.Select), statement
+        (root,) = trees
+        changing = [n.sql() for n in root.find_all(exp.DML, exp.DDL, exp.Command)]
+        assert changing == [], changing
+        sources = {root.find(exp.From).this.alias_or_name} | {
+            join.this.alias_or_name for join in root.args.get("joins") or []
+        }
+        where = root.args.get("where")
+        columns = [] if where is None else where.find_all(exp.Column)
+        named = {column.table for column in columns}
+        assert len(named & sources) >= 2, f"{wait}: no predicate over both sides"
+        assert statement == _LONG_STATEMENT, wait
 
 
 @pytest.mark.parametrize(

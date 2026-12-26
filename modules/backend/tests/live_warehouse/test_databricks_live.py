@@ -178,12 +178,19 @@ def _built(sql: str, tables=frozenset()) -> BuiltQuery:
     return BuiltQuery(kind="preview", dialect="databricks", sql=sql, tables=tables)
 
 
-def _long_sql(dbx: DatabricksSession) -> str:
-    """A statement that runs for longer than the time-limit check's limit."""
-    events = render_table(DATABRICKS, dbx.events)
+def _long_sql() -> str:
+    """The statement both cancel checks leave for the server to cancel.
+
+    A COUNT over a cross join alone came back SUCCEEDED inside both waits on
+    a real warehouse, so there was nothing to cancel.  This one adds a
+    predicate over both sides for the engine to evaluate on each of the
+    10**12 pairs.  It reads no table, so the time-limit check declares none.
+    Kept byte for byte: a 5 s wait cancelled this text on a real warehouse,
+    and any other text is untried.
+    """
     return (
-        f"SELECT COUNT(*) AS n FROM {events} AS a CROSS JOIN {events} AS b "
-        f"CROSS JOIN {events} AS c"
+        "SELECT COUNT(*) AS n FROM range(0, 1000000) AS a "
+        "CROSS JOIN range(0, 1000000) AS b WHERE pmod(a.id + b.id, 7) = 3"
     )
 
 
@@ -473,7 +480,7 @@ def test_dbx_scope_wait_and_server_cancel(dbx, recorder):
             slow = adapter._submit(
                 client,
                 token,
-                adapter.submit_body(_long_sql(dbx), databricks.MIN_STATEMENT_SECONDS),
+                adapter.submit_body(_long_sql(), databricks.MIN_STATEMENT_SECONDS),
             )
             seen["slow_state"] = statement_state(slow) or None
     except WarehouseError as exc:
@@ -842,9 +849,7 @@ def test_dbx_time_limit_server_cancel(dbx, recorder):
     since = len(recorder.exchanges)
     started = time.monotonic()
     stopped = _refused(
-        lambda: short.adapter.run_query(
-            _built(_long_sql(dbx), frozenset({dbx.events})), Deadline(90)
-        )
+        lambda: short.adapter.run_query(_built(_long_sql(), frozenset()), Deadline(90))
     )
     waited = round(time.monotonic() - started, 1)
     states = _states(recorder, since)
