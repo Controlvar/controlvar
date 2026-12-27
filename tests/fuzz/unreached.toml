@@ -564,6 +564,22 @@
 # operations reuse, as #1607 found. The pull request's own fuzz run checks all
 # three. The lists are 143 for superuser, 227 for viewer and 9 for sdk.
 
+# Then #2737 added the Databricks warehouse type, whose bodies joined the
+# connection create and update requests. That changes the requests Schemathesis
+# generates, as #1607 found. The superuser pass still saves five Amazon Redshift
+# connections (201) and still reads two (200), but its PUT and DELETE of
+# /api/v1/warehouse/analysis/connections/{connection_id} no longer reach one:
+# their requests fail validation (422) or name no stored row (404), and the three
+# PUT requests that name one carry a Databricks body (422) or one that does not
+# parse (400). So both are listed for that pass; #2053 above had
+# removed them. The product did not change there: the same requests as in a run
+# before #2737, sent again after it, still answer 200 and 204. Read from
+# fuzz_check's evaluation of local runs of the superuser pass at this seed on
+# 5586405d (before) and bc17214d (after), whose counts equal those of the
+# fuzz.yml runs 52023105239 and 52049347469. The viewer may not change a
+# connection (403), and neither route is an SDK route, so the other lists do not
+# change. The lists are 145 for superuser, 227 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -1124,6 +1140,16 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 [[unreached]]
 pass = "superuser"
 operation = "POST /api/v1/etl/partitions/add"
+reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "PUT /api/v1/warehouse/analysis/connections/{connection_id}"
+reason = "No request pairs a stored connection's id with a valid body of its own warehouse type: a body of another type answers 422, an id that names no stored row 404, and the other requests fail validation (422) or do not parse (400)."
+
+[[unreached]]
+pass = "superuser"
+operation = "DELETE /api/v1/warehouse/analysis/connections/{connection_id}"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
 
 [[unreached]]
