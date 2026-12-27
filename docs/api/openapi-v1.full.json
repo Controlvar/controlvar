@@ -26049,7 +26049,7 @@
                 "type": "null"
               }
             ],
-            "description": "For an experiment with decision criteria, how the recommendation was decided from them. Null without criteria, and for a segment's results."
+            "description": "Beta. For an experiment with decision criteria, how the recommendation was decided from them. Null without criteria, and for a segment's results."
           },
           "duration_days": {
             "anyOf": [
