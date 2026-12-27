@@ -111,7 +111,7 @@ def test_the_connector_list_follows_the_enabled_set(wh):
         "snowflake": True,
         "athena": False,
         "redshift": True,
-        "databricks": False,
+        "databricks": True,
     }
     assert {c["warehouse_type"]: c["name"] for c in shipped}["redshift"] == (
         "Amazon Redshift"
@@ -466,7 +466,7 @@ def test_once_enabled_a_redshift_connection_changes_shape_and_keeps_its_external
     assert updated.json()["external_id"] == created["external_id"]
 
 
-# -- Databricks (#1605): a known type, not enabled as shipped ------------------------
+# -- Databricks (#1605): enabled as shipped ------------------------------------------
 
 DATABRICKS_DISABLED = {
     "code": "connector_disabled",
@@ -510,37 +510,49 @@ def _ciphertext(wh, connection_id: str) -> bytes:
 
 
 @pytest.mark.regression
-def test_as_shipped_databricks_is_listed_and_every_use_is_422(wh):
-    """With no override: create, the test before saving, update and the test
-    of a saved connection each answer 422 ``connector_disabled``, and nothing
-    is written."""
+def test_as_shipped_databricks_is_listed_and_every_use_is_allowed(wh):
+    """With no override: Databricks is listed as available, and create, the
+    test before saving, update and the test of a saved connection each
+    succeed; one row is written, and no response carries a secret."""
     admin = wh.as_("ADMIN")
-    wh.enabled = frozenset({"databricks"})
-    saved = admin.post(f"{WA}/connections", json=databricks_body()).json()
     app.dependency_overrides.pop(wa.get_enabled_connectors)
     before = _connection_count(wh)
-    ciphertext = _ciphertext(wh, saved["id"])
 
     listed = admin.get(f"{WA}/connectors").json()["connectors"]
     assert {
         "warehouse_type": "databricks",
         "name": "Databricks",
-        "enabled": False,
+        "enabled": True,
     } in listed
-    responses = [
-        admin.post(f"{WA}/connections", json=databricks_body()),
-        admin.post(f"{WA}/connections/test", json=databricks_body()),
-        admin.put(f"{WA}/connections/{saved['id']}", json=databricks_body()),
-        admin.post(f"{WA}/connections/{saved['id']}/test"),
-    ]
-    for response in responses:
-        assert response.status_code == 422, response.text
-        assert response.json()["detail"] == DATABRICKS_DISABLED
-    assert _connection_count(wh) == before
-    assert _ciphertext(wh, saved["id"]) == ciphertext
-    assert wh.specs == []
-    shown = admin.get(f"{WA}/connections/{saved['id']}").json()
-    assert shown["enabled"] is False
+    body = databricks_body()
+    created = admin.post(f"{WA}/connections", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["enabled"] is True
+    connection_id = created.json()["id"]
+    tested_body = databricks_body()
+    tested = admin.post(f"{WA}/connections/test", json=tested_body)
+    updated_body = databricks_body()
+    updated = admin.put(f"{WA}/connections/{connection_id}", json=updated_body)
+    tested_saved = admin.post(f"{WA}/connections/{connection_id}/test")
+
+    assert tested.status_code == 200, tested.text
+    assert tested.json()["ok"] is True
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["enabled"] is True
+    assert tested_saved.status_code == 200, tested_saved.text
+    assert tested_saved.json()["ok"] is True
+    for response, sent in (
+        (created, body),
+        (tested, tested_body),
+        (updated, updated_body),
+    ):
+        assert sent["client_secret"] not in response.text
+    assert _connection_count(wh) == before + 1
+    row = wh.db.get(WarehouseConnection, uuid.UUID(connection_id))
+    assert row.warehouse_type == "databricks"
+    assert wh.specs and {spec.warehouse_type for spec in wh.specs} == {"databricks"}
+    shown = admin.get(f"{WA}/connections/{connection_id}").json()
+    assert shown["enabled"] is True
 
 
 @pytest.mark.regression

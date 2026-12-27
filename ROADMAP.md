@@ -18,8 +18,6 @@ to Next if something more urgent comes up.
   everything else on this page.
 - **Dashboard sign-in through the Cognito Hosted UI (beta), checked against a real user pool**
   ([#708](https://github.com/Controlvar/controlvar/issues/708)).
-- **Warehouse analysis on Databricks**
-  ([#1605](https://github.com/Controlvar/controlvar/issues/1605)).
 - **SDKs on their registries:** an SDK that installs from a clone today is published to its
   registry when someone asks for it, with the exposure hook. The JavaScript and Python SDKs gain
   the `alias` call in their next releases.
@@ -47,8 +45,8 @@ the guardrails it expects.**
   ([#657](https://github.com/Controlvar/controlvar/issues/657)), and a Terraform provider.
 - One owner tier: the admin role and superuser access tied together
   ([#758](https://github.com/Controlvar/controlvar/issues/758)); and SCIM provisioning.
-- Warehouse analysis (beta, full profile) works today on Snowflake, BigQuery and Amazon Redshift. It
-  gains Athena ([#908](https://github.com/Controlvar/controlvar/issues/908)) and ClickHouse, and
+- Warehouse analysis (beta, full profile) works today on Snowflake, BigQuery, Amazon Redshift and Databricks.
+  It gains Athena ([#908](https://github.com/Controlvar/controlvar/issues/908)) and ClickHouse, and
   intervals and the impact for mean metrics.
 - Workspaces that keep teams' experiments and flags apart, not only group people.
 - Holdout results for mean metrics ([#835](https://github.com/Controlvar/controlvar/issues/835)).
@@ -90,7 +88,8 @@ the guardrails it expects.**
   one person's data (beta), moving flags in and out (beta), and rollback on an outside alert
   (beta).
 
-Microsoft Entra ID sign-in (beta) is merged and ships in the next release. The visual editor
+Microsoft Entra ID sign-in (beta) is merged and ships in the next release. Warehouse analysis on
+Databricks (beta) is merged and ships in the next release. The visual editor
 (beta) leaves Now: the dashboard offers it from 0.51.0. Cognito sign-in stays, narrowed to a check
 against a real user pool. Guardrails stay for what is left: those on revenue, count and duration
 metrics that pause an experiment or roll a flag back. Dashboard screens now link the open umbrella
