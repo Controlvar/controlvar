@@ -27,10 +27,13 @@ KNOWN_CONNECTORS: Final = ("bigquery", "snowflake", "athena", "redshift", "datab
 #:   ``wl-redshift-20261118T011715Z-6b77b53f`` (20 checks, all passed, on a
 #:   Serverless workgroup and on a provisioned cluster).
 #:
-#: Amazon Athena stays disabled until after launch.  Databricks stays
-#: disabled until its check against a real warehouse passes.
+#: * ``databricks`` -- the real-account check passed on 2026-12-27, run
+#:   ``wl-databricks-20261227T010338Z-e215b854`` (19 checks, all passed, on a
+#:   serverless SQL warehouse in an AWS-hosted workspace).
+#:
+#: Amazon Athena stays disabled until after launch.
 ENABLED_CONNECTORS: Final[frozenset[str]] = frozenset(
-    {"snowflake", "bigquery", "redshift"}
+    {"snowflake", "bigquery", "redshift", "databricks"}
 )
 
 _NAMES: Final = {

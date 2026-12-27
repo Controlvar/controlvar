@@ -42,11 +42,11 @@ DATABRICKS_FAKE_IDS = (
 #: The connectors whose real check has passed, each enabled by its own pull
 #: request carrying the run id (Snowflake: wl-snowflake-20261004T225624Z-3787b33c;
 #: BigQuery: wl-bigquery-20261005T150837Z-7782e712; Redshift:
-#: wl-redshift-20261118T011715Z-6b77b53f).
-SHIPPED_ENABLED = frozenset({"snowflake", "bigquery", "redshift"})
-#: Every other connector ships disabled: Databricks until its real check
-#: passes.
-SHIPPED_DISABLED = ("athena", "databricks")
+#: wl-redshift-20261118T011715Z-6b77b53f; Databricks:
+#: wl-databricks-20261227T010338Z-e215b854).
+SHIPPED_ENABLED = frozenset({"snowflake", "bigquery", "redshift", "databricks"})
+#: Every other connector ships disabled.
+SHIPPED_DISABLED = ("athena",)
 
 
 def test_enabled_connectors_exact():
