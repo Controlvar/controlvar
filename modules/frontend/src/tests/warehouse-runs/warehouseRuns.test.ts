@@ -3,8 +3,10 @@
  * refusal and failure code, and the numbers in the source strip.
  */
 import { ApiError } from '@/services/api';
+import { WAREHOUSE_NAMES as SERVICE_NAMES, WAREHOUSE_TYPES } from '@modules/services/warehouse';
 import {
   KNOWN_FAILURE_CODES,
+  WAREHOUSE_NAMES,
   canStartRun,
   costText,
   effectiveRole,
@@ -13,6 +15,7 @@ import {
   startRefusal,
   untilText,
   utcText,
+  warehouseName,
 } from '@modules/services/warehouseRuns';
 import { ERRORS_PY, RUNNER_PY, enumCodes, literalCodes, storableCodes } from './backendCodes';
 import fs from 'fs';
@@ -88,6 +91,46 @@ describe('failureCopy', () => {
         'to the role’s trust policy.',
     });
   });
+
+  it('names every warehouse type as the connection screens do', () => {
+    expect(Object.keys(WAREHOUSE_NAMES).sort()).toEqual([...WAREHOUSE_TYPES].sort());
+    for (const type of WAREHOUSE_TYPES) expect(warehouseName(type)).toBe(SERVICE_NAMES[type]);
+  });
+
+  it('on Databricks, says the workspace admin sets the session time zone, and never asks for a report', () => {
+    const c = { warehouse: warehouseName('databricks'), connection: 'Lakehouse' };
+    expect(failureCopy('timezone_not_utc', null, c)).toEqual({
+      title: 'The Databricks session was not in UTC, so the results were refused.',
+      fix:
+        'An admin of the Databricks workspace sets the SQL warehouse’s session time zone to UTC; ' +
+        'then start the analysis again.',
+    });
+  });
+
+  it('on Databricks, says Controlvar asks Databricks to cancel, and never to raise the limit past 20 seconds', () => {
+    const c = { warehouse: warehouseName('databricks'), connection: 'Lakehouse' };
+    const copy = failureCopy('time_limit', null, c);
+    expect(copy).toEqual({
+      title: 'Analysis stopped: Databricks did not finish within the time limit of Lakehouse.',
+      fix:
+        'Controlvar asks Databricks to cancel a statement still running at the limit, and Databricks may ' +
+        'bill for the work done before then. The limit can’t be more than 20 seconds: shorten the analysis ' +
+        'window, or use a serverless or already-running SQL warehouse.',
+    });
+    expect(copy.fix).not.toMatch(/raise|warehouse stops|before it stopped/i);
+  });
+
+  it.each(['BigQuery', 'Snowflake', 'Amazon Athena', 'Amazon Redshift', undefined])(
+    'keeps the words for %s as they were',
+    (warehouse) => {
+      const c = { warehouse, connection: 'Prod analytics' };
+      expect(failureCopy('timezone_not_utc', null, c).fix).toBe('Report this with the run ID.');
+      expect(failureCopy('time_limit', null, c).fix).toBe(
+        'The warehouse may bill for the work done before it stopped. Shorten the analysis window, ' +
+          'or ask an admin to raise the limit.',
+      );
+    },
+  );
 
   it('falls back to the API message, then to the code', () => {
     expect(failureCopy('something_new', 'API words')).toEqual({ title: 'API words' });
