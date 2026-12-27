@@ -1063,12 +1063,34 @@ def test_step_3_goes_on_until_the_monitor_rolls_back_when_automatic_rollbacks_ar
     assert s.step_3() is True
     assert len(runs) == 3
     text = out.getvalue()
-    assert text.count("now CRITICAL") == 1
+    assert text.count("now CRITICAL") == 1 and "error_rate was above" not in text
     assert text.count("The incident continues until the safety monitor rolls Player v2 back") == 2
     assert text.count("The safety monitor recorded no pass since the last reading.") == 2
     assert "The safety monitor's passes since the last reading (started, server clock): 2026-10-20T08:40:00+00:00 success" in text
     assert "Player v2 is rolled back to 5%, so the incident stops (step 4 shows the rollback)." in text
     assert client.audit == [(MONITOR, 25, 5)] and client.writes() == []
+
+
+@pytest.mark.regression
+def test_step_3_says_the_rate_was_critical_when_the_monitor_acts_within_a_round():
+    """The docs journeys of 2026-12-22 and 2026-12-27: the monitor rolled the flag back during
+    the first round, and the check at the round's end read 4.4%, so the story ended without
+    ever naming the breach."""
+    client = FakeStoryClient()
+    client.flag["rollout_percentage"] = 25
+
+    def run_traffic(args):
+        client.error_rate = 0.07
+        client.monitor_pass()
+        client.error_rate = 0.044  # the round's last traffic dilutes the rate
+        return 0
+
+    s, out = make_story(client, run_traffic=run_traffic)
+    assert s.step_3() is True
+    text = out.getvalue()
+    assert client.audit == [(MONITOR, 25, 5)]
+    assert "error_rate was above the 5% critical threshold when the safety monitor rolled Player v2 back." in text
+    assert "now CRITICAL" not in text  # the check reads healthy by then
 
 
 def test_step_3_reports_each_monitor_pass_in_exactly_one_round():
