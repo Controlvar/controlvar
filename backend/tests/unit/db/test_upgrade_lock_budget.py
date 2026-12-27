@@ -105,16 +105,24 @@ class Release:
 #: (2.0 s in a core tree). 0.52.0 adds no revision, so it has no entry: its
 #: heads are 0.51.0's, and 0.51.0's walk ends there. 0.53.0's starts at those
 #: heads (``t2213_metric_library`` and, where the modules branch exists,
-#: ``modules_0007_sso_client_secret``) and runs ``t2598_decision_criteria``,
-#: which has one block of ``'500ms'``, for ``experiments``, 0.5 s; then
+#: ``modules_0007_sso_client_secret``) and, where the modules branch exists,
+#: runs ``modules_0008_databricks`` first, whose one block of ``'500ms'``
+#: bounds the lock it takes on ``warehouse_connections``, 0.5 s; then
+#: ``t2598_decision_criteria``, which has one block of ``'500ms'``, for
+#: ``experiments``, 0.5 s; then
 #: ``t2599_metric_kinds``, which has three blocks: ``'500ms'`` for
 #: ``experiments``, ``'500ms'`` for ``metrics`` and ``'250ms'`` for
-#: ``library_metrics``, 1.25 s in all. 0.53.0's sum is 1.75 s. In that run
+#: ``library_metrics``, 1.25 s in all. 0.53.0's sum is 2.25 s (1.75 s in a
+#: core tree). In that run
 #: ``t2598_decision_criteria`` already holds the lock on ``experiments``, so
 #: ``t2599_metric_kinds``' first block waits for nothing, and a read of
 #: ``experiments`` can wait 0.5 s + 0.5 s + 0.25 s = 1.25 s
 #: (``READ_OF_EXPERIMENTS_WAIT``); from a database already at
-#: ``t2598_decision_criteria`` the same 1.25 s. A tuple of records, not a dict
+#: ``t2598_decision_criteria`` the same 1.25 s. ``modules_0008_databricks``
+#: holds ``warehouse_connections`` through the core chain, so a read of that
+#: table can wait its 0.5 s and the core chain's 1.25 s, 1.75 s
+#: (``READ_OF_WAREHOUSE_CONNECTIONS_WAIT``); no SDK route reads it. A tuple of
+#: records, not a dict
 #: keyed by release:
 #: ``test_engine_versions_frozen.py`` reads a dict keyed ``N.N.N`` as a table of
 #: stats-engine pins, and these are product releases.
@@ -175,10 +183,17 @@ RELEASES: Tuple[Release, ...] = (
     # on experiments (its activation column; inside t2598's hold it waits for
     # nothing), then 500 ms on metrics and 250 ms on library_metrics (their
     # columns and checks, one ALTER each), all three inside t2598's hold.
+    # modules_0008: 500 ms on warehouse_connections (its type constraint
+    # dropped and created again); alembic applies it before t2598, and it
+    # holds that table until the run commits.
     Release(
         name="0.53.0",
         start_heads=("t2213_metric_library", "modules_0007_sso_client_secret"),
-        declared={"t2598_decision_criteria": 0.5, "t2599_metric_kinds": 1.25},
+        declared={
+            "t2598_decision_criteria": 0.5,
+            "t2599_metric_kinds": 1.25,
+            "modules_0008_databricks": 0.5,
+        },
     ),
 )
 
@@ -188,6 +203,11 @@ RELEASES: Tuple[Release, ...] = (
 #: ``experiments``, then ``t2599_metric_kinds``' bounds on ``metrics`` and on
 #: ``library_metrics``, which it waits for while ``experiments`` is held.
 READ_OF_EXPERIMENTS_WAIT = 1.25
+#: The most a read of ``warehouse_connections`` can wait through 0.53.0's
+#: upgrade in a full tree, as the migrations page and the revision's
+#: docstring give it: ``modules_0008_databricks``'s own bound, then the core
+#: chain's waits, which it holds that table through.
+READ_OF_WAREHOUSE_CONNECTIONS_WAIT = 1.75
 
 
 def release(name: str) -> Release:
@@ -460,7 +480,7 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_firs
         ], replay
 
 
-def test_0_53_0_starts_at_0_51_0s_heads_runs_t2598_then_t2599_and_declares_one_and_three_quarter_seconds():
+def test_0_53_0_starts_at_0_51_0s_heads_runs_modules_0008_then_t2598_then_t2599_and_declares_two_and_a_quarter_seconds():
     """0.52.0 runs no revision and has no entry, so 0.51.0's walk ends where
     0.53.0's starts: 0.51.0's heads (``t2213_metric_library`` and, where the
     modules branch exists, ``modules_0007_sso_client_secret``), which 0.52.0
@@ -468,11 +488,16 @@ def test_0_53_0_starts_at_0_51_0s_heads_runs_t2598_then_t2599_and_declares_one_a
     ``t2598_decision_criteria``, which declares 0.5 s for its one block of
     500 ms, on ``experiments``, and then ``t2599_metric_kinds``, which declares
     1.25 s for its three blocks: 500 ms on ``experiments``, 500 ms on
-    ``metrics`` and 250 ms on ``library_metrics``. That is 1.75 s, and 2.25 s
-    of the cap are left. The order is written out exactly, as alembic applies
-    it from the start heads to ``heads``: ``t2598_decision_criteria`` first,
-    so ``t2599_metric_kinds`` runs inside its hold on ``experiments``. Each
-    later 0.53.0 revision rewrites this list to the exact run."""
+    ``metrics`` and 250 ms on ``library_metrics``. Where the modules branch
+    exists it runs ``modules_0008_databricks`` before both, which declares
+    0.5 s for its one block of 500 ms, on ``warehouse_connections``. That is
+    2.25 s in a full tree, and 1.75 s of the cap are left; a core tree runs
+    the two core revisions and no other, 1.75 s. The order is written out
+    exactly, as alembic applies it from the start heads to ``heads``:
+    ``modules_0008_databricks`` first, whatever order the revisions merged
+    in, then ``t2598_decision_criteria``, so ``t2599_metric_kinds`` runs
+    inside its hold on ``experiments``. Each later 0.53.0 revision rewrites
+    these lists to the exact run."""
     names = [entry.name for entry in RELEASES]
     assert names[-2:] == ["0.51.0", "0.53.0"], names
     entry = release("0.53.0")
@@ -482,20 +507,42 @@ def test_0_53_0_starts_at_0_51_0s_heads_runs_t2598_then_t2599_and_declares_one_a
     )
     assert end_heads("0.51.0") == entry.start_heads
     assert end_heads("0.53.0") is None
-    assert walk(_script(), entry, end_heads("0.53.0")) == [
-        "t2598_decision_criteria",
-        "t2599_metric_kinds",
-    ]
+    full = (REPO_ROOT / "modules").is_dir()
+    core_walk = ["t2598_decision_criteria", "t2599_metric_kinds"]
+    assert walk(_script(), entry, end_heads("0.53.0")) == (
+        ["modules_0008_databricks", *core_walk] if full else core_walk
+    )
     known = _known(_script())
     start = tuple(head for head in entry.start_heads if head in known)
     order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
-    assert order == ["t2598_decision_criteria", "t2599_metric_kinds"], order
+    if full:
+        assert order == [
+            "modules_0008_databricks",
+            "t2598_decision_criteria",
+            "t2599_metric_kinds",
+        ], order
+    else:
+        assert order == ["t2598_decision_criteria", "t2599_metric_kinds"], order
     assert entry.declared == {
         "t2598_decision_criteria": 0.5,
         "t2599_metric_kinds": 1.25,
+        "modules_0008_databricks": 0.5,
     }
-    assert sum(entry.declared.values()) == 1.75
-    assert CAP_SECONDS - sum(entry.declared.values()) == 2.25
+    assert sum(entry.declared.values()) == 2.25
+    assert CAP_SECONDS - sum(entry.declared.values()) == 1.75
+
+
+@pytest.mark.modules
+def test_0_53_0_modules_0008_databricks_declares_its_bound_and_a_read_of_warehouse_connections_waits_at_most_one_and_three_quarter_seconds():
+    """``modules_0008_databricks`` declares its one block's bound, read from
+    the revision's own constant, and holds ``warehouse_connections`` from that
+    block until the run commits, through the core chain's waits: a read of
+    that table can wait 0.5 s and then ``READ_OF_EXPERIMENTS_WAIT``, as the
+    migrations page and the revision's docstring give it."""
+    bound = _bound("modules_0008_databricks", "_LOCK_TIMEOUT")
+    assert release("0.53.0").declared["modules_0008_databricks"] == bound == 0.5
+    assert bound + READ_OF_EXPERIMENTS_WAIT == READ_OF_WAREHOUSE_CONNECTIONS_WAIT
+    assert READ_OF_WAREHOUSE_CONNECTIONS_WAIT == 1.75 < CAP_SECONDS
 
 
 def _bound(revision: str, constant: str) -> float:

@@ -44,8 +44,9 @@ DATABRICKS_FAKE_IDS = (
 #: BigQuery: wl-bigquery-20261005T150837Z-7782e712; Redshift:
 #: wl-redshift-20261118T011715Z-6b77b53f).
 SHIPPED_ENABLED = frozenset({"snowflake", "bigquery", "redshift"})
-#: Every other connector ships disabled.
-SHIPPED_DISABLED = ("athena",)
+#: Every other connector ships disabled: Databricks until its real check
+#: passes.
+SHIPPED_DISABLED = ("athena", "databricks")
 
 
 def test_enabled_connectors_exact():
@@ -82,6 +83,9 @@ def test_disabled_copy_names_the_warehouse():
     )
     assert ConnectorDisabled("redshift").message == (
         "Amazon Redshift isn't available on this deployment yet."
+    )
+    assert ConnectorDisabled("databricks").message == (
+        "Databricks isn't available on this deployment yet."
     )
 
 

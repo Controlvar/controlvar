@@ -42,8 +42,10 @@ tuple unpacking (``A, MODULES_HEAD = "...", "..."``), a concatenation
 (``"modules_00" + "..."``), an alias of a literal held under another name,
 another name (``BRANCH_HEAD = "..."``) and an inline use
 (``expected.add("...")``); R2 was measured missing ``"modules@-" + str(n)``.
-None of those shapes is in the tree.  R3 catches each of them that spells the
-head as one literal; nothing here catches a head split across literals or
+None of those shapes is in the tree outside the allow-list.  R3 catches each
+of them that spells the head as one literal of its own; nothing here catches
+the head inside a longer literal (a range ``"<parent>:<head>"``, a file name
+``"<head>.py"``, ``f"{PARENT}@<head>"``), a head split across literals or
 computed, an f-string length, or an integer count such as
 ``len(labelled) == 7``.  A rehearsal with a dummy modules revision added is
 what finds those.
@@ -96,6 +98,12 @@ RELEASE_REVISIONS = {
     ),
     "backend/tests/integration/database/test_metric_library_migration.py": (
         "SSO_SECRET_REVISION"
+    ),
+    "backend/tests/integration/database/test_decision_criteria_migration.py": (
+        "DATABRICKS_REVISION"
+    ),
+    "backend/tests/integration/database/test_metric_kinds_migration.py": (
+        "DATABRICKS_REVISION"
     ),
 }
 

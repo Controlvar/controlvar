@@ -4741,7 +4741,8 @@
               "bigquery",
               "snowflake",
               "athena",
-              "redshift"
+              "redshift",
+              "databricks"
             ],
             "title": "Warehouse Type",
             "type": "string"
@@ -5638,6 +5639,213 @@
           "hipaa_enabled"
         ],
         "title": "DataResidencyResponse",
+        "type": "object"
+      },
+      "DatabricksConnectionCreate": {
+        "additionalProperties": false,
+        "description": "A Databricks connection, with the service principal's OAuth secret\n(write-only).",
+        "properties": {
+          "client_id": {
+            "maxLength": 64,
+            "pattern": "^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "maxLength": 512,
+            "pattern": "^(?:[!-~]{16,512})$",
+            "title": "Client Secret",
+            "type": "string"
+          },
+          "max_runs_per_day": {
+            "default": 20,
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "Max Runs Per Day",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\u2028\\u2029]+$",
+            "title": "Name",
+            "type": "string"
+          },
+          "query_timeout_seconds": {
+            "default": 20,
+            "description": "Seconds each statement may run, 10 to 20. Databricks is asked to cancel a statement still running at this limit, so every statement must finish within 20 seconds: use a serverless or already-running SQL warehouse, because time spent starting the warehouse counts.",
+            "maximum": 20,
+            "minimum": 10,
+            "title": "Query Timeout Seconds",
+            "type": "integer"
+          },
+          "warehouse_id": {
+            "maxLength": 64,
+            "pattern": "^(?:[0-9a-f]{16})$",
+            "title": "Warehouse Id",
+            "type": "string"
+          },
+          "warehouse_type": {
+            "const": "databricks",
+            "title": "Warehouse Type",
+            "type": "string"
+          },
+          "workspace_host": {
+            "maxLength": 84,
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.cloud\\.databricks\\.com)$",
+            "title": "Workspace Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "warehouse_type",
+          "workspace_host",
+          "warehouse_id",
+          "client_id",
+          "client_secret"
+        ],
+        "title": "DatabricksConnectionCreate",
+        "type": "object"
+      },
+      "DatabricksConnectionTest": {
+        "additionalProperties": false,
+        "description": "``POST /connections/test``: a Databricks connection checked before it\nis saved.  The secret is held in memory for the check and never stored.",
+        "properties": {
+          "client_id": {
+            "maxLength": 64,
+            "pattern": "^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "maxLength": 512,
+            "pattern": "^(?:[!-~]{16,512})$",
+            "title": "Client Secret",
+            "type": "string"
+          },
+          "max_runs_per_day": {
+            "default": 20,
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "Max Runs Per Day",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\u2028\\u2029]+$",
+            "title": "Name",
+            "type": "string"
+          },
+          "query_timeout_seconds": {
+            "default": 20,
+            "description": "Seconds each statement may run, 10 to 20. Databricks is asked to cancel a statement still running at this limit, so every statement must finish within 20 seconds: use a serverless or already-running SQL warehouse, because time spent starting the warehouse counts.",
+            "maximum": 20,
+            "minimum": 10,
+            "title": "Query Timeout Seconds",
+            "type": "integer"
+          },
+          "warehouse_id": {
+            "maxLength": 64,
+            "pattern": "^(?:[0-9a-f]{16})$",
+            "title": "Warehouse Id",
+            "type": "string"
+          },
+          "warehouse_type": {
+            "const": "databricks",
+            "title": "Warehouse Type",
+            "type": "string"
+          },
+          "workspace_host": {
+            "maxLength": 84,
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.cloud\\.databricks\\.com)$",
+            "title": "Workspace Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "warehouse_type",
+          "workspace_host",
+          "warehouse_id",
+          "client_id",
+          "client_secret"
+        ],
+        "title": "DatabricksConnectionTest",
+        "type": "object"
+      },
+      "DatabricksConnectionUpdate": {
+        "additionalProperties": false,
+        "description": "``PUT /connections/{id}`` for a Databricks connection; a new\n``client_secret`` replaces the stored one, and leaving it out keeps it.\nThe host, client ID and secret are saved together: a body that changes\n``workspace_host`` or ``client_id`` carries ``client_secret`` too.",
+        "properties": {
+          "client_id": {
+            "maxLength": 64,
+            "pattern": "^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "pattern": "^(?:[!-~]{16,512})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Secret"
+          },
+          "max_runs_per_day": {
+            "default": 20,
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "Max Runs Per Day",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\u2028\\u2029]+$",
+            "title": "Name",
+            "type": "string"
+          },
+          "query_timeout_seconds": {
+            "default": 20,
+            "description": "Seconds each statement may run, 10 to 20. Databricks is asked to cancel a statement still running at this limit, so every statement must finish within 20 seconds: use a serverless or already-running SQL warehouse, because time spent starting the warehouse counts.",
+            "maximum": 20,
+            "minimum": 10,
+            "title": "Query Timeout Seconds",
+            "type": "integer"
+          },
+          "warehouse_id": {
+            "maxLength": 64,
+            "pattern": "^(?:[0-9a-f]{16})$",
+            "title": "Warehouse Id",
+            "type": "string"
+          },
+          "warehouse_type": {
+            "const": "databricks",
+            "title": "Warehouse Type",
+            "type": "string"
+          },
+          "workspace_host": {
+            "maxLength": 84,
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.cloud\\.databricks\\.com)$",
+            "title": "Workspace Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "warehouse_type",
+          "workspace_host",
+          "warehouse_id",
+          "client_id"
+        ],
+        "title": "DatabricksConnectionUpdate",
         "type": "object"
       },
       "DecisionBlock": {
@@ -45272,6 +45480,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/RedshiftConnectionCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DatabricksConnectionCreate"
                   }
                 ],
                 "title": "Body"
@@ -45328,6 +45539,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/AthenaConnectionTest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DatabricksConnectionTest"
                   }
                 ],
                 "title": "Body"
@@ -45489,6 +45703,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/RedshiftConnectionUpdate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DatabricksConnectionUpdate"
                   }
                 ],
                 "title": "Body"

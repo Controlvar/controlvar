@@ -72,8 +72,10 @@ pytestmark = [pytest.mark.unit]
 #: #2598 added 2 to both: an experiment's decision criteria
 #: (DecisionCriteria) and their target effect (TargetEffect), then 1 more to
 #: both: a decision to record (DecisionRecordRequest).
+#: #1605 added 3 to the full profile: the Databricks create, update and
+#: test-before-save bodies.
 CORE_MODEL_COUNT = 119
-FULL_MODEL_COUNT = 163
+FULL_MODEL_COUNT = 166
 
 #: ``(model, field)`` pairs that a ``mode="before"`` field validator covers.
 #: #2011 added 2: FlagEnvironmentUpdate's is_active and rollout_percentage.
@@ -112,8 +114,10 @@ FULL_MODEL_COUNT = 163
 #: LibraryMetricCreate and LibraryMetricUpdate.
 #: #1932 added 2 to both: coverage_percentage on ExperimentCreate and
 #: ExperimentUpdate (the update's also refuses null).
+#: #1605 added 3 to the full profile: workspace_host on the Databricks create,
+#: update and test-before-save bodies.
 CORE_BEFORE_COUNT = 133
-FULL_BEFORE_COUNT = 140
+FULL_BEFORE_COUNT = 143
 
 PROBES = ({}, [], False, None)
 
