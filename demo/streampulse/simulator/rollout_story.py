@@ -555,6 +555,9 @@ class Story:
                 current = int(self.flag().get("rollout_percentage") or 0)
                 if current == target:
                     rolled_back = True
+                    if not critical:
+                        # The monitor acted within the round, and the traffic since has diluted the rate.
+                        self.say("  error_rate was above the 5% critical threshold when the safety monitor rolled Player v2 back.")
                     self.say(f"  Player v2 is rolled back to {target}%, so the incident stops (step 4 shows the rollback).")
                     break
             elif critical:

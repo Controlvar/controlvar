@@ -349,10 +349,12 @@ by = [
 ]
 
 [[unit]]
-text = "You will see error_rate is above the 5% critical threshold — the flag is now CRITICAL."
+text = "You will see above the 5% critical threshold in the line about the error rate: the flag is critical now, or it was when the monitor rolled it back."
 by = [
     "journey:version-gated-rollout#story-step-3",
     "journey:demo-streampulse-simulator#critical",
+    "test:demo/streampulse/simulator/test_story.py::test_step_3_goes_on_until_the_monitor_rolls_back_when_automatic_rollbacks_are_on",
+    "test:demo/streampulse/simulator/test_story.py::test_step_3_says_the_rate_was_critical_when_the_monitor_acts_within_a_round",
 ]
 
 [[unit]]
