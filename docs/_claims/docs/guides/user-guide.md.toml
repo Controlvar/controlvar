@@ -2937,3 +2937,104 @@ by = [
     "test:frontend/src/tests/components/DecisionCard.test.tsx::the checks other than the effect that are not met, in the API’s words",
     "test:frontend/src/tests/components/DecisionCard.test.tsx::the banner says it, after its own call; without criteria it says nothing more",
 ]
+
+[[unit]]
+text = "To test several changes together, such as a colour and a text, see Factorial experiments."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Factorial Experiments"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A factorial experiment tests two or more changes (factors) together, such as a button's colour and its text."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "A full factorial runs every combination of them."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "There is no factorial experiment type: run one in either of these ways."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has radios in the order A/B Test, Multivariate, Bandit, then Visual",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "| One experiment per factor | One variant per combination"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Set up | An experiment for the colour and another for the text, over the same users | One Multivariate experiment; you add a variant for each combination"
+by = [
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_r1_arm_counts_are_the_results_counts",
+    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has radios in the order A/B Test, Multivariate, Bandit, then Visual",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_an_experiment_may_have_one_control_and_several_treatments",
+]
+
+[[unit]]
+text = "Two colours and two texts | Two experiments with two variants each | Four variants: the control, the new colour, the new text, and both"
+by = ["exempt:example"]
+
+[[unit]]
+text = "The results show | Each factor's own effect, averaged over the other's variants | Each combination against the control"
+by = [
+    "test:backend/tests/unit/api/test_documented_limits.py::test_assignment_hashes_the_experiment_key_and_the_user",
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_r1_arm_counts_are_the_results_counts",
+    "test:backend/tests/unit/services/test_binomial_metric_result_characterisation.py::test_binomial_metric_result_characterisation",
+]
+
+[[unit]]
+text = "Whether the factors interact | The pair test (beta), on conversion metrics | Not tested"
+by = [
+    "test:backend/tests/unit/services/test_interaction_pair_analysis.py::test_experiment_level_reasons_give_one_row_and_spare_the_other",
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_a_planted_interaction_is_found_through_the_route",
+]
+
+[[unit]]
+text = "Choose one experiment per factor to learn what each change does, and one variant per combination to find out which combinations beat the control."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "With one experiment per factor:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Do not put the experiments in the same mutual exclusion group: no user would then see both changes."
+by = ["test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_mutual_exclusion_assigns_each_user_to_exactly_one_experiment"]
+
+[[unit]]
+text = "Run both over the same period, with the same targeting and full traffic coverage, and assign every user to both, so that all the combinations are seen."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Give both the same conversion event as the primary metric."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "The pair test needs at least 100 users in each combination, and at least 25 expected converters and 25 expected non-converters there: 500 users at a 5% conversion rate."
+by = [
+    "test:backend/tests/unit/services/test_interaction_analysis.py::test_u6_ninety_nine_users_is_too_few_and_one_hundred_is_enough",
+    "test:backend/tests/unit/services/test_interaction_analysis.py::test_u6_expected_converters_at_exactly_25_is_enough",
+    "test:backend/tests/unit/services/test_interaction_analysis.py::test_u6_expected_non_converters_at_exactly_25_is_enough",
+]
+
+[[unit]]
+text = "Finding an interaction usually takes far more, so no interaction found is weak evidence that there is none."
+by = ["test:backend/tests/unit/services/test_interaction_page_claims.py::test_the_relative_lift_example_is_not_significant_at_200_users_per_group"]
+
+[[unit]]
+text = "Send each outcome for both experiments: an event sent to POST /api/v1/tracking/track counts only for the experiment its experiment_key names, and with no key it counts for neither."
+by = [
+    "test:backend/tests/integration/api/test_tracking_untagged_events.py::test_untagged_events_change_no_results_path",
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_r1_arm_counts_are_the_results_counts",
+]
+
+[[unit]]
+text = "With three or more factors, the pair test takes two experiments at a time."
+by = ["test:backend/tests/integration/api/test_interaction_pair_api.py::test_a_planted_interaction_is_found_through_the_route"]
+
+[[unit]]
+text = "With one variant per combination, leave sequential testing off: with three or more variants it tests only one of them against the control."
+by = ["test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_the_response_names_the_arms_it_compares"]

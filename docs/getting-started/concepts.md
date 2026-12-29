@@ -50,7 +50,7 @@ A good hypothesis specifies the change, the expected direction, the magnitude, a
 - **Control**: the existing experience, unchanged. Serves as the baseline.
 - **Treatment** (or **Variant**): the new experience you are testing.
 
-An experiment can have one control and one or more treatments. With two variants (control + one treatment) it is called an A/B test. With more than two variants it is called an A/B/n test or multivariate test.
+An experiment can have one control and one or more treatments. With two variants (control + one treatment) it is called an A/B test. With more than two variants it is called an A/B/n test or multivariate test. The variants can be the combinations of several changes, as in a factorial experiment: see [Factorial experiments](../guides/user-guide.md#factorial-experiments).
 
 ### Statistical Significance
 
