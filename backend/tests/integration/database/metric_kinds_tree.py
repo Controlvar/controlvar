@@ -24,7 +24,9 @@ how its draft save writes back the placeholder it read). And #2599's P2b:
 the ratio type and its sentence, a ratio's ``definition`` on the request and
 the response (an experiment's metric's and a library metric's), the copied
 field, the audit's library value and the request's definition the
-experiment service hands to ``metric_definition.store``. Without them no request
+experiment service hands to ``metric_definition.store``. #2599's P3 adds the
+funnel type and its sentence, taken out with the ratio's; its steps are the
+same ``definition``. Without them no request
 can set a column and no answer carries one. Two files keep naming them:
 ``LEFT``, ``services/metric_definition.py``, which reads and writes them only
 with a default (``getattr(row, name, None)``, and assigning attributes on a
@@ -126,21 +128,24 @@ ADDED = {
             r'    RETENTION = "retention"\n'
             r'    # #2599: stored as a count with kind "ratio" and its definition\n'
             r'    RATIO = "ratio"\n'
+            r'    # #2599: stored as a conversion with kind "funnel" and its '
+            r"definition\n"
+            r'    FUNNEL = "funnel"\n'
         ),
         re.compile(
             r'(?m)^    "user with none counts as 0\.  retention \(beta\): the share '
-            r'of users who "\n(?:    "[^\n]*"\n){5}'
+            r'of users who "\n(?:    "[^\n]*"\n){7}'
         ),
         re.compile(
-            r"(?m)^    # #2599: a ratio's numerator and denominator\. Its rules with "
-            r"the type and\n"
+            r"(?m)^    # #2599: a ratio's numerator and denominator, or a funnel's "
+            r"steps\. Its\n"
             r"(?:    # [^\n]*\n){2}"
-            r"    definition: Optional\[RatioDefinition\] = Field\(\n"
-            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"    definition: MetricDefinition = Field\(\n"
+            r"        None, description=METRIC_DEFINITION_DESCRIPTION\n    \)\n"
         ),
         re.compile(
-            r"(?m)^    definition: Optional\[RatioDefinition\] = Field\(\n"
-            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"(?m)^    definition: MetricDefinition = Field\(\n"
+            r"        None, description=METRIC_DEFINITION_DESCRIPTION\n    \)\n"
             r"(?=    guardrail: Optional\[GuardrailResponse\])"
         ),
         re.compile(
@@ -166,18 +171,18 @@ ADDED = {
         # #2599's P2b: a ratio's definition on the create, the change and the
         # answer, each removed before the windows beside it.
         re.compile(
-            r"(?m)^    definition: Optional\[RatioDefinition\] = Field\(\n"
-            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"(?m)^    definition: MetricDefinition = Field\(\n"
+            r"        None, description=METRIC_DEFINITION_DESCRIPTION\n    \)\n"
             r"(?=\n    @field_validator\()"
         ),
         re.compile(
-            r"(?m)^    definition: Optional\[RatioDefinition\] = Field\(\n"
-            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"(?m)^    definition: MetricDefinition = Field\(\n"
+            r"        None, description=METRIC_DEFINITION_DESCRIPTION\n    \)\n"
             r"(?=    archived: Optional\[bool\])"
         ),
         re.compile(
-            r"(?m)^    definition: Optional\[RatioDefinition\] = Field\(\n"
-            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"(?m)^    definition: MetricDefinition = Field\(\n"
+            r"        None, description=METRIC_DEFINITION_DESCRIPTION\n    \)\n"
             r"(?=    archived: bool = Field\()"
         ),
         re.compile(
@@ -207,9 +212,10 @@ ADDED = {
         re.compile(
             r"(?m)^    A field left out is kept; ``null`` clears ``description``,\n"
             r"    ``conversion_window_hours``, ``delay_hours``, ``lookback_hours`` "
-            r"and\n    ``definition`` \(which a ratio cannot be without\) and is "
-            r"refused for the\n    others\. A ratio changed to another type "
-            r"without ``definition`` drops its\n    definition \(#2599\)\.\"\"\"\n"
+            r"and\n    ``definition`` \(which a ratio or a funnel cannot be "
+            r"without\) and is\n    refused for the others\. A ratio or a funnel "
+            r"changed to another type\n    without ``definition`` drops its "
+            r"definition \(#2599\)\.\"\"\"\n"
         ),
         re.compile(
             r'(?ms)^    @field_validator\("event_name"\)\n    @classmethod\n'
@@ -246,8 +252,9 @@ ADDED = {
         ),
         # #2599's P2b: a library metric's definition as answered.
         re.compile(
-            r"(?m)^        # #2599: a ratio's numerator and denominator as answered, "
-            r"null for\n        # every other type \(``_PUBLIC_VALUE_FIELDS``\)\.\n"
+            r"(?m)^        # #2599: a ratio's numerator and denominator, or a "
+            r"funnel's steps, as\n        # answered, null for every other type "
+            r"\(``_PUBLIC_VALUE_FIELDS``\)\.\n"
             r'        "definition",\n'
         ),
         re.compile(

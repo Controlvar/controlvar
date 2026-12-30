@@ -8,13 +8,14 @@ These models are used for request/response validation and documentation.
 from datetime import datetime, timedelta, timezone, tzinfo
 from enum import Enum
 from functools import lru_cache
-from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple, Union
 from uuid import UUID
 from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import (
     UUID4,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StrictInt,
@@ -112,6 +113,8 @@ class MetricType(str, Enum):
     RETENTION = "retention"
     # #2599: stored as a count with kind "ratio" and its definition
     RATIO = "ratio"
+    # #2599: stored as a conversion with kind "funnel" and its definition
+    FUNNEL = "funnel"
 
 
 #: The largest value a 32-bit ``INTEGER`` column holds. An integer field stored
@@ -131,20 +134,36 @@ METRIC_TYPE_DESCRIPTION = (
     "assignment and lasts conversion_window_hours, both required, among the "
     "users whose window has closed.  ratio (beta): the total of definition's "
     "numerator over the total of its denominator, per variant (revenue per "
-    "order, say); event_name is the numerator's event."
+    "order, say); event_name is the numerator's event.  funnel (beta): the "
+    "share of assigned users who sent the events of definition's steps in "
+    "order; event_name is the first step's event."
 )
-#: A ratio's definition (#2599, beta), on the request and the response.
-RATIO_DEFINITION_DESCRIPTION = (
-    "Beta.  A ratio metric's numerator and denominator, required with "
-    "metric_type ratio and refused with any other type: each an event_name "
+#: A ratio's or a funnel's definition (#2599, beta), on the request and the
+#: response.
+METRIC_DEFINITION_DESCRIPTION = (
+    "Beta.  What a ratio or a funnel metric counts, required with those two "
+    "types and refused with any other.  For metric_type ratio, its numerator "
+    "and denominator: each an event_name "
     "and a value, count (the number of the user's events) or sum (the total "
     "of their values within the event value bound).  The two must differ, "
     "and event_name must be the numerator's.  The ratio is the total of the "
     "numerator over the total of the denominator across a variant's users; "
-    "a user with no denominator event still counts as one of its users.  On "
-    "a draft's PUT a ratio sent without it keeps the stored ratio's of the "
-    "same name.  null for every other type in a response."
+    "a user with no denominator event still counts as one of its users.  For "
+    "metric_type funnel, its steps: 2 to 6 event names in order, none the same "
+    "as the one before it, and event_name must be the first.  A user did a "
+    "step when they sent its event at or after the event that did the step "
+    "before, all inside the metric's window and none before their assignment. "
+    " On a draft's PUT a ratio or a funnel sent without it keeps the "
+    "definition of the stored metric of the same name and type.  null for "
+    "every other type in a response."
 )
+#: How many steps a funnel has.
+FUNNEL_MIN_STEPS = 2
+FUNNEL_MAX_STEPS = 6
+FUNNEL_STEPS_DESCRIPTION = (
+    "The event name of each step, in order: 2 to 6, none the same as the one before it."
+)
+FUNNEL_STEP_REPEATED = "steps must not have the same event name twice in a row."
 RATIO_SIDE_DESCRIPTION = (
     "One side of a ratio: the event it counts and what it totals per user."
 )
@@ -205,6 +224,7 @@ def refuse_reserved_event_name(value: Any) -> Any:
 
 GUARDRAIL_RETENTION_REFUSED = "A retention metric cannot have a guardrail for now."
 GUARDRAIL_RATIO_REFUSED = "A ratio metric cannot have a guardrail for now."
+GUARDRAIL_FUNNEL_REFUSED = "A funnel metric cannot have a guardrail for now."
 
 #: ``aggregation_method`` and ``event_value_path`` are accepted, stored and
 #: returned, and no analysis reads them (#439).  Their descriptions say so.
@@ -471,6 +491,55 @@ class RatioDefinition(BaseModel):
     denominator: RatioSide = Field(..., description=RATIO_SIDE_DESCRIPTION)
 
 
+class FunnelDefinition(BaseModel):
+    """A funnel metric's steps (#2599, beta): 2 to 6 event names in order. Any
+    other key answers 422; whether it goes with the metric's type and its
+    ``event_name`` is the service's, as a ratio's is."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    steps: List[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        ...,
+        min_length=FUNNEL_MIN_STEPS,
+        max_length=FUNNEL_MAX_STEPS,
+        description=FUNNEL_STEPS_DESCRIPTION,
+    )
+
+    @field_validator("steps", mode="before")
+    @classmethod
+    def refuse_unstorable_text(cls, value: Any, info: ValidationInfo) -> Any:
+        """Text the database cannot store answers 422 at the field."""
+        return _refuse_unstorable_text(value, info)
+
+    @field_validator("steps")
+    @classmethod
+    def refuse_steps_that_count_nothing(cls, value: List[str]) -> List[str]:
+        """No step with the tracking API's reserved prefix, as a metric's
+        ``event_name``, and none the same as the one before it."""
+        for step in value:
+            refuse_reserved_event_name(step)
+        if any(step == before for before, step in zip(value, value[1:])):
+            raise PydanticCustomError("value_error", FUNNEL_STEP_REPEATED)
+        return value
+
+
+def _definition_by_its_keys(value: Any) -> Any:
+    """A sent definition read as a funnel's when it has ``steps``, else as a
+    ratio's: the 422 then names the field inside it, never each shape's."""
+    if value is None or isinstance(value, (RatioDefinition, FunnelDefinition)):
+        return value
+    if isinstance(value, dict) and "steps" in value:
+        return FunnelDefinition.model_validate(value)
+    return RatioDefinition.model_validate(value)
+
+
+#: A ratio's or a funnel's definition, on a metric and a library metric.
+MetricDefinition = Annotated[
+    Optional[Union[RatioDefinition, FunnelDefinition]],
+    BeforeValidator(_definition_by_its_keys),
+]
+
+
 class ScheduleConfig(BaseModel):
     """Configuration for experiment scheduling.
 
@@ -618,11 +687,11 @@ class MetricBase(BaseModel):
     lookback_hours: Optional[StrictInt] = Field(
         None, ge=1, le=MAX_CONVERSION_WINDOW_HOURS, description=LOOKBACK_DESCRIPTION
     )
-    # #2599: a ratio's numerator and denominator. Its rules with the type and
-    # the event name are the service's (metric_definition), after a draft's
-    # PUT carries a stored one over.
-    definition: Optional[RatioDefinition] = Field(
-        None, description=RATIO_DEFINITION_DESCRIPTION
+    # #2599: a ratio's numerator and denominator, or a funnel's steps. Its
+    # rules with the type and the event name are the service's
+    # (metric_definition), after a draft's PUT carries a stored one over.
+    definition: MetricDefinition = Field(
+        None, description=METRIC_DEFINITION_DESCRIPTION
     )
     # Declared after metric_type, which its check reads.
     guardrail: Optional[GuardrailSettings] = Field(
@@ -674,10 +743,11 @@ class MetricBase(BaseModel):
         cls, value: Optional[GuardrailSettings], info: ValidationInfo
     ) -> Optional[GuardrailSettings]:
         """A guardrail on a revenue, count, duration or custom metric is
-        ``alert`` only, and a retention or a ratio metric has none (#2599):
-        anything else answers 422 at the guardrail. The type has passed
-        ``MetricType``, so ``kind_of_type`` knows it."""
+        ``alert`` only, and a retention, a ratio or a funnel metric has none
+        (#2599): anything else answers 422 at the guardrail. The type has
+        passed ``MetricType``, so ``kind_of_type`` knows it."""
         from backend.app.services.metric_kinds import (
+            FUNNEL,
             MEAN,
             RATIO,
             RETENTION,
@@ -694,6 +764,8 @@ class MetricBase(BaseModel):
             raise ValueError(GUARDRAIL_RETENTION_REFUSED)
         if value is not None and kind == RATIO:
             raise ValueError(GUARDRAIL_RATIO_REFUSED)
+        if value is not None and kind == FUNNEL:
+            raise ValueError(GUARDRAIL_FUNNEL_REFUSED)
         if value is not None and kind == MEAN and value.action != "alert":
             raise ValueError(GUARDRAIL_MEAN_METRIC_ALERT_ONLY)
         return value
@@ -1605,8 +1677,8 @@ class MetricResponse(BaseModel):
     unavailable_reason: Optional[Literal["metric_definition_lost"]] = Field(
         None, description=METRIC_UNAVAILABLE_DESCRIPTION
     )
-    definition: Optional[RatioDefinition] = Field(
-        None, description=RATIO_DEFINITION_DESCRIPTION
+    definition: MetricDefinition = Field(
+        None, description=METRIC_DEFINITION_DESCRIPTION
     )
     guardrail: Optional[GuardrailResponse] = Field(
         None, description=GUARDRAIL_STATE_DESCRIPTION

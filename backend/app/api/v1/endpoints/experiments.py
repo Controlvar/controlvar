@@ -644,12 +644,12 @@ def _refuse_guardrail_on_bandit_update(
 
 
 #: The 422 for a bandit whose lead metric the bandit does not optimise
-#: (#2599): it allocates by a conversion or a mean, never by retention or a
-#: ratio.
+#: (#2599): it allocates by a conversion or a mean, never by retention, a
+#: ratio or a funnel.
 BANDIT_LEAD_KIND_REFUSED = (
-    "A bandit experiment's lead metric cannot be a retention or a ratio "
-    "metric: the bandit allocates by a conversion, revenue, count, duration "
-    "or custom metric."
+    "A bandit experiment's lead metric cannot be a retention, a ratio or a "
+    "funnel metric: the bandit allocates by a conversion, revenue, count, "
+    "duration or custom metric."
 )
 
 
@@ -751,7 +751,8 @@ DECISION_CRITERIA_ON_BANDIT = (
 DECISION_CRITERIA_FOR_THE_LEAD = (
     "decision_criteria cannot be read with this experiment's lead metric: an "
     "absolute target_effect.value is a share of users when the lead metric is "
-    "a conversion or retention metric, at most 1 (0.02 is 2 percentage points)."
+    "a conversion, retention or funnel metric, at most 1 (0.02 is 2 "
+    "percentage points)."
 )
 #: The 422 for criteria whose lead metric the results do not decide from
 #: (#2599): a kind this version does not analyse, or a lost definition. On a
@@ -772,7 +773,7 @@ DECISION_CRITERIA_LEAD_NOT_DECIDED = (
 ABSOLUTE_TARGET_ON_NEW_SETTING = (
     "decision_criteria cannot have an absolute target_effect when the lead "
     f"metric has {WINDOW_FIELDS[0]} or {WINDOW_FIELDS[1]} or is a retention "
-    "metric: send a relative target_effect, or none."
+    "or a funnel metric: send a relative target_effect, or none."
 )
 
 
@@ -786,8 +787,8 @@ def _criteria_problem(
     (``DECISION_CRITERIA_FOR_THE_LEAD``). The schema has already held them to
     every other bound, so what is stored is what the results can read.
 
-    The lead is a share of users (a conversion or retention metric) or a mean
-    as ``metric_kinds.analysed_as_share`` says (#2599). A lead it refuses (a
+    Whether the lead is a share of users (a conversion, retention or funnel
+    metric) is as ``metric_kinds.analysed_as_share`` says (#2599). A lead it refuses (a
     kind the results do not decide from, or a lost definition) is
     ``DECISION_CRITERIA_LEAD_NOT_DECIDED``: a refusal of the criteria, 422
     on a create, on a draft's ``PUT`` and on the visual editor's design save
@@ -885,8 +886,8 @@ def _refuse_criteria_update(
 #: promises no version.
 ROPE_ON_NEW_SETTING = (
     f"bayesian_config cannot have a rope when the lead metric has "
-    f"{WINDOW_FIELDS[0]} or {WINDOW_FIELDS[1]} or is a retention metric: send "
-    "rope: null."
+    f"{WINDOW_FIELDS[0]} or {WINDOW_FIELDS[1]} or is a retention or a funnel "
+    "metric: send rope: null."
 )
 
 

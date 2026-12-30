@@ -379,7 +379,7 @@ def test_a_ratio_is_refused_where_it_cannot_be_read(admin_client, db_session, ma
             [_metric("C", definition=REVENUE_PER_ORDER)],
             {},
             ["body", "metrics", 0, "definition"],
-            md.DEFINITION_ONLY_FOR_RATIO,
+            md.DEFINITION_ONLY_FOR_DEFINED_KINDS,
         ),
         (
             [

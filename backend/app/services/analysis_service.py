@@ -44,15 +44,23 @@ from backend.app.services.decision import (
 from backend.app.services.event_matching import (
     MetricEvents,
     _assigned_pairs,
+    converter_pairs_any,
     count_converting_users,
     count_converting_users_any,
     first_conversion_times,
+    funnel_events,
+    funnel_users,
     metric_event_filter,
     metric_events,
     ratio_events,
     retention_cutoff,
     windowed,
     windowed_users,
+)
+from backend.app.services.funnel_analysis import (
+    FunnelArms,
+    funnel_arms,
+    funnel_metric_result,
 )
 from backend.app.services.mean_arms import (
     DailyMeanArms,
@@ -69,6 +77,7 @@ from backend.app.services.metric_definition import (
     window_keys,
 )
 from backend.app.services.metric_kinds import (
+    FUNNEL,
     MEAN,
     PROPORTION,
     RATIO,
@@ -311,7 +320,10 @@ def add_window_keys(
             counts = open_window_counts(
                 db, experiment.id, hours, counted_at, members=members
             )
-        for variant in result.get("variants") or []:
+        listed = list(result.get("variants") or [])
+        for step in result.get("funnel_steps") or []:
+            listed += step["variants"]
+        for variant in listed:
             variant["open_window_users"] = (
                 None if counts is None else counts.get(str(variant["variant_id"]), 0)
             )
@@ -394,24 +406,29 @@ class AnalysisService:
             self._results_plan(metric, computed_at) for metric in metric_definitions
         ]
         metrics_results = []
-        # A ratio's per-user totals (#2599), read once for both of its
-        # results; None for every other metric.
-        ratio_arms: List[Optional[PreparedRatioArms]] = []
+        # A ratio's per-user totals, or a funnel's counts per step (#2599),
+        # read once for both of its results; None for every other metric.
+        arms_read: List[Union[PreparedRatioArms, FunnelArms, None]] = []
         for metric, plan in zip(metric_definitions, plans):
             if isinstance(plan, MetricKindRefused):
                 metrics_results.append(self._unavailable_raw(metric))
-                ratio_arms.append(None)
+                arms_read.append(None)
                 continue
             if plan == RATIO:
                 prepared = self._ratio_arms(experiment, metric, computed_at)
                 metrics_results.append(self._ratio_raw(metric, prepared))
-                ratio_arms.append(prepared)
+                arms_read.append(prepared)
+                continue
+            if plan == FUNNEL:
+                reached = self._funnel_arms(experiment, metric, computed_at)
+                metrics_results.append(self._ratio_raw(metric, reached))
+                arms_read.append(reached)
                 continue
             metric_result = self.calculate_metric_results(
                 experiment, metric, confidence_level, at=computed_at
             )
             metrics_results.append(metric_result)
-            ratio_arms.append(None)
+            arms_read.append(None)
 
         # Calculate overall summary statistics
         summary = self.calculate_experiment_summary(experiment)
@@ -437,10 +454,10 @@ class AnalysisService:
                 alpha,
                 correction_method,
                 computed_at,
-                ratio=prepared,
+                prepared=prepared,
             )
             for metric, raw, plan, prepared in zip(
-                metric_definitions, metrics_results, plans, ratio_arms
+                metric_definitions, metrics_results, plans, arms_read
             )
         ]
         add_window_keys(self.db, experiment, metric_definitions, metrics, computed_at)
@@ -585,8 +602,8 @@ class AnalysisService:
         decision is made from its lead, which nothing here can read."""
         lead = self.lead_metric(experiment)
         try:
-            # A lead that is neither a mean nor a share of users (a
-            # proportion, or retention: #2599) is refused here
+            # A lead that is neither a mean, a ratio nor a share of users
+            # (a proportion, retention or a funnel: #2599) is refused here
             # (MetricKindRefused), so the decision fails closed.
             criteria = parse_criteria(
                 raw_criteria, proportion_lead=analysed_as_share(lead)
@@ -833,9 +850,11 @@ class AnalysisService:
         # analysed, a lost definition, a window with no end) is left out,
         # never read; with every metric left out the total is 0, never the
         # legacy conversion events, which an experiment with no metric reads.
-        # A ratio's are the users who sent its numerator's event.
+        # A ratio's are the users who sent its numerator's event, a funnel's
+        # those who did every step.
         metrics = list(experiment.metric_definitions or [])
         countable = []
+        funnels = []
         for metric in metrics:
             try:
                 kind = known_kind(metric)
@@ -843,8 +862,21 @@ class AnalysisService:
                     countable.append(metric_events(metric))
                 elif kind == RATIO:
                     countable.append(ratio_events(metric).numerator)
+                elif kind == FUNNEL:
+                    funnels.append(funnel_events(metric))
             except MetricKindRefused:
                 continue
+        if funnels:
+            done = {
+                user
+                for steps in funnels
+                for (_, user), reached in funnel_users(
+                    self.db, experiment.id, steps
+                ).items()
+                if reached == len(steps)
+            }
+            pairs = converter_pairs_any(self.db, experiment.id, countable)
+            return total_users, total_events, len(done | {user for _, user in pairs})
         if metrics and not countable:
             return total_users, total_events, 0
         total_conversions = count_converting_users_any(
@@ -931,16 +963,19 @@ class AnalysisService:
 
     def _results_plan(self, metric: Metric, at: datetime) -> Union[str, Any]:
         """How the results compute ``metric`` (``results_kind``: a
-        proportion, a mean, retention or a ratio), or the
+        proportion, a mean, retention, a ratio or a funnel), or the
         ``MetricKindRefused`` its entry answers with: a kind the results do
-        not compute, a lost definition, a ratio whose definition is not one,
-        or a lookback or retention with no end to place it at
-        (``metric_events`` at ``at``, ``ratio_events`` for a ratio). Decided
-        before any event is read."""
+        not compute, a lost definition, a ratio's or a funnel's definition
+        that is not one, or a lookback or retention with no end to place it
+        at (``metric_events`` at ``at``, ``ratio_events`` for a ratio,
+        ``funnel_events`` for a funnel). Decided before any event is
+        read."""
         try:
             kind = results_kind(metric)
             if kind == RATIO:
                 ratio_events(metric, at)
+            elif kind == FUNNEL:
+                funnel_events(metric, at)
             else:
                 metric_events(metric, at)
         except MetricKindRefused as refusal:
@@ -969,12 +1004,36 @@ class AnalysisService:
             at=at,
         )
 
+    def _funnel_arms(
+        self, experiment: Experiment, metric: Metric, at: datetime
+    ) -> FunnelArms:
+        """A funnel metric's counts per step in each variant (#2599). The
+        assigned users are counted after the events are read, so a user
+        assigned meanwhile is never a step's without being assigned."""
+        steps = funnel_events(metric, at)
+        users = funnel_users(self.db, experiment.id, steps)
+        return funnel_arms(
+            [step.event_name for step in steps],
+            users,
+            [
+                {
+                    "variant_id": variant.id,
+                    "variant_name": variant.name,
+                    "is_control": variant.is_control,
+                    "sample_size": self._assignment_count(experiment.id, variant.id),
+                }
+                for variant in experiment.variants
+            ],
+        )
+
     @staticmethod
-    def _ratio_raw(metric: Metric, prepared: PreparedRatioArms) -> Dict[str, Any]:
-        """The legacy per-metric dict of a ratio metric: each variant's
-        assigned users and the users who sent its numerator's event, as a
-        mean's lists them; no rate and no test of its own (the ratio's are
-        in its schema-shaped result)."""
+    def _ratio_raw(
+        metric: Metric, prepared: Union[PreparedRatioArms, FunnelArms]
+    ) -> Dict[str, Any]:
+        """The legacy per-metric dict of a ratio or a funnel metric: each
+        variant's assigned users and the users who sent a ratio's numerator's
+        event, or did every step of a funnel, as a mean's lists them; no rate
+        and no test of its own (those are in its schema-shaped result)."""
         rows = [
             {
                 "variant_id": str(arm.variant.id),
@@ -1041,17 +1100,24 @@ class AnalysisService:
         alpha: float,
         correction_method: str,
         at: datetime,
-        ratio: Optional[PreparedRatioArms] = None,
+        prepared: Union[PreparedRatioArms, FunnelArms, None] = None,
     ) -> Dict[str, Any]:
         """One metric's schema-shaped result, by its plan
         (``_results_plan``): a mean's per-user result, a proportion's or a
         retention metric's share of users (a retention metric answers
-        ``metric_type`` ``retention``), a ratio's (``ratio_metric_result`` on
-        the totals *ratio* holds), or a refused metric's entry."""
+        ``metric_type`` ``retention``), a ratio's or a funnel's
+        (``ratio_metric_result``, ``funnel_metric_result``, on what
+        *prepared* holds), or a refused metric's entry."""
         if isinstance(plan, MetricKindRefused):
             return self._unavailable_result(metric, plan)
         if plan == RATIO:
-            return ratio_metric_result(ratio, alpha, correction_method, metric=metric)
+            return ratio_metric_result(
+                prepared, alpha, correction_method, metric=metric
+            )
+        if plan == FUNNEL:
+            return funnel_metric_result(
+                prepared, alpha, correction_method, metric=metric
+            )
         if plan == MEAN:
             return self._per_user_mean_result(
                 experiment, metric, raw, alpha, correction_method, at=at

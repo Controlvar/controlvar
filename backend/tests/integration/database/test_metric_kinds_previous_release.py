@@ -11,16 +11,18 @@ sentence's safe side is ``test_bayesian_zero_counts.py``'s.
 
 This tree writes, through its own API in a copy (``tree_profiles``), an
 experiment with a conversion metric with a delay (primary), a retention
-metric, a plain conversion metric and a ratio (#2599's P2b: purchases per
-visit), starts it, assigns users and tracks their purchases and visits. Then
-the release before (this tree without the metric kinds,
-``metric_kinds_tree.without_the_metric_kinds``, whose placeholder test
-answers False as the release before had none) reads them on the same schema:
+metric, a plain conversion metric, a ratio (#2599's P2b: purchases per
+visit) and a funnel (P3: a visit, then a purchase), starts it, assigns users
+and tracks each one's visit and purchase. Then the release before (this tree
+without the metric kinds, ``metric_kinds_tree.without_the_metric_kinds``,
+whose placeholder test answers False as the release before had none) reads
+them on the same schema:
 
 * the experiment, the list and ``/results`` answer 200;
-* the delayed metric, the retention metric and the ratio are counted, not
-  refused or lost, and are zero in each arm (the ratio read as a count, its
-  stored label: a mean of 0 per user), because their stored ``event_name`` is
+* the delayed metric, the retention metric, the ratio and the funnel are
+  counted, not refused or lost, and are zero in each arm (the ratio read as a
+  count, its stored label: a mean of 0 per user; the funnel as a conversion:
+  0 of the arm's users), because their stored ``event_name`` is
   the reserved placeholder that no tracked event can carry, while the plain
   metric counts every purchase;
 * the recommendation is never ``SHIP_VARIANT`` or ``KEEP_CONTROL``.
@@ -53,6 +55,10 @@ stored label, as a count of the placeholder: with variants, a mean of 0 for
 every user, and never ``SHIP_VARIANT``, ``KEEP_CONTROL`` or a Bayesian
 ``STOP_*`` from it (no spread, so no interval, sequence or posterior). A
 stand-in that answered the ratio as lost, with no arm, fails here.
+
+A funnel lead (#2599's P3) is read by its stored label, a conversion, so it is
+set up as the delayed one is: with a relative target on each path, active and
+completed, and with the absolute target and the ROPE this tree refuses for it.
 
 Since #2719 the stand-in, derived from this tree, no longer models v0.53.0's
 Bayesian engine: this tree's continues while a variant has fewer than 10 users
@@ -133,12 +139,21 @@ def _body(suffix: str) -> dict:
                     "denominator": {"event_name": f"visit_{suffix}", "value": "count"},
                 },
             },
+            # #2599's P3: a visit, then a purchase, stored as a conversion
+            # with its kind, its steps in its definition, behind the
+            # placeholder.
+            {
+                "name": "Funnel",
+                "event_name": f"visit_{suffix}",
+                "metric_type": "funnel",
+                "definition": {"steps": [f"visit_{suffix}", f"purchase_{suffix}"]},
+            },
         ],
     }
 
 
 #: The metrics the release before cannot read, stored behind the placeholder.
-NEW = ("Delayed", "Retained", "Ratio")
+NEW = ("Delayed", "Retained", "Ratio", "Funnel")
 
 
 def _by_name(metrics, field="name") -> dict:
@@ -184,20 +199,23 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
                 {"experiment_key": body["key"], "user_id": user_id},
             ]
         )
-        tracked.append(
-            [
-                "POST",
-                "/api/v1/tracking/track",
-                {"X-API-Key": api_key},
-                {
-                    "experiment_key": body["key"],
-                    "user_id": user_id,
-                    "event_type": f"purchase_{suffix}",
-                },
-            ]
-        )
+        # A visit, then a purchase: the funnel's steps, so a funnel stored
+        # with its first step's name in place of the placeholder is counted.
+        for event in ("visit", "purchase"):
+            tracked.append(
+                [
+                    "POST",
+                    "/api/v1/tracking/track",
+                    {"X-API-Key": api_key},
+                    {
+                        "experiment_key": body["key"],
+                        "user_id": user_id,
+                        "event_type": f"{event}_{suffix}",
+                    },
+                ]
+            )
     answered = _answers(this, scratch_schema, tmp_path, tracked)
-    assert [a[0] for a in answered] == [200] + [200, 200] * USERS, answered[:3]
+    assert [a[0] for a in answered] == [200] + [200] * 3 * USERS, answered[:3]
 
     read = _answers(
         older,
@@ -211,7 +229,7 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
     )
     assert [a[0] for a in read] == [200, 200, 200], read
     results = read[2][1]
-    # Each arm of each metric, as the release before answers it: the three
+    # Each arm of each metric, as the release before answers it: the four
     # metrics with a new setting are counted (not refused, not lost) and are
     # zero in every arm; the plain one counts every purchase.
     conversions = {
@@ -229,13 +247,17 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
     assert ratio["analysis"] == "mean", ratio
     means = {v["variant_name"]: v["mean"] for v in ratio["variants"]}
     assert means == {"control": 0.0, "treatment": 0.0}, means
+    # The funnel as a conversion of it, with every assigned user counted.
+    funnel = _by_name(results["metrics"], "metric_name")["Funnel"]
+    assert funnel["analysis"] == "proportion", funnel
+    assert sum(v["sample_size"] for v in funnel["variants"]) == USERS, funnel
     assert sorted(conversions["Plain"]) == ["control", "treatment"], conversions
     assert sum(conversions["Plain"].values()) == USERS, conversions
     assert results["summary"]["recommendation"] not in (SHIP_VARIANT, KEEP_CONTROL)
 
     # The release before clones it and saves the clone as its dashboard does:
     # the metrics as it answered them, each with its stored event name (the
-    # placeholder, for the two), and the stored label as its type.
+    # placeholder, for the four), and the stored label as its type.
     ((cloned_status, clone, _),) = _answers(
         older,
         scratch_schema,
@@ -366,6 +388,28 @@ RATIO_CASES = {
         for state in ("active", "completed")
     },
 }
+#: #2599's P3: a funnel lead (a visit, then a purchase) with a relative
+#: target on each path, left active or completed; and with each of ``REFUSED``.
+FUNNEL_CASES = {
+    f"funnel relative {path} {state}": (
+        {
+            "decision_criteria": {
+                "target_effect": TARGETS["relative"],
+                "min_runtime_days": 0,
+            },
+            **path_fields,
+        },
+        state,
+    )
+    for path, path_fields in PATHS.items()
+    for state in ("active", "completed")
+}
+FUNNEL_REFUSED = {f"funnel {name}": case for name, case in REFUSED.items()}
+
+
+def _lead_name(name: str) -> str:
+    """The lead metric's name in the case *name*."""
+    return {"ratio": "Ratio", "funnel": "Funnel"}.get(name.split()[0], "Delayed")
 
 
 def _criteria_body(suffix: str, name: str, fields: dict) -> dict:
@@ -439,6 +483,28 @@ def _only_what_this_stand_in_models(body: dict) -> None:
     )
 
 
+def _funnel_criteria_body(suffix: str, name: str, fields: dict) -> dict:
+    """As ``_criteria_body``, with a funnel lead in place of the delayed one
+    (#2599's P3): a visit, then a purchase."""
+    body = _criteria_body(suffix, name, fields)
+    body["metrics"][0] = {
+        "name": "Funnel",
+        "event_name": f"visit_{suffix}",
+        "metric_type": "funnel",
+        "is_primary": True,
+        "definition": {"steps": [f"visit_{suffix}", f"purchase_{suffix}"]},
+    }
+    return body
+
+
+#: The body of a case, by its lead's name.
+BODIES = {
+    "Delayed": _criteria_body,
+    "Ratio": _ratio_criteria_body,
+    "Funnel": _funnel_criteria_body,
+}
+
+
 @pytest.mark.regression
 def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
     test_db,
@@ -465,16 +531,13 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
                     **path_fields,
                 }
                 cases[f"{target} {path} {state}"] = (fields, state)
-    for name, (fields, _, _) in REFUSED.items():
+    refusals = {**REFUSED, **FUNNEL_REFUSED}
+    for name, (fields, _, _) in refusals.items():
         cases[name] = (fields, "active")
     cases.update(RATIO_CASES)
+    cases.update(FUNNEL_CASES)
     names = list(cases)
-    bodies = {
-        n: (_ratio_criteria_body if n in RATIO_CASES else _criteria_body)(
-            suffix, n, cases[n][0]
-        )
-        for n in names
-    }
+    bodies = {n: BODIES[_lead_name(n)](suffix, n, cases[n][0]) for n in names}
     for name in names:
         _only_what_this_stand_in_models(bodies[name])
     created = _answers(
@@ -485,8 +548,8 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
     )
     built = {}
     for name, (status, body, _) in zip(names, created):
-        if name in REFUSED and status == 422:
-            _, field, message = REFUSED[name]
+        if name in refusals and status == 422:
+            _, field, message = refusals[name]
             assert body["detail"] == [
                 {"loc": ["body", field], "msg": message, "type": "value_error"}
             ], body
@@ -495,7 +558,7 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
         # with the rest, and the release before decides from it.
         assert status in (200, 201), (name, body)
         built[name] = body
-    assert set(built) >= {n for n in names if n not in REFUSED}, sorted(built)
+    assert set(built) >= {n for n in names if n not in refusals}, sorted(built)
 
     started, tracked, completed = [], [], []
     for name, body in built.items():
@@ -512,6 +575,21 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
                     {"experiment_key": key, "user_id": user_id},
                 ]
             )
+            if _lead_name(name) == "Funnel":
+                # The funnel's first step, before its last: this tree reads
+                # every user as doing both.
+                tracked.append(
+                    [
+                        "POST",
+                        "/api/v1/tracking/track",
+                        {"X-API-Key": api_key},
+                        {
+                            "experiment_key": key,
+                            "user_id": user_id,
+                            "event_type": f"visit_{suffix}",
+                        },
+                    ]
+                )
             tracked.append(
                 [
                     "POST",
@@ -553,8 +631,7 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
     seen = {}
     for index, name in enumerate(built):
         results, bayesian = read[2 * index][1], read[2 * index + 1][1]
-        lead_name = "Ratio" if name in RATIO_CASES else "Delayed"
-        lead = _by_name(results["metrics"], "metric_name")[lead_name]
+        lead = _by_name(results["metrics"], "metric_name")[_lead_name(name)]
         arms = {v["variant_name"]: v["conversions"] for v in lead["variants"]}
         summary = results["summary"]
         decision = (summary.get("decision") or {}).get("verdict")

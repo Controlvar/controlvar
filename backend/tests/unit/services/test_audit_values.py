@@ -246,8 +246,8 @@ NOT_COMPARED_YET: dict = {}
 #: at all with its reason (#2599 classifies its four). The event and the type
 #: are recorded as answered: the public event (never a placeholder) and the
 #: public type (the kind, when the metric has one). The definition is a value
-#: as answered (#2599's ratio): a ratio's numerator and denominator, null for
-#: a single-event metric, whose definition is its event.
+#: as answered (#2599): a ratio's numerator and denominator or a funnel's
+#: steps, null for a single-event metric, whose definition is its event.
 LIBRARY_COLUMNS_NOT_AUDITED = {
     "id": "the entry's entity_id",
     "created_at": "the entry's own time",
@@ -363,6 +363,36 @@ def test_a_library_ratio_s_definition_is_recorded_as_answered():
         **{**vars(row), "kind": None, "definition": {"event_name": "visit"}}
     )
     assert audit_snapshot(EntityType.LIBRARY_METRIC, delayed)["definition"] is None
+
+
+@pytest.mark.regression
+def test_a_library_funnel_s_steps_are_recorded_as_answered():
+    """A library funnel's entry records its steps, its first step's event and
+    its public type, never the placeholder; a change of a later step alone is
+    a change with both values (#2599)."""
+    from backend.app.services.metric_definition import placeholder
+
+    library_id = uuid4()
+    row = SimpleNamespace(
+        id=library_id,
+        name="Checkout",
+        event_name=placeholder(library_id),
+        metric_type="conversion",
+        kind="funnel",
+        definition={"steps": ["view_item", "purchase"]},
+        lower_is_better=False,
+        conversion_window_hours=None,
+        delay_hours=None,
+        lookback_hours=None,
+        archived_at=None,
+        description=None,
+    )
+    snap = audit_snapshot(EntityType.LIBRARY_METRIC, row)
+    assert (snap["event_name"], snap["metric_type"]) == ("view_item", "funnel")
+    row.definition = {"steps": ["view_item", "checkout", "purchase"]}
+    old, new = audit_changes(snap, audit_snapshot(EntityType.LIBRARY_METRIC, row))
+    assert old == {"definition": {"steps": ["view_item", "purchase"]}}
+    assert new == {"definition": row.definition}
 
 
 def test_name_only_rows_read_relationships_of_the_entity():

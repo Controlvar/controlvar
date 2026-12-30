@@ -601,9 +601,9 @@ def test_new_metrics_whose_lead_the_stored_criteria_cannot_judge_are_refused(
 # ---------------------------------------------------------------------------
 # A lead metric of a kind the criteria cannot be read with (#2599)
 # ---------------------------------------------------------------------------
-#: A retention lead is read as a share of users and a ratio lead in its own
-#: unit (#2599), so neither is here.
-NOT_ANALYSED = ("funnel", "mystery")
+#: A retention and a funnel lead are read as a share of users and a ratio lead
+#: in its own unit (#2599), so none of them is here.
+NOT_ANALYSED = ("mystery",)
 
 
 def _leads_read_as(monkeypatch, name: str, *event_names: str) -> None:

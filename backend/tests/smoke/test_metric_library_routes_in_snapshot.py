@@ -8,8 +8,9 @@ operations under ``/api/v1/metric-library`` in ``docs/api/openapi-v1.stable.json
 ``frontend/src/tests/fixtures/openapi.json``, each with its answers and every id
 typed as a UUID; ``MetricBase`` and ``MetricResponse`` gaining exactly
 ``library_metric_id`` and #2599's beta fields (a delay, a lookback, a ratio's
-definition and, answered only, ``unavailable_reason``); and ``docs/api/stability.md`` naming the beta
-operations in one row and, in another, every stable operation whose document
+or a funnel's definition and, answered only, ``unavailable_reason``); and
+``docs/api/stability.md`` naming the beta operations in one row and, in
+another, every stable operation whose document
 carries ``MetricBase`` or ``MetricResponse``, read from the snapshot.
 """
 
@@ -59,8 +60,8 @@ LINK = "library_metric_id"
 #: read, answered only.
 WINDOWS = {"delay_hours", "lookback_hours"}
 REASON = "unavailable_reason"
-#: And a ratio metric's definition, sent and answered (a library metric's
-#: too): with the windows, the beta fields a request sends.
+#: And a ratio's or a funnel's definition, sent and answered (a library
+#: metric's too): with the windows, the beta fields a request sends.
 SENT = WINDOWS | {"definition"}
 
 #: The stable operations whose document carries MetricBase or MetricResponse,

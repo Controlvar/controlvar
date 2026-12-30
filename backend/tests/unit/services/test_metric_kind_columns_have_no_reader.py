@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import ast
 import re
+import typing
 from pathlib import Path
 
 import pytest
@@ -114,12 +115,12 @@ READERS = {
     ),
     "backend/app/services/library_metric_service.py": (
         "a library metric's change: the windows it would have (read through "
-        "metric_definition.windows), and a ratio's definition (#2599, read "
-        "through metric_definition.public_definition)"
+        "metric_definition.windows), and a ratio's or a funnel's definition "
+        "(#2599, read through metric_definition.public_definition)"
     ),
     "backend/app/services/experiment_service.py": (
-        "a request's ratio definition (#2599), handed to metric_definition.store "
-        "rather than set on the row"
+        "a request's ratio or funnel definition (#2599), handed to "
+        "metric_definition.store rather than set on the row"
     ),
 }
 #: Files that may name the activation event only to leave it out of a row
@@ -390,8 +391,9 @@ def test_the_scan_reads_the_files_it_must():
 
 #: Every schema field of these names, by its schema: the windows on a
 #: metric's request and response, a library metric's, and a metric result's;
-#: and a ratio's definition (#2599) on a metric's and a library metric's
-#: request and response, as its public numerator and denominator.
+#: and a ratio's or a funnel's definition (#2599) on a metric's and a library
+#: metric's request and response, as its public numerator and denominator or
+#: its steps.
 WINDOW_FIELDS_OF = {
     "backend.app.schemas.experiment.MetricBase": {
         "delay_hours",
@@ -423,17 +425,18 @@ WINDOW_FIELDS_OF = {
     "backend.app.schemas.results.DecisionTargetEffect": {"kind"},
 }
 
-#: The schema a ``definition`` field takes: a ratio's numerator and
-#: denominator, never the stored column's own shape (a single-event
-#: metric's ``{"event_name": ...}`` is answered as ``event_name``).
-DEFINITION_SCHEMA = "backend.app.schemas.experiment.RatioDefinition"
+#: The schemas a ``definition`` field takes: a ratio's numerator and
+#: denominator or a funnel's steps, never the stored column's own shape (a
+#: single-event metric's ``{"event_name": ...}`` is answered as
+#: ``event_name``).
+DEFINITION_SCHEMAS = ("RatioDefinition", "FunnelDefinition")
 
 
 def test_the_request_and_response_fields_are_exactly_these():
     """No schema carries a metric's kind or the activation event (the kind
     is a public metric_type); a ``definition`` is a ratio's public
-    numerator and denominator (``DEFINITION_SCHEMA``), never the stored
-    column, which for a single-event metric is answered as event_name; the
+    numerator and denominator or a funnel's steps (``DEFINITION_SCHEMAS``),
+    never the stored column, which for a single-event metric is answered as event_name; the
     windows are fields of exactly the schemas in ``WINDOW_FIELDS_OF``."""
     from backend.app.schemas import experiment, library_metric, results
 
@@ -456,7 +459,5 @@ def test_the_request_and_response_fields_are_exactly_these():
         if "definition" not in fields:
             continue
         annotation = models[name].model_fields["definition"].annotation
-        assert DEFINITION_SCHEMA.rsplit(".", 1)[1] in str(annotation), (
-            name,
-            annotation,
-        )
+        taken = {arg.__name__ for arg in typing.get_args(annotation)}
+        assert taken == {*DEFINITION_SCHEMAS, "NoneType"}, (name, annotation)

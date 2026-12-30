@@ -34,7 +34,6 @@ from backend.app.schemas.library_metric import (
     LibraryMetricUpdate,
 )
 from backend.app.services.metric_definition import (
-    RATIO_KIND,
     STORED_COLUMNS,
     answer_fields,
     definition_problem,
@@ -299,9 +298,9 @@ def create_library_metric(db: Session, data: LibraryMetricCreate) -> LibraryMetr
 def _definition_after(row: LibraryMetric, sent: Dict[str, Any]) -> Dict[str, Any]:
     """The public type, event, windows and definition *row* would have after
     a change that sent *sent* (a field left out keeps the row's, null clears
-    a window), with its conversion window. A ratio's definition is kept only
-    while it stays a ratio (#2599): changed to another type without a
-    definition sent, it has none."""
+    a window), with its conversion window. A ratio's or a funnel's definition
+    is kept only while the type is unchanged (#2599): changed to another type
+    without a definition sent, it has none."""
     delay, lookback = windows(row)
     after = {
         "metric_type": public_type(row),
@@ -315,7 +314,7 @@ def _definition_after(row: LibraryMetric, sent: Dict[str, Any]) -> Dict[str, Any
         if field in sent:
             value = sent[field]
             after[field] = _type_value(value) if field == "metric_type" else value
-    if "definition" not in sent and after["metric_type"] != RATIO_KIND:
+    if "definition" not in sent and after["metric_type"] != public_type(row):
         after["definition"] = None
     return after
 

@@ -64,11 +64,20 @@ it ran before.
 denominator's, which ``analysis_event_name`` refuses to name: its readers
 take ``ratio_events(metric)``, one ``MetricEvents`` for each side with the
 metric's own windows (``ratio_arms`` reads them).
+
+**A funnel** (#2599) counts its steps' events in order, which
+``analysis_event_name`` refuses to name too: ``funnel_events(metric)`` is one
+``MetricEvents`` per step, each with the metric's own windows, and
+``funnel_users`` how many of them each user did in order. An event dated
+before its user's assignment never counts, with a window or without one.
 """
 
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from itertools import groupby
+from operator import itemgetter
 from typing import (
     Any,
     Callable,
@@ -78,6 +87,7 @@ from typing import (
     Mapping,
     NamedTuple,
     Optional,
+    Sequence,
     Set,
     Tuple,
 )
@@ -89,9 +99,10 @@ from sqlalchemy.orm import Session
 from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event, EventType
 from backend.app.models.experiment import MAX_CONVERSION_WINDOW_HOURS
-from backend.app.services.metric_definition import ratio_sides
+from backend.app.services.metric_definition import funnel_steps, ratio_sides
 from backend.app.services.metric_definition import windows as metric_windows
 from backend.app.services.metric_kinds import (
+    FUNNEL,
     RATIO,
     RETENTION,
     MetricKindRefused,
@@ -238,19 +249,48 @@ def ratio_events(metric: Any, at: Optional[datetime] = None) -> RatioEvents:
     sides = ratio_sides(metric)
     if sides is None:
         raise MetricKindRefused(RATIO)
+    (num_event, num_value), (den_event, den_value) = sides
+    numerator, denominator = _named_events(metric, kind, (num_event, den_event), at)
+    return RatioEvents(numerator, num_value, denominator, den_value)
+
+
+def funnel_events(
+    metric: Any, at: Optional[datetime] = None
+) -> Tuple[MetricEvents, ...]:
+    """The events of a funnel metric's steps, in order, from its stored
+    definition (``metric_definition.funnel_steps``): ``ratio_events``'
+    counterpart for a funnel. Each step carries the metric's conversion
+    window, delay and lookback, all placed from the assignment.
+
+    Raises:
+        MetricKindRefused: the metric is not a funnel (its kind's own
+            refusal), its definition was lost or is not a funnel's, or it has
+            a lookback with no end to place it at (``WINDOW_NOT_COMPUTED``).
+    """
+    kind = analysis_kind(metric)
+    if kind != FUNNEL:
+        raise MetricKindRefused(kind)
+    steps = funnel_steps(metric)
+    if steps is None:
+        raise MetricKindRefused(FUNNEL)
+    return _named_events(metric, kind, steps, at)
+
+
+def _named_events(
+    metric: Any, kind: str, names: Iterable[str], at: Optional[datetime]
+) -> Tuple[MetricEvents, ...]:
+    """One ``MetricEvents`` per name with the metric's own windows, a
+    lookback placed at when counting stopped (refused when that is not
+    recorded)."""
     window = getattr(metric, "conversion_window_hours", None)
     delay, lookback = metric_windows(metric)
     until = None
     if lookback is not None:
         until = _counting_stopped(metric, at)
         if until is None:
-            raise MetricKindRefused.window_not_computed(RATIO)
-    (num_event, num_value), (den_event, den_value) = sides
-    return RatioEvents(
-        MetricEvents(num_event, window, delay, lookback, False, until),
-        num_value,
-        MetricEvents(den_event, window, delay, lookback, False, until),
-        den_value,
+            raise MetricKindRefused.window_not_computed(kind)
+    return tuple(
+        MetricEvents(name, window, delay, lookback, False, until) for name in names
     )
 
 
@@ -593,6 +633,93 @@ def windowed_users(
         logger.warning(
             "conversion window: %d event(s) of experiment %s not counted: their "
             "created_at could not be read",
+            unreadable,
+            experiment_id,
+        )
+    return found
+
+
+def steps_reached(steps: Sequence[str], events: Iterable[Tuple[Any, str]]) -> int:
+    """How many of a funnel's *steps* one user did in order, from their
+    ``(instant, event name)`` events, in any order.
+
+    Each step takes the earliest event of its name that no step before it
+    took, at or after the event the step before took. Events of one instant
+    (SDKs send whole seconds) have no order between them, so they count in
+    the steps' order; each event is one step at most."""
+    reached = 0
+    for _, at_once in groupby(sorted(events), key=itemgetter(0)):
+        left = Counter(name for _, name in at_once)
+        while reached < len(steps) and left[steps[reached]] > 0:
+            left[steps[reached]] -= 1
+            reached += 1
+    return reached
+
+
+def funnel_users(
+    db: Session, experiment_id: Any, steps: Sequence[MetricEvents]
+) -> Dict[Tuple[str, str], int]:
+    """``(variant_id, user_id) -> steps done in order`` (``steps_reached``)
+    for the experiment's users who did at least a funnel's first step.
+
+    An event counts by ``windowed_users``' rule for the metric's windows, and
+    is read the same way: it matches the step's name, is tagged with the
+    variant its sender is assigned to and happened inside the window, never
+    before the assignment (``window_rule``, applied here also with no window
+    set). An event whose time cannot be read is not counted; how many there
+    were is logged, once.
+
+    Only the senders of the first step are looked up, and the events are read
+    ordered by user, ``WINDOW_EVENT_BATCH`` rows at a time: what is held is
+    one entry per such user, and one user's events.
+    """
+    in_experiment = Event.experiment_id == experiment_id
+    senders = [
+        str(user_id)
+        for (user_id,) in db.query(Event.user_id)
+        .filter(in_experiment, metric_event_filter(steps[0]))
+        .distinct()
+    ]
+    starts = _assignment_starts(db, experiment_id, senders)
+    del senders
+    names = [metric_event_name(step) for step in steps]
+    counts = window_rule(steps[0])
+    unreadable = 0
+    rows = (
+        db.query(
+            Event.user_id,
+            cast(Event.variant_id, String),
+            Event.created_at,
+            Event.event_name,
+        )
+        .filter(in_experiment, any_metric_event_filter(steps))
+        .order_by(Event.user_id)
+        .execution_options(yield_per=WINDOW_EVENT_BATCH)
+    )
+    found: Dict[Tuple[str, str], int] = {}
+    for user_id, sent in groupby(rows, key=itemgetter(0)):
+        start = starts.get(str(user_id))
+        if start is None:
+            continue
+        user, assigned_variant, assigned_at = start
+        events = []
+        for _, tagged, created_at, name in sent:
+            if tagged != assigned_variant:
+                continue
+            try:
+                happened = _event_instant(created_at)
+            except (TypeError, ValueError):
+                unreadable += 1
+                continue
+            if counts(assigned_at, happened):
+                events.append((happened, name))
+        reached = steps_reached(names, events)
+        if reached:
+            found[(assigned_variant, user)] = reached
+    if unreadable:
+        logger.warning(
+            "funnel: %d event(s) of experiment %s not counted: their created_at "
+            "could not be read",
             unreadable,
             experiment_id,
         )

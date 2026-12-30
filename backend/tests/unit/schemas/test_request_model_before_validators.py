@@ -75,9 +75,10 @@ pytestmark = [pytest.mark.unit]
 #: #1605 added 3 to the full profile: the Databricks create, update and
 #: test-before-save bodies.
 #: #2599 added 2 to both: a ratio metric's definition (RatioDefinition) and
-#: each of its sides (RatioSide).
-CORE_MODEL_COUNT = 121
-FULL_MODEL_COUNT = 168
+#: each of its sides (RatioSide), then 1 more to both: a funnel's
+#: (FunnelDefinition).
+CORE_MODEL_COUNT = 122
+FULL_MODEL_COUNT = 169
 
 #: ``(model, field)`` pairs that a ``mode="before"`` field validator covers.
 #: #2011 added 2: FlagEnvironmentUpdate's is_active and rollout_percentage.
@@ -118,9 +119,10 @@ FULL_MODEL_COUNT = 168
 #: ExperimentUpdate (the update's also refuses null).
 #: #1605 added 3 to the full profile: workspace_host on the Databricks create,
 #: update and test-before-save bodies.
-#: #2599 added 1 to both: a ratio side's event_name (RatioSide).
-CORE_BEFORE_COUNT = 134
-FULL_BEFORE_COUNT = 144
+#: #2599 added 1 to both: a ratio side's event_name (RatioSide), then 1 more
+#: to both: a funnel's steps (FunnelDefinition).
+CORE_BEFORE_COUNT = 135
+FULL_BEFORE_COUNT = 145
 
 PROBES = ({}, [], False, None)
 

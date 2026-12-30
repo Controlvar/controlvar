@@ -78,6 +78,9 @@ reading ``unit`` ``ratio`` where another lead's reads ``absolute``; a
 relative target is a fraction of the control's ratio, and an absolute target
 is at most ``MAX_ABSOLUTE_TARGET``, as a mean's.
 
+A funnel lead (#2599, ``analysis`` ``funnel``) is judged on its last step, a
+share of the assigned users, as a conversion's is.
+
 Fail closed: criteria that cannot be read (:func:`parse_criteria` raises
 :class:`CriteriaUnreadable`) and a :func:`decide` that raises are each
 ``INCONCLUSIVE`` with a fixed reason (:data:`UNREADABLE_REASON`,
@@ -136,6 +139,9 @@ ABSOLUTE = "absolute"
 #: The unit of a ratio lead's own difference (#2599): what ``absolute`` is
 #: for every other lead, in the ratio's unit (revenue per order, say).
 RATIO = "ratio"
+#: The lead's ``analysis`` values that are a share of users, in points: a
+#: proportion (retention included) and a funnel's last step (#2599).
+SHARE_ANALYSES = ("proportion", "funnel")
 DAYS = "days"
 USERS = "users"
 P_VALUE = "p_value"
@@ -1020,9 +1026,9 @@ def _effects(inputs: DecisionInputs, ended: bool) -> List[_Effect]:
                 ALWAYS_VALID if inputs.sequential else FIXED_HORIZON,
             )
         ]
-    # A share of users (a proportion, retention) reads in points; a mean and
-    # a ratio (#2599) in their own unit.
-    proportion = lead.get("analysis", "proportion") == "proportion"
+    # A share of users (a proportion, retention, a funnel) reads in points; a
+    # mean and a ratio (#2599) in their own unit.
+    proportion = lead.get("analysis", "proportion") in SHARE_ANALYSES
     treatments = [v for v in lead.get("variants") or [] if not v["is_control"]]
     if not treatments:
         return [

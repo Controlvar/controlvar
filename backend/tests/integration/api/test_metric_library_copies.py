@@ -226,7 +226,7 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         {"name": f"{TAG} Revenue per order {uuid.uuid4().hex[:6]}"},
         {"description": "changed"},
         {"event_name": "purchase"},
-        # Only a ratio has a definition, so the change to a count drops it.
+        # A count has no definition, so the change to one drops it.
         {
             "metric_type": "ratio",
             "event_name": "purchase",
@@ -480,11 +480,11 @@ def test_every_library_value_fits_a_metric_s_column(db_session):
     for field in ("name", "event_name"):
         assert library[field] is not None and library[field] <= metrics[field], field
     type_check = _check(db_session, "library_metrics", "check_library_metric_type")
-    # The labels the public types are stored as: retention is a conversion
-    # and a ratio a count, each with its kind (#2599), so the stored labels
-    # are the types but those two.
+    # The labels the public types are stored as: retention and a funnel are a
+    # conversion and a ratio a count, each with its kind (#2599), so the
+    # stored labels are the types but those three.
     stored = {label.value for label, _ in PUBLIC_TYPES.values()}
-    assert stored == {m.value for m in MetricType} - {"retention", "ratio"}
+    assert stored == {m.value for m in MetricType} - {"retention", "ratio", "funnel"}
     assert set(re.findall(r"'([a-z_]+)'", type_check)) == stored
     # The labels of the enum metrics.metric_type is stored as, wherever it lives.
     labels = db_session.execute(

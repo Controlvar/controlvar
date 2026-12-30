@@ -53,7 +53,13 @@ definition a response shows (null for every other type), and
 ``ratio_sides`` the two sides an analysis reads. ``definition_problem``
 holds a request's metric to the rules a database cannot check: a ratio
 needs its definition and sends its numerator's event as ``event_name``, and
-no other type sends one.
+no type but a ratio or a funnel sends one.
+
+**A funnel** (#2599) is stored as ``conversion`` with ``kind`` ``funnel``, its
+``definition`` the ordered event names of its 2 to 6 steps (``{"steps":
+[...]}``), no step the same as the one before it, and the placeholder as its
+``event_name``. Its public event is its first step's, which a request sends as
+``event_name``; ``funnel_steps`` is the steps an analysis reads.
 """
 
 from __future__ import annotations
@@ -64,6 +70,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 
 from backend.app.models.event import RESERVED_EVENT_NAME_PREFIX
 from backend.app.models.experiment import MetricType
+from backend.app.schemas.experiment import FUNNEL_MAX_STEPS, FUNNEL_MIN_STEPS
 
 #: What a stored placeholder starts with: the tracking API's reserved prefix,
 #: so no tracked event can carry it (#2628).
@@ -75,6 +82,11 @@ RETENTION_KIND = "retention"
 #: A ratio (#2599): the total of one event's count or value over the total of
 #: another's, stored as a count with this kind.
 RATIO_KIND = "ratio"
+#: A funnel (#2599): the share of users who did each of its steps in order,
+#: stored as a conversion with this kind.
+FUNNEL_KIND = "funnel"
+#: The kinds whose request and answer carry a ``definition``.
+DEFINED_KINDS = (RATIO_KIND, FUNNEL_KIND)
 
 #: Each public metric type: the ``metric_type`` label it is stored as, and its
 #: ``kind`` (null for a type every release knows). The one mapping, for an
@@ -87,6 +99,7 @@ PUBLIC_TYPES: Dict[str, Tuple[MetricType, Optional[str]]] = {
     "custom": (MetricType.CUSTOM, None),
     "retention": (MetricType.CONVERSION, RETENTION_KIND),
     "ratio": (MetricType.COUNT, RATIO_KIND),
+    "funnel": (MetricType.CONVERSION, FUNNEL_KIND),
 }
 
 #: A ratio's two sides, in the order a definition lists them.
@@ -251,20 +264,54 @@ def ratio_sides(
     return _sides_of(stored_definition(row))
 
 
+def _steps_of(definition: Any) -> Optional[Tuple[str, ...]]:
+    """The event names of a funnel's definition (a stored one or a
+    request's), in order, or None when it is not one: 2 to 6 names, none
+    empty or a placeholder, none the same as the one before it."""
+    steps = definition.get("steps") if isinstance(definition, Mapping) else None
+    if not isinstance(steps, (list, tuple)):
+        return None
+    if not FUNNEL_MIN_STEPS <= len(steps) <= FUNNEL_MAX_STEPS:
+        return None
+    if any(not isinstance(s, str) or not s or is_placeholder(s) for s in steps):
+        return None
+    if any(step == before for before, step in zip(steps, steps[1:])):
+        return None
+    return tuple(steps)
+
+
+def funnel_steps(row: Any) -> Optional[Tuple[str, ...]]:
+    """The event names of the steps a funnel row's stored definition holds, in
+    order, which its analysis reads; None when the row has no such definition
+    (a lost one, or one written some other way). Never raises."""
+    return _steps_of(stored_definition(row))
+
+
+def _defined(kind: Optional[str], definition: Any) -> Optional[Dict[str, Any]]:
+    """*definition* as a metric of *kind* stores and answers it, copied: a
+    ratio's numerator and denominator, or a funnel's steps; None for any
+    other kind and for a definition that is not that kind's."""
+    if kind == RATIO_KIND:
+        sides = _sides_of(definition)
+        if sides is None:
+            return None
+        return {
+            name: {"event_name": event, "value": value}
+            for name, (event, value) in zip(RATIO_SIDES, sides)
+        }
+    if kind == FUNNEL_KIND:
+        steps = _steps_of(definition)
+        return None if steps is None else {"steps": list(steps)}
+    return None
+
+
 def public_definition(row: Any) -> Optional[Dict[str, Any]]:
     """The definition a response shows for the row: a ratio's numerator and
     denominator (``{"numerator": {"event_name", "value"}, "denominator":
-    {...}}``), and None for every other type, whose definition is its event
-    alone (``event_name``). Never raises."""
-    if stored_kind(row) != RATIO_KIND:
-        return None
-    sides = ratio_sides(row)
-    if sides is None:
-        return None
-    return {
-        name: {"event_name": event, "value": value}
-        for name, (event, value) in zip(RATIO_SIDES, sides)
-    }
+    {...}}``), a funnel's steps (``{"steps": [...]}``), and None for every
+    other type, whose definition is its event alone (``event_name``). Never
+    raises."""
+    return _defined(stored_kind(row), stored_definition(row))
 
 
 def unavailable_reason(row: Any) -> Optional[str]:
@@ -281,8 +328,8 @@ def window_keys(row: Any) -> Dict[str, Any]:
 
 def answer_fields(row: Any) -> Dict[str, Any]:
     """The response fields of the row that #2599 adds: its windows, why it
-    cannot be analysed, and a ratio's definition, each None when it has
-    none."""
+    cannot be analysed, and a ratio's or a funnel's definition, each None
+    when it has none."""
     return {
         **window_keys(row),
         "unavailable_reason": unavailable_reason(row),
@@ -339,22 +386,17 @@ def store(
     ``event_name`` with the real event in ``definition``; otherwise the real
     event as its ``event_name`` and no definition. A single-event metric's
     definition is always built from *event_name* here, never carried over.
-    A ratio's is its numerator and denominator from *definition*
-    (``definition_problem`` has held them to its rules), copied."""
+    A ratio's is its numerator and denominator, and a funnel's its steps,
+    from *definition* (``definition_problem`` has held them to its rules),
+    copied."""
     row.kind = kind
     row.delay_hours = delay
     row.lookback_hours = lookback
     if uses_a_new_setting(kind, delay, lookback):
         if getattr(row, "id", None) is None:
             row.id = uuid.uuid4()
-        sides = _sides_of(definition) if kind == RATIO_KIND else None
-        if sides is not None:
-            row.definition = {
-                name: {"event_name": event, "value": value}
-                for name, (event, value) in zip(RATIO_SIDES, sides)
-            }
-        else:
-            row.definition = {"event_name": event_name}
+        defined = _defined(kind, definition)
+        row.definition = defined if defined is not None else {"event_name": event_name}
         row.event_name = placeholder(row.id)
     else:
         row.definition = None
@@ -387,8 +429,8 @@ def carried_over(sent: Dict[str, Any], stored: Any) -> Dict[str, Any]:
     the save replaces (#1545's rule: left out keeps, null clears). Nothing is
     carried over without a stored metric of that name.
 
-    A ratio sent without its ``definition`` takes the stored metric's when
-    that one is a ratio too (the type unchanged); a single-event metric's
+    A ratio or a funnel sent without its ``definition`` takes the stored
+    metric's when that one is of the same type; a single-event metric's
     definition is never carried over (``store`` builds it from the
     ``event_name`` sent), and neither is one across a change of type."""
     carried = dict(sent)
@@ -398,10 +440,11 @@ def carried_over(sent: Dict[str, Any], stored: Any) -> Dict[str, Any]:
         # same as null.
         if field not in carried and value is not None:
             carried[field] = value
+    sent_type = _sent_type(carried.get("metric_type"))
     if (
         "definition" not in carried
-        and _sent_type(carried.get("metric_type")) == RATIO_KIND
-        and public_type(stored) == RATIO_KIND
+        and sent_type in DEFINED_KINDS
+        and public_type(stored) == sent_type
     ):
         definition = public_definition(stored)
         if definition is not None:
@@ -447,8 +490,8 @@ BANDIT_LEAD_WITH_WINDOWS = (
 def holds_a_new_setting(metric: Any) -> bool:
     """Whether *metric* (a stored row, or a request's metric as it will be
     stored) uses a setting a release before #2599 does not read: a kind (a
-    retention metric, or a kind stored by a later part), a delay or a
-    lookback (``uses_a_new_setting``). Such a metric stores the placeholder,
+    retention metric or a funnel, both stored as a conversion), a delay or
+    a lookback (``uses_a_new_setting``). Such a metric stores the placeholder,
     and an earlier release reads it as zero in every arm. Never raises.
 
     A ratio's kind alone is not one here (#2599): a ratio stores the
@@ -522,8 +565,17 @@ RATIO_EVENT_MISMATCH = (
     "A ratio metric's event_name must be its numerator's event_name "
     "(definition.numerator.event_name)."
 )
-DEFINITION_ONLY_FOR_RATIO = (
-    "definition is sent only with a ratio metric; any other type counts its event_name."
+FUNNEL_NEEDS_DEFINITION = (
+    f"A funnel metric needs definition: its steps, {FUNNEL_MIN_STEPS} to "
+    f"{FUNNEL_MAX_STEPS} event names in order, none the same as the one before it."
+)
+FUNNEL_EVENT_MISMATCH = (
+    "A funnel metric's event_name must be its first step's event name "
+    "(definition.steps[0])."
+)
+DEFINITION_ONLY_FOR_DEFINED_KINDS = (
+    "definition is sent only with a ratio or a funnel metric; any other type "
+    "counts its event_name."
 )
 
 
@@ -535,7 +587,8 @@ def definition_problem(
     ratio (*kind* ``ratio``) needs a definition with two sides that differ,
     and its ``event_name`` is its numerator's (so an event sent that differs
     from the definition's first is refused, never resolved one way or the
-    other); no other type sends a definition."""
+    other); a funnel (*kind* ``funnel``) needs its steps, and its
+    ``event_name`` is its first step's; no other type sends a definition."""
     definition = data.get("definition")
     if kind == RATIO_KIND:
         sides = _sides_of(definition)
@@ -546,6 +599,13 @@ def definition_problem(
         if data.get("event_name") != sides[0][0]:
             return "event_name", RATIO_EVENT_MISMATCH
         return None
+    if kind == FUNNEL_KIND:
+        steps = _steps_of(definition)
+        if steps is None:
+            return "definition", FUNNEL_NEEDS_DEFINITION
+        if data.get("event_name") != steps[0]:
+            return "event_name", FUNNEL_EVENT_MISMATCH
+        return None
     if definition is not None:
-        return "definition", DEFINITION_ONLY_FOR_RATIO
+        return "definition", DEFINITION_ONLY_FOR_DEFINED_KINDS
     return None

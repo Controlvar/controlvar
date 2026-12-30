@@ -10600,6 +10600,366 @@
         "title": "ForgotPasswordResponse",
         "type": "object"
       },
+      "FunnelDefinition": {
+        "additionalProperties": false,
+        "description": "A funnel metric's steps (#2599, beta): 2 to 6 event names in order. Any\nother key answers 422; whether it goes with the metric's type and its\n``event_name`` is the service's, as a ratio's is.",
+        "properties": {
+          "steps": {
+            "description": "The event name of each step, in order: 2 to 6, none the same as the one before it.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 2,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "FunnelDefinition",
+        "type": "object"
+      },
+      "FunnelStepResult": {
+        "description": "One step of a funnel metric (beta), each variant's share of assigned\nusers compared with the control's.",
+        "properties": {
+          "event_name": {
+            "description": "The step's event.",
+            "title": "Event Name",
+            "type": "string"
+          },
+          "step": {
+            "description": "The step's place, from 1.",
+            "title": "Step",
+            "type": "integer"
+          },
+          "variants": {
+            "description": "Per variant: conversions is the assigned users who did this step and every step before it, in order, and mean their share of sample_size, the variant's assigned users.",
+            "items": {
+              "$ref": "#/components/schemas/FunnelStepVariantResult"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "step",
+          "event_name",
+          "variants"
+        ],
+        "title": "FunnelStepResult",
+        "type": "object"
+      },
+      "FunnelStepVariantResult": {
+        "description": "One variant at one step of a funnel (beta): ``mean`` is the share of its\nassigned users who did the step, compared with the control's.",
+        "properties": {
+          "absolute_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This variant's mean minus the control's, in the unit of mean.  When the metric's analysis is 'proportion': the difference of the shares of users who converted, each computed as conversions / sample_size (0.012 is 1.2 percentage points).  When it is 'mean': the difference per assigned user.  None for the control; for a proportion, when either variant has no users; for a mean, when either variant has fewer than 2 users.",
+            "title": "Absolute Difference"
+          },
+          "absolute_difference_ci": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Two-sided confidence interval of absolute_difference as (lower, upper), at the response's confidence_level and not adjusted for multiple comparisons.  For a proportion, Newcombe's hybrid score interval, built from each variant's Wilson score interval; for a mean, the Welch-Satterthwaite interval; for a ratio (beta), the difference plus or minus the normal critical value times the square root of the sum of the two variants' squared delta-method standard errors, while is_significant follows the permutation test.  is_significant is decided by statistical_test_used on adjusted_p_value (p_value when no correction applies), not by this interval: with two or more treatments under a correction the interval can exclude 0 on a variant that is not significant; for a proportion near the threshold the interval and Fisher's exact test can disagree either way; and for a mean the interval is Welch's while the test is the permutation test, so they can disagree either way, most often when the variants' sizes are very different.  relative_improvement_pct_ci and incremental_impact_ci, when not None, contain 0 exactly when this interval does.  None when absolute_difference is None; for a mean, also when neither variant's per-user values vary.  For a proportion with users in both variants it is never None: 0 of 20 against 0 of 20 gives (-0.161, 0.161).",
+            "title": "Absolute Difference Ci"
+          },
+          "adjusted_p_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "p-value after applying the experiment-level multiple-comparison correction method.  None for the control variant or when correction_method is NONE.",
+            "title": "Adjusted P Value"
+          },
+          "confidence_interval": {
+            "description": "Two-sided confidence interval as (lower, upper).  Its level is the response's confidence_level: the one the request sent, otherwise the experiment's stored level.  A variant with too few users for one (none, or fewer than 2 for a mean) has (mean, mean).",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Confidence Interval",
+            "type": "array"
+          },
+          "conversions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Number of assigned users with at least one conversion event; a user who converts several times counts once, so this never exceeds sample_size.  For a metric analysed as a mean too: the users who sent the metric's event, whatever its value.",
+            "title": "Conversions"
+          },
+          "denominator_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  For a ratio metric: the total of the denominator over the variant's users, counted as numerator_total is.  When it is 0 the variant's ratio is not computed: mean is 0, the interval is (0, 0) and nothing is compared.  None for every other metric.",
+            "title": "Denominator Total"
+          },
+          "effect_size": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Standardised effect size: Cohen's h for conversion metrics, Cohen's d for continuous metrics.  None for the control variant.",
+            "title": "Effect Size"
+          },
+          "effect_size_label": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectSizeLabel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Qualitative label derived from the Cohen's convention thresholds.  None for the control variant."
+          },
+          "incremental_impact": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "absolute_difference times this variant's sample_size: how much more (or, when negative, less) this variant's assigned users had than as many users at the control's mean.  When the metric's analysis is 'proportion', converting users; when it is 'mean', the total of the users' values (see mean), in the unit they were sent in.  A plain number: no currency or unit is read or added, and nothing is projected beyond this variant's own assigned users.  None for the control and when absolute_difference is None, and for a ratio metric, whose difference times the users is no total.",
+            "title": "Incremental Impact"
+          },
+          "incremental_impact_ci": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "absolute_difference_ci times this variant's sample_size, as (lower, upper): at the response's confidence_level and not adjusted for multiple comparisons.  None when absolute_difference_ci is None.",
+            "title": "Incremental Impact Ci"
+          },
+          "is_control": {
+            "description": "True when this is the control (baseline) variant.",
+            "title": "Is Control",
+            "type": "boolean"
+          },
+          "is_significant": {
+            "description": "True when the adjusted (or raw, if no correction) p-value is below the significance threshold 1 - confidence_level, the same level as confidence_interval.  For a mean it follows the permutation test, not absolute_difference_ci.",
+            "title": "Is Significant",
+            "type": "boolean"
+          },
+          "mean": {
+            "description": "When the metric's analysis is 'proportion': the share of the variant's users who converted, in [0, 1].  When it is 'mean' (a revenue, count, duration or custom metric): the mean per assigned user of each user's value, 0 for a user with none: for a count metric the number of the metric's events they sent, otherwise the total of those events' value.  When it is 'ratio' (beta): numerator_total / denominator_total, the ratio of the totals (not a mean of each user's own ratio); when denominator_total is 0 no ratio is computed and this 0 is not one, so read denominator_total first.",
+            "title": "Mean",
+            "type": "number"
+          },
+          "numerator_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  For a ratio metric (analysis 'ratio'): the total of the numerator over the variant's users, the number of its events or the total of their values (each within the event value bound); mean is numerator_total / denominator_total.  None for every other metric.",
+            "title": "Numerator Total"
+          },
+          "open_window_users": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  When the metric has a conversion window or a delay: how many of this variant's assigned users had less than the full window (its delay included; a retention metric leaves them out of its sample_size), counted when the experiment's counting stopped (its end_date once it is completed, or archived with an end_date no later than computed_at) or at computed_at while it is a draft or active.  Their conversions so far are counted.  None when the metric has no window, and when the experiment is paused or archived without such an end_date: events sent then are not counted, and when counting stopped is not recorded.",
+            "title": "Open Window Users"
+          },
+          "p_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unadjusted p-value from the chosen statistical test (statistical_test_used).  For a mean, the permutation test's: twice the smaller tail over the observed assignment and the permutations, a multiple of 2 / (permutations + 1), so at least 0.001 with one treatment.  None for the control variant.",
+            "title": "P Value"
+          },
+          "power": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Achieved statistical power (1 - beta) for detecting the observed effect at the configured significance level.  None for the control variant.",
+            "title": "Power"
+          },
+          "relative_improvement_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Relative change in the metric mean compared with the control, expressed as a percentage: ((variant_mean - control_mean) / control_mean) * 100.  The sign is the raw change whatever the metric's direction: when the metric's lower_is_better is true, a negative value is the good direction.  None for the control variant, and for a mean when the control's mean is 0.",
+            "title": "Relative Improvement Pct"
+          },
+          "relative_improvement_pct_ci": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Two-sided confidence interval of relative_improvement_pct as (lower, upper), in percent, at the response's confidence_level and not adjusted for multiple comparisons.  It is the MOVER-R interval of the ratio of this variant's mean to the control's, from the same per-variant limits as absolute_difference_ci (Wilson score limits for a proportion; for a mean, each mean plus or minus Welch's critical value times its standard error, which is Fieller's interval), so it contains 0 exactly when absolute_difference_ci does.  None for the control and when absolute_difference_ci is None.  For a proportion the ratio is taken over values of 0 and above, so the lower end is never below -100%, and the interval is None only when the control has no conversions; it can be wide: a treatment with 6 converting users out of 200 against a control with 2 out of 200 gives -34.2% to +1,206.3% at 0.95.  For a mean it is also None when the control's mean is 0, and when the control's mean plus or minus Welch's critical value times its standard error reaches 0, where Fieller's set of ratios is unbounded.",
+            "title": "Relative Improvement Pct Ci"
+          },
+          "sample_size": {
+            "description": "Number of unique users assigned to this variant.",
+            "minimum": 0,
+            "title": "Sample Size",
+            "type": "integer"
+          },
+          "share_of_previous_step": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The variant's users who did this step over those who did the step before it.  Not a randomised comparison: the variant also changes who does the step before, so this has no p-value and no interval, and it can fall while the step's share of assigned users rises.  None for the first step, and when nobody did the step before.",
+            "title": "Share Of Previous Step"
+          },
+          "statistical_test_used": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatisticalTest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statistical test that produced p_value: permutation_t_test for a mean in /results (welch_t_test before engine 1.13.0, and for a mean computed from per-variant sums alone, as a warehouse run is), fisher_exact for a proportion.  None for the control variant and for a variant that was not compared."
+          },
+          "std_dev": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Standard deviation of one user's outcome: sqrt(mean * (1 - mean)) for a proportion, the sample standard deviation of the per-user values for a mean.  None when the variant has no users, or for a mean when it has fewer than 2.  For a ratio (beta): the sample standard deviation (ddof 1) of each user's linearised value, (numerator - mean * denominator) / (denominator_total / sample_size), so the ratio's standard error is std_dev / sqrt(sample_size); None with fewer than 2 users or a denominator_total of 0.",
+            "title": "Std Dev"
+          },
+          "variant_id": {
+            "description": "Unique identifier of the variant.",
+            "format": "uuid",
+            "title": "Variant Id",
+            "type": "string"
+          },
+          "variant_name": {
+            "description": "Human-readable name of the variant.",
+            "title": "Variant Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant_id",
+          "variant_name",
+          "is_control",
+          "sample_size",
+          "mean",
+          "confidence_interval",
+          "is_significant"
+        ],
+        "title": "FunnelStepVariantResult",
+        "type": "object"
+      },
       "GlobalHoldoutCreate": {
         "description": "Schema for creating a new global holdout.",
         "properties": {
@@ -12372,10 +12732,14 @@
                 "$ref": "#/components/schemas/RatioDefinition"
               },
               {
+                "$ref": "#/components/schemas/FunnelDefinition"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
+            "description": "Beta.  What a ratio or a funnel metric counts, required with those two types and refused with any other.  For metric_type ratio, its numerator and denominator: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  For metric_type funnel, its steps: 2 to 6 event names in order, none the same as the one before it, and event_name must be the first.  A user did a step when they sent its event at or after the event that did the step before, all inside the metric's window and none before their assignment.  On a draft's PUT a ratio or a funnel sent without it keeps the definition of the stored metric of the same name and type.  null for every other type in a response.",
+            "title": "Definition"
           },
           "delay_hours": {
             "anyOf": [
@@ -12433,7 +12797,7 @@
           "metric_type": {
             "$ref": "#/components/schemas/backend__app__schemas__experiment__MetricType",
             "default": "conversion",
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.  funnel (beta): the share of assigned users who sent the events of definition's steps in order; event_name is the first step's event."
           },
           "name": {
             "description": "1 to 100 characters, with no control character and none of `<`, `>` and `&`, and not only spaces. No two library metrics that are not archived have the same name, ignoring case and the spaces around it (409 `library_metric_name_taken`).",
@@ -12516,10 +12880,14 @@
                 "$ref": "#/components/schemas/RatioDefinition"
               },
               {
+                "$ref": "#/components/schemas/FunnelDefinition"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
+            "description": "Beta.  What a ratio or a funnel metric counts, required with those two types and refused with any other.  For metric_type ratio, its numerator and denominator: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  For metric_type funnel, its steps: 2 to 6 event names in order, none the same as the one before it, and event_name must be the first.  A user did a step when they sent its event at or after the event that did the step before, all inside the metric's window and none before their assignment.  On a draft's PUT a ratio or a funnel sent without it keeps the definition of the stored metric of the same name and type.  null for every other type in a response.",
+            "title": "Definition"
           },
           "delay_hours": {
             "anyOf": [
@@ -12575,7 +12943,7 @@
             "type": "boolean"
           },
           "metric_type": {
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.",
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.  funnel (beta): the share of assigned users who sent the events of definition's steps in order; event_name is the first step's event.",
             "title": "Metric Type",
             "type": "string"
           },
@@ -12618,7 +12986,7 @@
       },
       "LibraryMetricUpdate": {
         "additionalProperties": false,
-        "description": "A change to a library metric: any field of a new one, and ``archived``.\nA field left out is kept; ``null`` clears ``description``,\n``conversion_window_hours``, ``delay_hours``, ``lookback_hours`` and\n``definition`` (which a ratio cannot be without) and is refused for the\nothers. A ratio changed to another type without ``definition`` drops its\ndefinition (#2599).",
+        "description": "A change to a library metric: any field of a new one, and ``archived``.\nA field left out is kept; ``null`` clears ``description``,\n``conversion_window_hours``, ``delay_hours``, ``lookback_hours`` and\n``definition`` (which a ratio or a funnel cannot be without) and is\nrefused for the others. A ratio or a funnel changed to another type\nwithout ``definition`` drops its definition (#2599).",
         "example": {
           "event_name": "order_completed"
         },
@@ -12655,10 +13023,14 @@
                 "$ref": "#/components/schemas/RatioDefinition"
               },
               {
+                "$ref": "#/components/schemas/FunnelDefinition"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
+            "description": "Beta.  What a ratio or a funnel metric counts, required with those two types and refused with any other.  For metric_type ratio, its numerator and denominator: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  For metric_type funnel, its steps: 2 to 6 event names in order, none the same as the one before it, and event_name must be the first.  A user did a step when they sent its event at or after the event that did the step before, all inside the metric's window and none before their assignment.  On a draft's PUT a ratio or a funnel sent without it keeps the definition of the stored metric of the same name and type.  null for every other type in a response.",
+            "title": "Definition"
           },
           "delay_hours": {
             "anyOf": [
@@ -12735,7 +13107,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.  funnel (beta): the share of assigned users who sent the events of definition's steps in order; event_name is the first step's event."
           },
           "name": {
             "anyOf": [
@@ -13178,10 +13550,14 @@
                 "$ref": "#/components/schemas/RatioDefinition"
               },
               {
+                "$ref": "#/components/schemas/FunnelDefinition"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
+            "description": "Beta.  What a ratio or a funnel metric counts, required with those two types and refused with any other.  For metric_type ratio, its numerator and denominator: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  For metric_type funnel, its steps: 2 to 6 event names in order, none the same as the one before it, and event_name must be the first.  A user did a step when they sent its event at or after the event that did the step before, all inside the metric's window and none before their assignment.  On a draft's PUT a ratio or a funnel sent without it keeps the definition of the stored metric of the same name and type.  null for every other type in a response.",
+            "title": "Definition"
           },
           "delay_hours": {
             "anyOf": [
@@ -13294,7 +13670,7 @@
           "metric_type": {
             "$ref": "#/components/schemas/backend__app__schemas__experiment__MetricType",
             "default": "conversion",
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.  funnel (beta): the share of assigned users who sent the events of definition's steps in order; event_name is the first step's event."
           },
           "minimum_sample_size": {
             "default": 100,
@@ -13350,10 +13726,14 @@
                 "$ref": "#/components/schemas/RatioDefinition"
               },
               {
+                "$ref": "#/components/schemas/FunnelDefinition"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
+            "description": "Beta.  What a ratio or a funnel metric counts, required with those two types and refused with any other.  For metric_type ratio, its numerator and denominator: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  For metric_type funnel, its steps: 2 to 6 event names in order, none the same as the one before it, and event_name must be the first.  A user did a step when they sent its event at or after the event that did the step before, all inside the metric's window and none before their assignment.  On a draft's PUT a ratio or a funnel sent without it keeps the definition of the stored metric of the same name and type.  null for every other type in a response.",
+            "title": "Definition"
           },
           "delay_hours": {
             "anyOf": [
@@ -13460,7 +13840,7 @@
             "type": "boolean"
           },
           "metric_type": {
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.",
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.  funnel (beta): the share of assigned users who sent the events of definition's steps in order; event_name is the first step's event.",
             "title": "Metric Type",
             "type": "string"
           },
@@ -13512,11 +13892,12 @@
         "properties": {
           "analysis": {
             "default": "proportion",
-            "description": "How the variants are compared.  'mean' for a revenue, count, duration or custom metric: the mean per assigned user (see VariantResult.mean), compared with a permutation test of Welch's t statistic (statistical_test_used permutation_t_test; engines before 1.13.0 used Welch's t-test).  'proportion' for a conversion metric: the share of users who converted, compared with Fisher's exact test; and for a retention metric (beta): the share of users retained, among those whose window has closed.  'ratio' for a ratio metric (beta): each variant's numerator_total / denominator_total over every assigned user (a user with no denominator event counts in sample_size), its interval the per-arm delta-method interval, compared with a permutation test of the difference over its standard error (statistical_test_used permutation_ratio_test); it is not winsorized, and absolute_difference is in the ratio's unit.  A metric that is not analysed (unavailable_reason) has no variants: this is 'mean' when its type is a revenue, count, duration or custom metric, else 'proportion'.",
+            "description": "How the variants are compared.  'mean' for a revenue, count, duration or custom metric: the mean per assigned user (see VariantResult.mean), compared with a permutation test of Welch's t statistic (statistical_test_used permutation_t_test; engines before 1.13.0 used Welch's t-test).  'proportion' for a conversion metric: the share of users who converted, compared with Fisher's exact test; and for a retention metric (beta): the share of users retained, among those whose window has closed.  'ratio' for a ratio metric (beta): each variant's numerator_total / denominator_total over every assigned user (a user with no denominator event counts in sample_size), its interval the per-arm delta-method interval, compared with a permutation test of the difference over its standard error (statistical_test_used permutation_ratio_test); it is not winsorized, and absolute_difference is in the ratio's unit.  'funnel' for a funnel metric (beta): the share of assigned users who did its last step, every step before it done first and in order, compared as a proportion is; funnel_steps has each step.  A metric that is not analysed (unavailable_reason) has no variants: this is 'mean' when its type is a revenue, count, duration or custom metric, else 'proportion'.",
             "enum": [
               "proportion",
               "mean",
-              "ratio"
+              "ratio",
+              "funnel"
             ],
             "title": "Analysis",
             "type": "string"
@@ -13544,6 +13925,21 @@
             ],
             "description": "Beta.  The metric's delay, in hours: its window starts this long after each user's assignment.  None when it has none.",
             "title": "Delay Hours"
+          },
+          "funnel_steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FunnelStepResult"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  For a funnel metric (analysis 'funnel'): each of its steps, in order; the last one's variants are the metric's own.  A correction method adjusts the p-values of every step and every treatment together, the metric's own included.  None for every other metric.",
+            "title": "Funnel Steps"
           },
           "has_significant_result": {
             "description": "True when at least one non-control variant has is_significant=True for this metric.",
@@ -13585,7 +13981,7 @@
             "type": "string"
           },
           "metric_type": {
-            "description": "Metric category: one of 'conversion', 'revenue', 'count', 'duration', 'custom', 'retention' (beta: compared as a share of users, analysis 'proportion') or 'ratio' (beta: analysis 'ratio').",
+            "description": "Metric category: one of 'conversion', 'revenue', 'count', 'duration', 'custom', 'retention' (beta: compared as a share of users, analysis 'proportion'), 'ratio' (beta: analysis 'ratio') or 'funnel' (beta: analysis 'funnel').",
             "title": "Metric Type",
             "type": "string"
           },
@@ -21166,7 +21562,8 @@
           "duration",
           "custom",
           "retention",
-          "ratio"
+          "ratio",
+          "funnel"
         ],
         "title": "MetricType",
         "type": "string"
@@ -21420,7 +21817,7 @@
                 "type": "null"
               }
             ],
-            "description": "Number of assigned users, across all variants, with at least one conversion event on any metric; each user counts once.  None when the experiment has no conversion metric.",
+            "description": "Number of assigned users, across all variants, with at least one conversion event on any metric (every step, for a funnel); each user counts once.  None when the experiment has no conversion metric.",
             "title": "Total Conversions"
           },
           "total_events": {

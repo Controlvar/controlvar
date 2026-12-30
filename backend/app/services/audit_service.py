@@ -126,8 +126,8 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         # #2599: a whole number of hours each, as the conversion window is.
         "delay_hours",
         "lookback_hours",
-        # #2599: a ratio's numerator and denominator as answered, null for
-        # every other type (``_PUBLIC_VALUE_FIELDS``).
+        # #2599: a ratio's numerator and denominator, or a funnel's steps, as
+        # answered, null for every other type (``_PUBLIC_VALUE_FIELDS``).
         "definition",
     ),
 }
@@ -415,8 +415,8 @@ def _plain(value: Any) -> Any:
 _PUBLIC_FIELDS = {"event_name": public_event, "metric_type": public_type}
 
 #: Value fields an entity's entry records as answered rather than as stored:
-#: a library metric's ``definition`` is a ratio's numerator and denominator,
-#: null for every other type, whose stored definition is its event alone
+#: a library metric's ``definition`` is a ratio's numerator and denominator or
+#: a funnel's steps, null for every other type, whose stored definition is its event alone
 #: (#2599). An experiment's metrics compare the stored definition by name
 #: only, which holds no row id.
 _PUBLIC_VALUE_FIELDS: Dict[EntityType, Dict[str, Any]] = {

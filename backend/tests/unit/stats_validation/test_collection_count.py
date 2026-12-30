@@ -33,6 +33,7 @@ EXPECTED = {
     "test_bayesian_uneven_splits.py": 33,
     "test_collection_count.py": 2,
     "test_false_winner_unequal_split.py": 13,
+    "test_funnel_known_answer.py": 1,
     "test_golden_aa_family_wise_rate.py": 2,
     "test_golden_aa_significance_rate.py": 2,
     "test_golden_hte_false_positive_rate.py": 18,

@@ -48,19 +48,21 @@ def _row(**fields):
 
 @pytest.mark.regression
 def test_the_mapping_is_the_api_s_types():
-    """Every public type has one entry, and retention and a ratio (#2599)
-    are the only ones with a kind: stored as a conversion and a count, so no
-    enum label is added."""
+    """Every public type has one entry, and retention, a ratio and a funnel
+    (#2599) are the only ones with a kind: stored as a conversion, a count and
+    a conversion, so no enum label is added."""
     assert set(md.PUBLIC_TYPES) == {member.value for member in ApiMetricType}
     kinds = {name: kind for name, (_, kind) in md.PUBLIC_TYPES.items() if kind}
-    assert kinds == {"retention": "retention", "ratio": "ratio"}
+    assert kinds == {"retention": "retention", "ratio": "ratio", "funnel": "funnel"}
     assert md.stored_as("retention") == (MetricType.CONVERSION, "retention")
     assert md.stored_as(ApiMetricType.RETENTION) == (MetricType.CONVERSION, "retention")
     assert md.stored_as("ratio") == (MetricType.COUNT, "ratio")
     assert md.stored_as(ApiMetricType.RATIO) == (MetricType.COUNT, "ratio")
     assert md.stored_as("REVENUE") == (MetricType.REVENUE, None)
     assert md.stored_as(None) == (MetricType.CONVERSION, None)
-    assert md.stored_as("funnel") is None
+    assert md.stored_as("funnel") == (MetricType.CONVERSION, "funnel")
+    assert md.stored_as(ApiMetricType.FUNNEL) == (MetricType.CONVERSION, "funnel")
+    assert md.stored_as("mystery") is None
     for label, _ in md.PUBLIC_TYPES.values():
         assert label in MetricType
 
@@ -329,12 +331,12 @@ def test_a_draft_save_carries_a_ratio_s_definition_only_while_it_stays_a_ratio()
         (
             {"event_name": "purchase", "definition": REVENUE_PER_ORDER},
             None,
-            ("definition", md.DEFINITION_ONLY_FOR_RATIO),
+            ("definition", md.DEFINITION_ONLY_FOR_DEFINED_KINDS),
         ),
         (
             {"event_name": "purchase", "definition": REVENUE_PER_ORDER},
             "retention",
-            ("definition", md.DEFINITION_ONLY_FOR_RATIO),
+            ("definition", md.DEFINITION_ONLY_FOR_DEFINED_KINDS),
         ),
         ({"event_name": "purchase"}, None, None),
         ({"event_name": "purchase", "definition": None}, "retention", None),
@@ -394,3 +396,120 @@ def test_a_ratio_s_kind_alone_does_not_hold_a_new_setting(lead, expected):
     delay or lookback is, as a retention metric and any delay or lookback
     are (#2599)."""
     assert md.holds_a_new_setting(lead) is expected
+
+
+# ---------------------------------------------------------------------------
+# A funnel's definition (#2599)
+# ---------------------------------------------------------------------------
+
+CHECKOUT = {"steps": ["view_item", "add_to_cart", "purchase"]}
+
+
+def _funnel_row(**fields):
+    return _row(
+        event_name=md.placeholder(uuid.uuid4()),
+        kind="funnel",
+        **{"definition": CHECKOUT, **fields},
+    )
+
+
+@pytest.mark.regression
+def test_a_funnel_stores_its_steps_and_the_placeholder_and_answers_its_first():
+    """A funnel is stored as a conversion with its kind, its steps as its
+    definition and the placeholder from its own id; it answers its first
+    step's event, its public type and its steps, never the placeholder."""
+    row = _row(id=None, event_name=None)
+    md.store(
+        row,
+        kind="funnel",
+        event_name="view_item",
+        delay=None,
+        lookback=None,
+        definition=CHECKOUT,
+    )
+    assert row.event_name == md.placeholder(row.id)
+    assert row.definition == CHECKOUT
+    assert row.definition["steps"] is not CHECKOUT["steps"]
+    assert md.public_event(row) == "view_item"
+    assert md.public_type(row) == "funnel"
+    assert md.public_definition(row) == CHECKOUT
+    assert md.funnel_steps(row) == ("view_item", "add_to_cart", "purchase")
+    assert md.answer_fields(row)["definition"] == CHECKOUT
+    copy = _row(event_name=None)
+    md.copy_definition(row, copy)
+    assert (copy.kind, copy.definition) == ("funnel", CHECKOUT)
+    assert copy.event_name == md.placeholder(copy.id) != row.event_name
+
+
+@pytest.mark.regression
+def test_a_draft_save_carries_a_funnel_s_steps_only_while_it_stays_a_funnel():
+    """A funnel sent without its steps keeps the stored funnel's; steps sent
+    win; a change of type carries nothing, a ratio's and a funnel's
+    definitions never crossing over."""
+    stored = _funnel_row()
+    sent = {"name": "Checkout", "metric_type": "funnel", "event_name": "view_item"}
+    assert md.carried_over(sent, stored)["definition"] == CHECKOUT
+    other = {"steps": ["view_item", "purchase"]}
+    assert md.carried_over({**sent, "definition": other}, stored)["definition"] == other
+    for metric_type in ("conversion", "ratio"):
+        changed = md.carried_over({**sent, "metric_type": metric_type}, stored)
+        assert "definition" not in changed, metric_type
+    ratio = _row(
+        metric_type=MetricType.COUNT, kind="ratio", definition=REVENUE_PER_ORDER
+    )
+    assert "definition" not in md.carried_over(sent, ratio)
+    assert "definition" not in md.carried_over(sent, _row())
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "steps,event,kind,expected",
+    [
+        (["a", "b"], "a", "funnel", None),
+        (["a", "b", "a", "b", "a", "b"], "a", "funnel", None),
+        (["a", "b"], "b", "funnel", ("event_name", md.FUNNEL_EVENT_MISMATCH)),
+        (["a"], "a", "funnel", ("definition", md.FUNNEL_NEEDS_DEFINITION)),
+        (list("abcdefg"), "a", "funnel", ("definition", md.FUNNEL_NEEDS_DEFINITION)),
+        (["a", "a"], "a", "funnel", ("definition", md.FUNNEL_NEEDS_DEFINITION)),
+        (None, "a", "funnel", ("definition", md.FUNNEL_NEEDS_DEFINITION)),
+        (["a", "b"], "a", "ratio", ("definition", md.RATIO_NEEDS_DEFINITION)),
+        (["a", "b"], "a", None, ("definition", md.DEFINITION_ONLY_FOR_DEFINED_KINDS)),
+    ],
+)
+def test_the_funnel_rules(steps, event, kind, expected):
+    data = {
+        "event_name": event,
+        "definition": None if steps is None else {"steps": steps},
+    }
+    assert md.definition_problem(data, kind) == expected
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        None,
+        {"event_name": "view_item"},
+        {"steps": "view_item"},
+        {"steps": ["view_item"]},
+        {"steps": list("abcdefg")},
+        {"steps": ["view_item", ""]},
+        {"steps": ["view_item", 2]},
+        {"steps": ["view_item", "view_item"]},
+        {"steps": ["view_item", md.placeholder(uuid.uuid4())]},
+    ],
+)
+def test_a_stored_definition_that_is_no_funnel_s_has_no_steps(definition):
+    row = _funnel_row(definition=definition)
+    assert md.funnel_steps(row) is None
+    assert md.public_definition(row) is None
+
+
+@pytest.mark.regression
+def test_a_funnel_s_kind_alone_holds_a_new_setting():
+    """Unlike a ratio (an earlier release reads it as a count), a funnel is
+    read by an earlier release as a conversion of 0 of its users in every
+    arm, an interval an absolute target or a ROPE can meet: so its kind alone
+    is refused with either, as sent and as stored."""
+    sent = {"metric_type": "funnel", "event_name": "view_item", "definition": CHECKOUT}
+    assert md.holds_a_new_setting(sent) is True
+    assert md.holds_a_new_setting(_funnel_row()) is True

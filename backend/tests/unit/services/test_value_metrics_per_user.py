@@ -471,7 +471,9 @@ _DESCRIPTIONS = {
         "both required, among the users whose window has closed.  ratio "
         "(beta): the total of definition's numerator over the total of its "
         "denominator, per variant (revenue per order, say); event_name is the "
-        "numerator's event."
+        "numerator's event.  funnel (beta): the share of assigned users who "
+        "sent the events of definition's steps in order; event_name is the "
+        "first step's event."
     ),
 }
 
