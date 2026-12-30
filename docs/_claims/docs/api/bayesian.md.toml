@@ -16,7 +16,7 @@ text = "Overview"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "The platform fits a Beta-Binomial model to each variant's conversions on the experiment's primary metric."
+text = "When the experiment's primary metric is a conversion metric, the platform fits a Beta-Binomial model to each variant's conversions."
 by = [
     "test:backend/tests/unit/services/test_bayesian_service.py::test_posterior_exact_conjugate_update",
     "test:backend/tests/unit/services/test_bayesian_api_integration.py::TestAnalysisServiceBayesianIntegration::test_compute_bayesian_results_calls_analyze_with_observations",
@@ -54,6 +54,14 @@ by = [
 [[unit]]
 text = "A decision from the stopping rules below."
 by = ["exempt:baseline"]
+
+[[unit]]
+text = "For a ratio metric (beta), each variant's posterior is Normal, centred on the variant's ratio with the ratio's standard error as its standard deviation."
+by = ["test:backend/tests/unit/services/test_ratio_analysis.py::test_the_bayesian_analysis_is_normal_with_thresholds_of_the_control_s_ratio"]
+
+[[unit]]
+text = "Other metrics are analysed as below."
+by = ["test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_does_not_read_the_prior_for_a_mean"]
 
 [[unit]]
 text = "The Monte Carlo seed is derived from the experiment id, the UTC day and the number of samples, and echoed in the response as seed, so two requests on the same day return the same numbers."
@@ -302,8 +310,9 @@ text = "Field | Type | Default | Description"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "prior_family | string | beta | Stored only: beta, normal or gamma are accepted; a conversion metric is analysed as Beta-Binomial whatever it says, and a revenue, count, duration or custom metric as above"
+text = "prior_family | string | beta | Stored only: beta, normal or gamma are accepted; a conversion metric is analysed as Beta-Binomial whatever it says, a revenue, count, duration or custom metric as above, and a ratio metric (beta) with a Normal posterior"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_s_posterior_is_normal_whatever_the_stored_prior",
     "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_does_not_read_the_prior_for_a_mean",
     "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_every_prior_family_is_stored_and_analysed_as_beta_binomial",
     "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_any_other_prior_family_is_refused",
@@ -326,16 +335,18 @@ by = [
 ]
 
 [[unit]]
-text = "loss_threshold | float | 0.001 | Expected loss the leading variant must be below to be declared the winner (> 0); it also needs a probability to be best of at least 0.975 (see the decision values). For a conversion metric, a difference in conversion rate; for a revenue, count, duration or custom metric, a fraction of the control's mean per user"
+text = "loss_threshold | float | 0.001 | Expected loss the leading variant must be below to be declared the winner (> 0); it also needs a probability to be best of at least 0.975 (see the decision values). For a conversion metric, a difference in conversion rate; for a revenue, count, duration or custom metric, a fraction of the control's mean per user; for a ratio metric (beta), a fraction of the control's ratio"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_s_thresholds_are_fractions_of_the_control_s_ratio",
     "test:backend/tests/unit/services/test_bayesian_means.py::test_the_stored_loss_threshold_is_a_fraction_of_the_control_mean",
     "test:backend/tests/unit/schemas/test_bayesian_schemas.py::test_bayesian_config_loss_threshold_must_be_positive",
     "test:backend/tests/unit/services/test_bayesian_service.py::test_stop_winner_needs_probability_and_loss",
 ]
 
 [[unit]]
-text = "rope | [float, float] | null | Region of Practical Equivalence, [lower, upper] with lower < upper: for a conversion metric, on the difference in conversion rate; for a revenue, count, duration or custom metric, each bound a fraction of the control's mean per user"
+text = "rope | [float, float] | null | Region of Practical Equivalence, [lower, upper] with lower < upper: for a conversion metric, on the difference in conversion rate; for a revenue, count, duration or custom metric, each bound a fraction of the control's mean per user; for a ratio metric (beta), each bound a fraction of the control's ratio"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_s_thresholds_are_fractions_of_the_control_s_ratio",
     "test:backend/tests/unit/services/test_bayesian_means.py::test_the_rope_is_a_fraction_of_the_control_mean",
     "test:backend/tests/unit/schemas/test_bayesian_schemas.py::test_bayesian_config_rope_invalid_order_raises",
     "test:backend/tests/unit/services/test_bayesian_service.py::test_should_stop_returns_stop_equivalent_with_rope",
@@ -399,8 +410,9 @@ text = "Value | When"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "STOP_WINNER | The variant most likely to be best has a probability to be best of at least 0.975, and its expected loss is below loss_threshold (for a mean, times the absolute value of the control's mean). For a conversion metric, every variant also needs at least 10 users who converted and 10 who did not (below)."
+text = "STOP_WINNER | The variant most likely to be best has a probability to be best of at least 0.975, and its expected loss is below loss_threshold (for a mean or a ratio metric (beta), times the absolute value of the control's mean or ratio). For a conversion metric, every variant also needs at least 10 users who converted and 10 who did not (below)."
 by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_s_thresholds_are_fractions_of_the_control_s_ratio",
     "test:backend/tests/unit/services/test_bayesian_means.py::test_the_stored_loss_threshold_is_a_fraction_of_the_control_mean",
     "test:backend/tests/unit/services/test_bayesian_service.py::test_stop_winner_needs_probability_and_loss",
     "test:backend/tests/unit/stats_validation/test_bayesian_stop_winner.py::test_the_bounds_are_the_binomial_quantiles",
