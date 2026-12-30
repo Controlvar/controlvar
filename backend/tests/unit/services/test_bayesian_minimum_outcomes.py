@@ -28,6 +28,8 @@ the power and the sweeps are ``stats_validation/test_bayesian_uneven_splits.py``
 
 from __future__ import annotations
 
+import uuid
+from types import SimpleNamespace
 from typing import List, Sequence, Tuple
 
 import pytest
@@ -39,6 +41,7 @@ from backend.app.schemas.bayesian import (
     BayesianResultsResponse,
 )
 from backend.app.services import bayesian_service
+from backend.app.services.analysis_service import AnalysisService
 from backend.app.services.bayesian_service import (
     CONTROL_MEAN_ZERO,
     MIN_OUTCOME_COUNT,
@@ -49,6 +52,7 @@ from backend.app.services.bayesian_service import (
 )
 from backend.app.services.mean_arms import prepared_for_tests
 from backend.app.services.ratio_analysis import (
+    PreparedRatioArms,
     RatioEstimate,
     arm_estimates,
     ratio_arms_for_tests,
@@ -251,33 +255,37 @@ def test_a_mean_metric_does_not_read_the_minimum(monkeypatch):
     assert now["decision_reason"] is None
 
 
-def _ratio_estimates(
+def _ratio_arms(
     treatment_numerators: List[float], control_numerators: Sequence[float] = (1.0, 0.0)
-) -> List[RatioEstimate]:
+) -> PreparedRatioArms:
     """Purchases per visit, 12 users an arm with one visit each: the
     purchases given, and none for the rest of the control's users."""
     control = list(control_numerators)
     control += [0.0] * (12 - len(control))
-    return arm_estimates(
-        ratio_arms_for_tests(
-            [
-                (
-                    BinomialVariant("c", "control", True),
-                    12,
-                    sum(1 for x in control if x),
-                    control,
-                    [1.0] * 12,
-                ),
-                (
-                    BinomialVariant("t", "treatment", False),
-                    12,
-                    sum(1 for x in treatment_numerators if x),
-                    treatment_numerators,
-                    [1.0] * 12,
-                ),
-            ]
-        )
+    return ratio_arms_for_tests(
+        [
+            (
+                BinomialVariant("c", "control", True),
+                12,
+                sum(1 for x in control if x),
+                control,
+                [1.0] * 12,
+            ),
+            (
+                BinomialVariant("t", "treatment", False),
+                12,
+                sum(1 for x in treatment_numerators if x),
+                treatment_numerators,
+                [1.0] * 12,
+            ),
+        ]
     )
+
+
+def _ratio_estimates(
+    treatment_numerators: List[float], control_numerators: Sequence[float] = (1.0, 0.0)
+) -> List[RatioEstimate]:
+    return arm_estimates(_ratio_arms(treatment_numerators, control_numerators))
 
 
 @pytest.mark.parametrize("minimum", [0, 10**9])
@@ -295,6 +303,69 @@ def test_a_ratio_metric_does_not_read_the_minimum(minimum, monkeypatch):
     assert (now["decision"], now["decision_reason"]) == (STOP_WINNER, None)
     monkeypatch.setattr(bayesian_service, "MIN_OUTCOME_COUNT", minimum)
     assert answer() == now
+
+
+def test_the_service_returns_a_ratio_s_stop_below_the_minimum():
+    """The same at the analysis service, which answers ``/bayesian``: 1 of 12
+    control users has an event of the numerator, and the response is
+    ``STOP_WINNER`` with no reason, as the engine decided it."""
+    prepared = _ratio_arms([5.0, 6.0, 5.0, 4.0] * 3)
+    assert prepared.arms[0].converted == 1 < MIN_OUTCOME_COUNT
+    service = AnalysisService(db=None)
+    service._ratio_arms = lambda experiment, metric, at: prepared
+    experiment = SimpleNamespace(
+        id=uuid.UUID(int=2719),
+        variants=[
+            SimpleNamespace(name="control", is_control=True),
+            SimpleNamespace(name="treatment", is_control=False),
+        ],
+        bayesian_config=None,
+    )
+    metric = SimpleNamespace(
+        id=uuid.UUID(int=1), name="Purchases per visit", lower_is_better=False
+    )
+    answer = service._compute_bayesian_ratio_results(experiment, metric)
+    assert (answer.analysis, answer.decision, answer.decision_reason) == (
+        "ratio",
+        STOP_WINNER,
+        None,
+    )
+    assert [v.variant_key for v in answer.variant_results] == ["control", "treatment"]
+
+
+@pytest.mark.parametrize("control", [50.0, -50.0])
+def test_a_ratio_s_thresholds_are_fractions_of_the_control_s_ratio(control):
+    """``loss_threshold`` and each bound of ``rope`` are multiplied by the
+    absolute value of the control's ratio: at 50 against 53 the expected loss
+    is above the stored 0.001 and below 0.001 * 50, a stop."""
+
+    def answer(difference, se, **config):
+        arms = [
+            RatioEstimate(1_000, ratio * 1_000, 1_000.0, ratio, se)
+            for ratio in (control, control + difference)
+        ]
+        return BayesianService(BayesianConfig(**config)).analyze_ratios(
+            arms, [True, False], seed=2719
+        )
+
+    lead = answer(3.0, 1.0)
+    assert 0.001 < lead["expected_loss"][1] < 0.001 * 50
+    assert lead["decision"] == STOP_WINNER
+    assert answer(3.0, 1.0, loss_threshold=0.0001)["decision"] == CONTINUE
+    # A difference of 0.1 is outside +-0.02 and inside +-0.02 * 50.
+    assert answer(0.1, 0.1, rope=[-0.02, 0.02])["decision"] == STOP_EQUIVALENT
+    assert answer(0.1, 0.1, rope=[-0.001, 0.001])["decision"] == CONTINUE
+
+
+@pytest.mark.parametrize("family", ["beta", "normal", "gamma"])
+def test_a_ratio_s_posterior_is_normal_whatever_the_stored_prior(family):
+    estimates = _ratio_estimates([5.0, 6.0, 5.0, 4.0] * 3)
+    config = BayesianConfig(prior_family=family, alpha=40.0, beta=2.0)
+    answer = BayesianService(config).analyze_ratios(estimates, [True, False], seed=2719)
+    assert answer == BayesianService().analyze_ratios(
+        estimates, [True, False], seed=2719
+    )
+    assert [p["family"] for p in answer["posteriors"]] == ["normal", "normal"]
 
 
 def test_a_ratio_under_its_own_minimum_still_measures_nothing():

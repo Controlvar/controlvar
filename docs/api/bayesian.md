@@ -8,10 +8,10 @@ each is best, the expected loss of choosing it, and a stopping recommendation.
 
 ## Overview
 
-The platform fits a **Beta-Binomial model** to each variant's conversions on the
-experiment's primary metric. A conversion is a user: the users assigned to the variant
-with at least one conversion event, so a user who purchases three times counts once, as
-in `GET /results/{id}`.
+When the experiment's primary metric is a conversion metric, the platform fits a
+**Beta-Binomial model** to each variant's conversions. A conversion is a user: the users
+assigned to the variant with at least one conversion event, so a user who purchases three
+times counts once, as in `GET /results/{id}`.
 
 - **Posterior** parameters (`alpha`, `beta`), updated from the prior with the observed
   conversions and non-conversions, and the posterior mean.
@@ -22,6 +22,10 @@ in `GET /results/{id}`.
 - **Expected loss**: how much conversion rate you would give up, on average, by choosing
   this variant if it is not the best.
 - **A decision** from the stopping rules below.
+
+For a ratio metric (beta), each variant's posterior is Normal, centred on the variant's
+ratio with the ratio's standard error as its standard deviation. Other metrics are
+analysed [as below](#a-revenue-count-duration-or-custom-metric).
 
 The Monte Carlo seed is derived from the experiment id, the UTC day and the number of
 samples, and echoed in the response as `seed`, so two requests on the same day return the
@@ -169,11 +173,11 @@ it is answered as if it had not.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `prior_family` | `string` | `beta` | Stored only: `beta`, `normal` or `gamma` are accepted; a conversion metric is analysed as Beta-Binomial whatever it says, and a revenue, count, duration or custom metric as [above](#a-revenue-count-duration-or-custom-metric) |
+| `prior_family` | `string` | `beta` | Stored only: `beta`, `normal` or `gamma` are accepted; a conversion metric is analysed as Beta-Binomial whatever it says, a revenue, count, duration or custom metric as [above](#a-revenue-count-duration-or-custom-metric), and a ratio metric (beta) with a Normal posterior |
 | `alpha` | `float` | `1.0` | Prior alpha (> 0), for a conversion metric only |
 | `beta` | `float` | `1.0` | Prior beta (> 0), for a conversion metric only |
-| `loss_threshold` | `float` | `0.001` | Expected loss the leading variant must be below to be declared the winner (> 0); it also needs a probability to be best of at least 0.975 (see [the decision values](#bayesiandecision-values)). For a conversion metric, a difference in conversion rate; for a revenue, count, duration or custom metric, a fraction of the control's mean per user |
-| `rope` | `[float, float]` | `null` | Region of Practical Equivalence, `[lower, upper]` with `lower < upper`: for a conversion metric, on the difference in conversion rate; for a revenue, count, duration or custom metric, each bound a fraction of the control's mean per user |
+| `loss_threshold` | `float` | `0.001` | Expected loss the leading variant must be below to be declared the winner (> 0); it also needs a probability to be best of at least 0.975 (see [the decision values](#bayesiandecision-values)). For a conversion metric, a difference in conversion rate; for a revenue, count, duration or custom metric, a fraction of the control's mean per user; for a ratio metric (beta), a fraction of the control's ratio |
+| `rope` | `[float, float]` | `null` | Region of Practical Equivalence, `[lower, upper]` with `lower < upper`: for a conversion metric, on the difference in conversion rate; for a revenue, count, duration or custom metric, each bound a fraction of the control's mean per user; for a ratio metric (beta), each bound a fraction of the control's ratio |
 | `credible_level` | `float` | `0.95` | Credible interval level, between 0 and 1 |
 
 A config that fails these checks is refused with `422`, and the error's `loc` names the
@@ -252,7 +256,7 @@ The rules are checked in this order:
 
 | Value | When |
 |---|---|
-| `STOP_WINNER` | The variant most likely to be best has a probability to be best of at least **0.975**, and its expected loss is below `loss_threshold` (for a mean, times the absolute value of the control's mean). For a conversion metric, every variant also needs at least 10 users who converted and 10 who did not ([below](#too-little-data)). |
+| `STOP_WINNER` | The variant most likely to be best has a probability to be best of at least **0.975**, and its expected loss is below `loss_threshold` (for a mean or a ratio metric (beta), times the absolute value of the control's mean or ratio). For a conversion metric, every variant also needs at least 10 users who converted and 10 who did not ([below](#too-little-data)). |
 | `STOP_EQUIVALENT` | `rope` is set, and for every other variant the probability that its difference from the best lies inside the ROPE is above 0.95. For a conversion metric, every variant also needs at least 10 users who converted and 10 who did not. |
 | `CONTINUE` | Neither of the above. `decision_reason` says when neither rule was applied: `too_little_data` for a conversion metric with a variant under that minimum, `control_mean_zero` for a mean whose control's mean is 0, or a ratio metric (beta) whose control's ratio is 0; otherwise it is `null`. |
 
