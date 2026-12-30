@@ -17,7 +17,10 @@ import {
   draftProblems,
   firstProblem,
   libraryWindowHelp,
+  problemStep,
 } from '@/utils/metricLibrary';
+import { STEPS_LEGEND, stepsShown } from '@/utils/funnel';
+import { FunnelStepsFields } from './FunnelStepsFields';
 import { METRIC_TYPE_HINTS } from './new/MetricsEditor';
 
 /**
@@ -63,6 +66,7 @@ export function LibraryMetricForm({
   const [problems, setProblems] = useState<FieldProblems>({});
   const refs = useRef<Partial<Record<LibraryMetricField, HTMLElement | null>>>({});
   const errorRef = useRef<HTMLDivElement>(null);
+  const stepsRef = useRef<HTMLDivElement>(null);
 
   // What the form refuses: its own checks, then what the API refused last.
   const shown: FieldProblems = { ...fieldProblems, ...problems };
@@ -78,8 +82,14 @@ export function LibraryMetricForm({
   useEffect(() => {
     if (!fieldProblems) return;
     const first = firstProblem(fieldProblems);
-    if (first) refs.current[first]?.focus();
+    if (first === 'definition') focusStep(0);
+    else if (first) refs.current[first]?.focus();
   }, [fieldProblems]);
+
+  /** Focus a funnel's step box, from 0. */
+  function focusStep(step: number) {
+    stepsRef.current?.querySelectorAll<HTMLInputElement>('input')[step]?.focus();
+  }
 
   const id = (field: string) => `${idPrefix}-${field}`;
   const errorId = (field: string) => `${idPrefix}-${field}-error`;
@@ -100,7 +110,8 @@ export function LibraryMetricForm({
     setProblems(found);
     const first = firstProblem(found);
     if (first) {
-      refs.current[first]?.focus();
+      if (first === 'definition') focusStep(problemStep(draft));
+      else refs.current[first]?.focus();
       return;
     }
     onSubmit(draft);
@@ -176,7 +187,7 @@ export function LibraryMetricForm({
         />
         {fieldError('description')}
       </div>
-      <div>
+      {draft.metric_type !== 'funnel' && <div>
         <label htmlFor={id('event')} className="block text-sm font-medium text-slate-700">
           Event name
         </label>
@@ -195,7 +206,7 @@ export function LibraryMetricForm({
           data-testid="library-metric-event"
         />
         {fieldError('event_name')}
-      </div>
+      </div>}
       <div>
         {unknownType ? (
           <span className="block text-sm font-medium text-slate-700">Type</span>
@@ -235,6 +246,20 @@ export function LibraryMetricForm({
           </p>
         )}
       </div>
+      {draft.metric_type === 'funnel' && (
+        <div ref={stepsRef}>
+          <FunnelStepsFields
+            steps={stepsShown(draft.steps, draft.event_name)}
+            onChange={(steps) => set({ steps })}
+            legend={STEPS_LEGEND}
+            idBase={id('funnel')}
+            testIdBase="library-metric"
+            inputClass="w-full rounded-md border border-slate-500 px-3 py-1.5 text-sm text-slate-900"
+            invalid={shown.definition ? { step: problemStep(draft), describedBy: errorId('definition') } : null}
+          />
+          {fieldError('definition')}
+        </div>
+      )}
       <div>
         <label className="inline-flex items-center gap-1.5 text-sm text-slate-700">
           <input

@@ -67,14 +67,15 @@ export function describeSettings(level: number, method: CorrectionMethod): strin
 }
 
 /**
- * The number of treatments compared with the control on one metric: those with
- * a p-value. A treatment with no p (not enough data) takes no part in the
+ * The number of comparisons with the control on one metric: the treatments with
+ * a p-value, at every step for a funnel (#2599), whose steps are corrected
+ * together. A treatment with no p (not enough data) takes no part in the
  * correction, so it is not counted.
  */
 export function comparisonsOf(metric: MetricResult): number {
-  return metric.variants.filter(
-    (v) => !v.is_control && typeof v.p_value === 'number' && Number.isFinite(v.p_value),
-  ).length;
+  const compared = metric.funnel_steps ? metric.funnel_steps.flatMap((step) => step.variants) : metric.variants;
+  return compared.filter((v) => !v.is_control && typeof v.p_value === 'number' && Number.isFinite(v.p_value))
+    .length;
 }
 
 /** The largest number of comparisons on any one metric (0 with no metrics). */

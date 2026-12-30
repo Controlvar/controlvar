@@ -51,7 +51,7 @@ export function correctionLabel(method: CorrectionMethod | undefined): string | 
  */
 export function analysedAsMean(metric: MetricResult): boolean {
   if (metric.analysis === 'mean') return true;
-  if (metric.analysis === 'proportion') return false;
+  if (metric.analysis === 'proportion' || metric.analysis === 'funnel') return false;
   if (metric.metric_type === 'conversion') return false;
   return metric.variants.some(
     (v) =>
@@ -71,14 +71,21 @@ export function analysedAsRate(metric: MetricResult): boolean {
 
 /**
  * Whether this dashboard knows how the server analysed the metric: no
- * `analysis` (an older server), `proportion` or `mean`. Any other value is a
- * newer server's, and `analysedAsMean` would send it to the rate wording.
+ * `analysis` (an older server), `proportion`, `mean` or `funnel` (a share of
+ * users). Any other value is a newer server's, and `analysedAsMean` would send
+ * it to the rate wording.
  * It takes anything with an `analysis` (a metric result, the Bayesian or the
  * sequential block).
  */
 export function isKnownAnalysis(metric: { analysis?: unknown }): boolean {
   const analysis: unknown = metric.analysis;
-  return analysis === undefined || analysis === null || analysis === 'proportion' || analysis === 'mean';
+  return (
+    analysis === undefined ||
+    analysis === null ||
+    analysis === 'proportion' ||
+    analysis === 'mean' ||
+    analysis === 'funnel'
+  );
 }
 
 /** The one line shown where the number would be, for an analysis this dashboard does not know. */
@@ -89,6 +96,7 @@ export function unknownAnalysisLine(metric: { analysis?: unknown }): string {
 /** What the value in a metric's rate column is. */
 export function rateDescription(metric: MetricResult): string {
   if (metric.metric_type === 'conversion') return 'conversion rate';
+  if (metric.metric_type === 'funnel') return 'share of users who reached the last step';
   return 'share of users with at least one event';
 }
 
@@ -441,12 +449,14 @@ function formatSignedValue(v: number): string {
 
 /**
  * What a metric's impact counts. A proportion counts users: "converting
- * users" for a conversion metric, "users who sent the event" otherwise. A
+ * users" for a conversion metric, "users who reached the step" for a funnel,
+ * "users who sent the event" otherwise. A
  * mean: a count metric's events, otherwise the total of the values sent, with
  * no currency or unit: "in revenue", "in duration", "in value".
  */
 export function impactNoun(metric: MetricResult): string {
   if (analysedAsRate(metric)) {
+    if (metric.metric_type === 'funnel') return 'users who reached the step';
     return metric.metric_type === 'conversion' ? 'converting users' : 'users who sent the event';
   }
   switch (metric.metric_type) {

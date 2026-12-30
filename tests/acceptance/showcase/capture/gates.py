@@ -1593,6 +1593,7 @@ METRIC_TYPE_LABELS: Dict[str, str] = {
     "count": "Count",
     "duration": "Duration",
     "custom": "Custom",
+    "funnel": "Funnel (beta)",
 }
 #: ``correctionName`` (frontend/src/components/results/shared/analysisSettings.ts):
 #: any other method is named "None".

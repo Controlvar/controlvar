@@ -106,6 +106,23 @@ beforeEach(() => {
   mockRouter = makeRouter({ pathname: '/experiments/new', asPath: '/experiments/new', query: {}, isReady: true });
 });
 
+// #2599: the results page plans no sample for a funnel, so the step does not say it does.
+it('a funnel primary metric: says what it plans, and that the results page plans none', () => {
+  toEstimate(() => {
+    setValue('metric-type-0', 'funnel');
+    setValue('metric-0-step-0', 'cart_view');
+    setValue('metric-0-step-1', 'purchase');
+  });
+  expect(intro()).toBe(
+    'The minimum detectable effect you enter is saved with the experiment. The rest of this estimate is a guide, ' +
+      'for the share of users who reach the last step, and is not saved: the results page plans no sample for a ' +
+      'funnel metric for now. It is at 80% power. This estimate plans at 5% significance, from the confidence ' +
+      'level above, before any correction.',
+  );
+  expect(screen.getByLabelText('Baseline share reaching the last step (%)')).toBeInTheDocument();
+  expect(note()).toBeNull();
+});
+
 describe('the Estimate step with a revenue, count, duration or custom primary metric', () => {
   it.each([
     ['revenue', 'revenue per user'],

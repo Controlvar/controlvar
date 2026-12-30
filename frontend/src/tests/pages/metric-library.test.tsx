@@ -13,6 +13,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import axe from 'axe-core';
 import MetricLibraryPage from '@/pages/experiments/metric-library/index';
 import { ApiError, apiFetch } from '@/services/api';
+import { FUNNEL_NOT_SAVED_CREATE } from '@/utils/funnel';
 import { LIBRARY_COPY } from '@/utils/metricLibrary';
 import { DEMO_READ_ONLY_CODE } from '@/utils/demoMode';
 import { Route, apiError, makeRouter, routedApi } from './helpers/apiMock';
@@ -314,6 +315,29 @@ describe('New library metric', () => {
         },
       ],
     ]);
+  });
+
+  // #2599: a funnel, and the echo check on its steps.
+  it.each([
+    [true, { steps: ['cart_view', 'purchase'] }],
+    [false, null],
+  ])('a funnel opens its page only when the answer carries its steps (%s)', async (kept, definition) => {
+    serve({ create: () => ({ ...METRICS[0], id: 'lib-new', metric_type: 'funnel', definition }) });
+    render(<MetricLibraryPage />);
+    await openForm();
+    fill('Purchase funnel', 'cart_view');
+    fireEvent.change(screen.getByTestId('library-metric-type'), { target: { value: 'funnel' } });
+    fireEvent.change(screen.getByLabelText('Step 2 event'), { target: { value: 'purchase' } });
+    fireEvent.click(screen.getByTestId('library-metric-submit'));
+    if (kept) await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/experiments/metric-library/lib-new'));
+    else expect(await screen.findByText(FUNNEL_NOT_SAVED_CREATE)).toBeInTheDocument();
+    expect(posts()).toHaveLength(1);
+    expect((posts()[0][1] as { json: Record<string, unknown> }).json).toMatchObject({
+      event_name: 'cart_view',
+      metric_type: 'funnel',
+      definition: { steps: ['cart_view', 'purchase'] },
+    });
+    if (!kept) expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
   it('sends no description and no window when they are blank', async () => {

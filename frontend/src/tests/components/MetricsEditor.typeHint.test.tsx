@@ -62,6 +62,10 @@ describe('the metric type hint', () => {
         'Not the time one event takes, such as page load: a variant whose users send the event less often reads as less time.',
     ],
     ['custom', "Value per user: each user's event values added up, 0 for a user with none."],
+    [
+      'funnel',
+      'The share of users who complete each step in order. Its value is the share who reach the last step.',
+    ],
   ] as const)('says what a %s metric reports, tied to its select', (type, text) => {
     render(<Editor initial={[metric({ metric_type: type as MetricType })]} />);
     expect(screen.getByTestId('metric-type-hint-0')).toHaveTextContent(text);

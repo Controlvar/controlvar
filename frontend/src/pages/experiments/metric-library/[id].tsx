@@ -17,6 +17,7 @@ import {
   MetricLibraryService,
 } from '@/services/metricLibrary';
 import { METRIC_TYPE_LABELS, experimentStatusLabel } from '@/types/experiments';
+import { funnelSteps } from '@/utils/funnel';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { windowText } from '@/utils/conversionWindow';
 import { DEMO_EXPERIMENTS_ACTION } from '@/utils/demoMode';
@@ -35,6 +36,7 @@ import {
   measuringDiffs,
   restoreConfirm,
   saveConfirm,
+  stepsNotSaved,
 } from '@/utils/metricLibrary';
 
 type MetricState =
@@ -159,6 +161,12 @@ export default function MetricLibraryMetricPage() {
       const updated = await MetricLibraryService.update(metric.id, changes);
       setState({ kind: 'loaded', metric: updated });
       void loadUses(metric.id);
+      const notSaved = stepsNotSaved(changes, updated);
+      if (notSaved !== null) {
+        setFormError(notSaved);
+        setPending(null);
+        return null;
+      }
       return updated;
     } catch (err) {
       if ('archived' in changes) {
@@ -213,6 +221,7 @@ export default function MetricLibraryMetricPage() {
   };
 
   const metric = state.kind === 'loaded' ? state.metric : null;
+  const steps = funnelSteps(metric?.definition);
   const refused = state.kind === 'refused';
 
   return (
@@ -328,8 +337,18 @@ export default function MetricLibraryMetricPage() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="font-medium text-slate-700">Event</dt>
-                    <dd className="font-mono text-slate-800">{metric.event_name}</dd>
+                    <dt className="font-medium text-slate-700">{steps ? 'Steps' : 'Event'}</dt>
+                    <dd className="font-mono text-slate-800">
+                      {steps ? (
+                        <ol className="list-decimal pl-5" data-testid="library-metric-steps-view">
+                          {steps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ol>
+                      ) : (
+                        metric.event_name
+                      )}
+                    </dd>
                   </div>
                   <div>
                     <dt className="font-medium text-slate-700">Type</dt>

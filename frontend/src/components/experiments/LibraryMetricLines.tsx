@@ -94,12 +94,14 @@ export function LibraryMetricLines({
   const own: Record<string, unknown> = {
     event_name: metric.event_name,
     metric_type: metric.metric_type,
+    definition: metric.definition,
     lower_is_better: metric.lower_is_better === true,
     conversion_window_hours: metric.conversion_window_hours ?? null,
   };
   const theirs: Record<string, unknown> = {
     event_name: library.event_name,
     metric_type: library.metric_type,
+    definition: library.definition,
     lower_is_better: library.lower_is_better,
     conversion_window_hours: library.conversion_window_hours,
   };

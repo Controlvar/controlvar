@@ -47,6 +47,7 @@ import { correctionName, formatConfidence } from '@/components/results/shared/an
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { windowPageLine } from '@/utils/conversionWindow';
 import { GuardrailState, shownTime } from '@/components/guardrails/GuardrailState';
+import { funnelLabel, funnelSteps, stepsLine } from '@/utils/funnel';
 import { experimentActedLine, isMeanMetricType, meanReadingLine, metricGuardrailLine } from '@/utils/guardrails';
 
 /** Lifecycle transitions exposed per status (mirrors the backend guards). */
@@ -994,10 +995,23 @@ export default function ExperimentDetailPage() {
                         )}
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
+                        {funnelSteps(metric.definition) ? (
+                          <span data-testid="metric-steps-line">
+                            steps{' '}
+                            <code className="font-mono text-slate-700">
+                              {stepsLine(funnelSteps(metric.definition) ?? [])}
+                            </code>
+                          </span>
+                        ) : (
+                          <span>
+                            event <code className="font-mono text-slate-700">{metric.event_name}</code>
+                          </span>
+                        )}
                         <span>
-                          event <code className="font-mono text-slate-700">{metric.event_name}</code>
+                          {funnelLabel(metric.definition) ??
+                            METRIC_TYPE_LABELS[metric.metric_type as MetricType] ??
+                            metric.metric_type}
                         </span>
-                        <span>{METRIC_TYPE_LABELS[metric.metric_type as MetricType] ?? metric.metric_type}</span>
                         {typeof metric.conversion_window_hours === 'number' && (
                           <span data-testid="metric-window-line">
                             {windowPageLine(metric.conversion_window_hours)}

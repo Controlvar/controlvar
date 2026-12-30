@@ -359,7 +359,7 @@ export function rolloutGuardrailRequest(d: RolloutGuardrailDraft): RolloutGuardr
  */
 export const ROLLOUT_LIBRARY_FIELDS = {
   carried: ['name', 'event_name', 'metric_type', 'lower_is_better'],
-  // #2599: a delay, a lookback, a lost definition and a ratio's definition
+  // #2599: a delay, a lookback, a lost definition and a ratio's or a funnel's definition
   // are not a rollout guardrail's either.
   offeredOnlyWhenNull: [
     'conversion_window_hours',

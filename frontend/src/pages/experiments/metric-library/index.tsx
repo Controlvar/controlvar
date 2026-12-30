@@ -9,6 +9,7 @@ import { useDemoMode } from '@/contexts/AuthConfigContext';
 import { useEffectivePermissions } from '@/contexts/EffectivePermissionsContext';
 import { LibraryMetric, MetricLibraryService } from '@/services/metricLibrary';
 import { METRIC_TYPE_LABELS } from '@/types/experiments';
+import { FUNNEL_NOT_SAVED_CREATE, funnelLabel } from '@/utils/funnel';
 import { windowText } from '@/utils/conversionWindow';
 import { DEMO_EXPERIMENTS_ACTION } from '@/utils/demoMode';
 import { canCreateExperiment } from '@/utils/experimentPermissions';
@@ -19,6 +20,7 @@ import {
   LibraryFilter,
   NEW_LIBRARY_DRAFT,
   createBody,
+  stepsNotSaved,
   fieldRefusals,
   isRefusal,
   libraryErrorCopy,
@@ -93,7 +95,13 @@ export default function MetricLibraryPage() {
     setCreateError(null);
     setFieldProblems({});
     try {
-      const created = await MetricLibraryService.create(createBody(draft));
+      const body = createBody(draft);
+      const created = await MetricLibraryService.create(body);
+      if (stepsNotSaved(body, created)) {
+        setCreateError(FUNNEL_NOT_SAVED_CREATE);
+        setBusy(false);
+        return;
+      }
       await router.push(`/experiments/metric-library/${created.id}`);
     } catch (err) {
       const refused = fieldRefusals(err);
@@ -264,7 +272,9 @@ export default function MetricLibraryPage() {
                           </Link>
                         </td>
                         <td className={`${CELL} font-mono`}>{metric.event_name}</td>
-                        <td className={CELL}>{METRIC_TYPE_LABELS[metric.metric_type] ?? metric.metric_type}</td>
+                        <td className={CELL}>
+                          {funnelLabel(metric.definition) ?? METRIC_TYPE_LABELS[metric.metric_type] ?? metric.metric_type}
+                        </td>
                         <td className={CELL}>{metric.lower_is_better ? 'Yes' : 'No'}</td>
                         <td className={CELL}>
                           {metric.conversion_window_hours === null

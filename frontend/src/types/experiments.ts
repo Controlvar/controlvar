@@ -7,7 +7,7 @@ import { CorrectionMethod, VarianceReductionMethod } from './results';
 
 export type ExperimentStatus = 'draft' | 'active' | 'paused' | 'completed' | 'archived';
 export type ExperimentType = 'a_b' | 'mv' | 'split_url' | 'bandit';
-export type MetricType = 'conversion' | 'revenue' | 'count' | 'duration' | 'custom';
+export type MetricType = 'conversion' | 'revenue' | 'count' | 'duration' | 'custom' | 'funnel';
 export type OptimizationType = 'fixed' | 'thompson_sampling' | 'ucb1' | 'epsilon_greedy';
 
 /**
@@ -94,8 +94,8 @@ export interface ExperimentMetric {
   /** Beta (#2599): the metric's delay and lookback in hours, or null. */
   delay_hours?: number | null;
   lookback_hours?: number | null;
-  /** Beta (#2599): a ratio's numerator and denominator; null for any other type. */
-  definition?: RatioDefinition | null;
+  /** Beta (#2599): a ratio's numerator and denominator, or a funnel's steps; null for any other type. */
+  definition?: MetricDefinition | null;
   experiment_id?: string;
   created_at?: string;
   updated_at?: string;
@@ -237,6 +237,8 @@ export interface MetricInput {
   guardrail?: GuardrailSettings;
   /** Beta (#2213): sent only for a metric picked from the metric library. */
   library_metric_id?: string;
+  /** Beta (#2599): a funnel's steps; sent only for a funnel. */
+  definition?: FunnelDefinition;
 }
 
 /**
@@ -283,8 +285,8 @@ export interface DesignMetric {
   /** Beta (#2599): sent back as read; the design edit has no box for them yet. */
   delay_hours: number | null;
   lookback_hours: number | null;
-  /** Beta (#2599): a ratio's numerator and denominator, sent back as read. */
-  definition: RatioDefinition | null;
+  /** Beta (#2599): a funnel's steps as typed, or a ratio's definition sent back as read. */
+  definition: MetricDefinition | null;
 }
 
 /**
@@ -301,6 +303,14 @@ export interface RatioDefinition {
   numerator: RatioSide;
   denominator: RatioSide;
 }
+
+/** A funnel metric's steps (beta, #2599): 2 to 6 event names, in order. */
+export interface FunnelDefinition {
+  steps: string[];
+}
+
+/** What a metric of more than one event counts (beta, #2599). */
+export type MetricDefinition = RatioDefinition | FunnelDefinition;
 
 /**
  * The body of a design edit (`PUT /api/v1/experiments/{id}`): exactly the two
@@ -445,6 +455,7 @@ export const METRIC_TYPE_LABELS: Record<MetricType, string> = {
   count: 'Count',
   duration: 'Duration',
   custom: 'Custom',
+  funnel: 'Funnel (beta)',
 };
 
 /**

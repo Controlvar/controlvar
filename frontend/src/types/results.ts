@@ -237,10 +237,24 @@ export interface VariantResult {
  */
 export type MetricAnalysis = 'proportion' | 'mean';
 
+/** One variant at one step of a funnel (beta, #2599): `mean` is a share of its assigned users. */
+export interface FunnelStepVariantResult extends VariantResult {
+  /** Its users at this step over those at the step before; null for the first step, or when nobody did that one. */
+  share_of_previous_step: number | null;
+}
+
+/** One step of a funnel (beta, #2599). */
+export interface FunnelStepResult {
+  /** From 1. */
+  step: number;
+  event_name: string;
+  variants: FunnelStepVariantResult[];
+}
+
 export interface MetricResult {
   metric_id: string;
   metric_name: string;
-  metric_type: 'conversion' | 'revenue' | 'count' | 'duration' | 'custom';
+  metric_type: 'conversion' | 'revenue' | 'count' | 'duration' | 'custom' | 'funnel';
   is_primary: boolean;
   /**
    * True when a decrease is the good direction for this metric. The winner,
@@ -251,9 +265,16 @@ export interface MetricResult {
   /**
    * How the variants were compared. Absent from a server older than the
    * field: read the variants' `statistical_test_used` then
-   * (`analysedAsMean`).
+   * (`analysedAsMean`). A funnel's (beta, #2599) is `funnel`: a share of
+   * users, that of its last step.
    */
-  analysis?: MetricAnalysis;
+  analysis?: MetricAnalysis | 'funnel';
+  /**
+   * A funnel's steps (beta, #2599), in order, the last one's variants the
+   * metric's own; null for any other metric, absent from a server older than
+   * the field.
+   */
+  funnel_steps?: FunnelStepResult[] | null;
   /**
    * The conversion window (beta, #1934) the numbers were counted with: only
    * events in this many hours from each user's assignment count. Null with no

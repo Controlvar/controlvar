@@ -14,6 +14,7 @@ import MetricLibraryMetricPage from '@/pages/experiments/metric-library/[id]';
 import { ApiError, apiFetch } from '@/services/api';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { DEMO_READ_ONLY_CODE } from '@/utils/demoMode';
+import { FUNNEL_NOT_SAVED } from '@/utils/funnel';
 import { LIBRARY_COPY, archiveConfirm, restoreConfirm, saveConfirm } from '@/utils/metricLibrary';
 import { Route, apiError, makeRouter, routedApi } from './helpers/apiMock';
 
@@ -344,6 +345,30 @@ describe('Edit', () => {
     expect(patches()[0]).toEqual([ONE, { method: 'PATCH', json: { event_name: 'order_completed' } }]);
     await waitFor(() => expect(screen.queryByTestId('library-metric-form')).toBeNull());
     await waitFor(() => expect(screen.getByTestId('library-metric-edit')).toHaveFocus());
+  });
+
+  // #2599, the echo check: a server that does not know a funnel's steps answers
+  // 200 without them. The form stays, with what was typed, and says so.
+  it.each([[{}], [{ definition: null }]])('a funnel whose steps the answer lacks (%j) is not shown as saved', async (lost) => {
+    const funnel = {
+      ...METRIC,
+      experiment_count: 0,
+      event_name: 'cart_view',
+      metric_type: 'funnel',
+      definition: { steps: ['cart_view', 'purchase'] },
+    };
+    serve({ metric: funnel, uses: [], patch: () => ({ ...METRIC, experiment_count: 0, ...lost }) });
+    render(<MetricLibraryMetricPage />);
+    await loaded();
+    fireEvent.click(screen.getByTestId('library-metric-edit'));
+    fireEvent.change(screen.getByLabelText('Step 2 event'), { target: { value: 'order_completed' } });
+    fireEvent.click(screen.getByTestId('library-metric-submit'));
+    expect(await screen.findByText(FUNNEL_NOT_SAVED)).toBeInTheDocument();
+    expect(patches()[0][1]).toEqual({
+      method: 'PATCH',
+      json: { definition: { steps: ['cart_view', 'order_completed'] } },
+    });
+    expect(screen.getByLabelText('Step 2 event')).toHaveValue('order_completed');
   });
 
   it('an edit made after the question appears drops the question, and the confirmed save carries the latest fields', async () => {
