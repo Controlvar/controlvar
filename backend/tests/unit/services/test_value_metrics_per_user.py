@@ -583,6 +583,10 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.28.0 (#2599): ratio metrics; a metric that is not a ratio is analysed
     # as before, and no entry here moves, so 1.27.0's entries.
     "1.28.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.29.0 (#2719): a conversion metric's Bayesian decision waits for 10
+    # of each outcome in every variant; nothing pinned here moves, so
+    # 1.28.0's entries.
+    "1.29.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

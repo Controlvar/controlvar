@@ -311,6 +311,9 @@ export interface SrmResult {
 /** `BayesianDecision`: the Bayesian stopping recommendation. */
 export type BayesianDecision = 'CONTINUE' | 'STOP_WINNER' | 'STOP_EQUIVALENT' | 'STOP_FUTILE';
 
+/** Why a Bayesian decision is `CONTINUE` whatever the data show (`decision_reason`). */
+export type BayesianDecisionReason = 'control_mean_zero' | 'too_little_data';
+
 /**
  * `BayesianPosteriorResult`: a variant's posterior for the primary metric: a
  * Beta over a conversion rate, or a Student-t over a mean per user (`family`
@@ -353,10 +356,13 @@ export interface BayesianResultsResponse {
   decision?: BayesianDecision | null;
   /**
    * Why the decision is `CONTINUE` whatever the data show:
-   * `control_mean_zero` (the thresholds are fractions of the control's mean,
-   * which is 0). Null or absent otherwise.
+   * `too_little_data` (a conversion metric with a variant that has fewer than
+   * 10 users who converted or fewer than 10 who did not, so neither stopping
+   * rule is applied) or `control_mean_zero` (the thresholds are fractions of
+   * the control's mean, which is 0). Null or absent otherwise; an older
+   * server never sends `too_little_data`.
    */
-  decision_reason?: 'control_mean_zero' | null;
+  decision_reason?: BayesianDecisionReason | null;
   variant_results?: BayesianVariantResult[];
   /**
    * Larger than a JavaScript number holds exactly, so it is never shown:

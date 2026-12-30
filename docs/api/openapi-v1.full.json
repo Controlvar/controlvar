@@ -2491,7 +2491,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.28.0",
+            "default": "1.29.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2617,7 +2617,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.28.0",
+            "default": "1.29.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -3023,7 +3023,7 @@
         "type": "object"
       },
       "BayesianResultsResponse": {
-        "description": "Top-level response for Bayesian experiment analysis.\n\nAttributes:\n    is_enabled: Whether Bayesian analysis is enabled for this experiment.\n    metric_id: The metric analysed: the primary, else the first.\n    analysis: ``proportion`` (a conversion metric) or ``mean`` (#2214).\n    decision: Stopping decision based on Bayesian stopping rules.\n    decision_reason: Why ``decision`` is ``CONTINUE`` whatever the data\n        show: ``control_mean_zero``, or None.\n    variant_results: Per-variant Bayesian results.\n    seed: Deterministic RNG seed used for the Monte Carlo draws\n        (``blake2b(experiment_id | as_of day | n_samples)``); ``None``\n        when no sampling was performed.\n    n_samples: Number of Monte Carlo samples drawn per variant.\n    engine_version: Version of the statistics engine that produced\n        these numbers.",
+        "description": "Top-level response for Bayesian experiment analysis.\n\nAttributes:\n    is_enabled: Whether Bayesian analysis is enabled for this experiment.\n    metric_id: The metric analysed: the primary, else the first.\n    analysis: ``proportion`` (a conversion metric) or ``mean`` (#2214).\n    decision: Stopping decision based on Bayesian stopping rules.\n    decision_reason: Why ``decision`` is ``CONTINUE`` whatever the data\n        show: ``too_little_data`` (#2719), ``control_mean_zero``, or None.\n    variant_results: Per-variant Bayesian results.\n    seed: Deterministic RNG seed used for the Monte Carlo draws\n        (``blake2b(experiment_id | as_of day | n_samples)``); ``None``\n        when no sampling was performed.\n    n_samples: Number of Monte Carlo samples drawn per variant.\n    engine_version: Version of the statistics engine that produced\n        these numbers.",
         "properties": {
           "analysis": {
             "default": "proportion",
@@ -3049,18 +3049,21 @@
           "decision_reason": {
             "anyOf": [
               {
-                "const": "control_mean_zero",
+                "enum": [
+                  "control_mean_zero",
+                  "too_little_data"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Why decision is CONTINUE whatever the data show. control_mean_zero: analysis is 'mean' and the control's mean is 0 (or 'ratio' and the control's ratio is 0), so loss_threshold and rope, fractions of it, are 0 and neither stopping rule can fire. Null otherwise.",
+            "description": "Why decision is CONTINUE whatever the data show. too_little_data: analysis is 'proportion' and a variant has fewer than 10 users who converted or fewer than 10 users who did not; below that minimum neither stopping rule (STOP_WINNER, nor STOP_EQUIVALENT under a rope) is applied, whatever probability_to_be_best and expected_loss say. control_mean_zero: analysis is 'mean' and the control's mean is 0 (or 'ratio' and the control's ratio is 0), so loss_threshold and rope, fractions of it, are 0 and neither stopping rule can fire. Null otherwise.",
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.28.0",
+            "default": "1.29.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -5340,7 +5343,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.28.0",
+            "default": "1.29.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"

@@ -74,6 +74,29 @@ DEFAULT_N_SAMPLES: int = 100_000
 #: held there by ``backend/tests/unit/stats_validation/test_bayesian_stop_winner.py``.
 PROB_BEST_THRESHOLD: float = 0.975
 
+#: A conversion metric's decision needs at least this many users who
+#: converted, and at least this many who did not, in every variant (#2719).
+#: Below it the decision is ``CONTINUE`` with ``decision_reason``
+#: :data:`TOO_LITTLE_DATA`, whatever the probability to be best and the
+#: expected loss say, for both stopping rules.  Without it, at an uneven split
+#: with few conversions the prior's pseudo-count alone could carry the smaller
+#: variant over :data:`PROB_BEST_THRESHOLD`: an A/A test at 1/99 and a 1% rate
+#: named a false winner far more often than the 5% two identical arms allow,
+#: nearly always the smaller variant, and a variant with no users could be
+#: named the winner.  With it the total single-look false-winner rate stays
+#: within that 5% at every split and rate
+#: ``backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py``
+#: measures; it does not balance the false winners between the two variants
+#: once the smaller expects 5 or more conversions.  It counts data only, so it
+#: holds for any prior and any number of variants.  A mean metric's analysis
+#: (:func:`_mean_posteriors`) and a ratio metric's
+#: (:func:`_analyze_ratio_estimates`) have their own minimum, below which they
+#: measure nothing, and do not read this one.
+MIN_OUTCOME_COUNT: int = 10
+
+#: ``decision_reason`` while a variant is under :data:`MIN_OUTCOME_COUNT`.
+TOO_LITTLE_DATA = "too_little_data"
+
 #: Namespace for the fallback seed used when a caller passes ``seed=None``.
 _FALLBACK_SEED_NAMESPACE = "bayesian_service"
 
@@ -525,6 +548,55 @@ def should_stop(
     return BayesianDecision.CONTINUE
 
 
+def has_too_little_data(variant_observations: Sequence[Dict[str, int]]) -> bool:
+    """Whether any variant has fewer than :data:`MIN_OUTCOME_COUNT` users who
+    converted, or fewer than :data:`MIN_OUTCOME_COUNT` who did not.
+
+    ``variant_observations`` is what :meth:`BayesianService.analyze` is given:
+    each variant's ``conversions`` and ``total``.  A variant with no users has
+    0 of each, so it is under the minimum.  The constant is read at each call.
+    """
+    return any(
+        min(int(obs["conversions"]), int(obs["total"]) - int(obs["conversions"]))
+        < MIN_OUTCOME_COUNT
+        for obs in variant_observations
+    )
+
+
+def proportion_decision(
+    variant_observations: Sequence[Dict[str, int]],
+    posteriors: List[Dict[str, float]],
+    config: BayesianConfig,
+    n_samples: int = DEFAULT_N_SAMPLES,
+    seed: Optional[int] = None,
+    *,
+    samples: Optional[np.ndarray] = None,
+    losses: Optional[List[float]] = None,
+    ptbb: Optional[List[float]] = None,
+) -> Tuple[BayesianDecision, Optional[str]]:
+    """A conversion metric's decision and ``decision_reason`` (#2719).
+
+    ``(CONTINUE, TOO_LITTLE_DATA)`` while :func:`has_too_little_data` holds
+    for ``variant_observations``, and :func:`should_stop` is not called;
+    otherwise ``(should_stop(...), None)`` with the other arguments passed
+    through unchanged.  :meth:`BayesianService.analyze` decides through this
+    function, so the posteriors, probabilities to be best, expected losses and
+    intervals it returns are the same either way.
+    """
+    if has_too_little_data(variant_observations):
+        return BayesianDecision.CONTINUE, TOO_LITTLE_DATA
+    decision = should_stop(
+        posteriors,
+        config,
+        n_samples=n_samples,
+        seed=seed,
+        samples=samples,
+        losses=losses,
+        ptbb=ptbb,
+    )
+    return decision, None
+
+
 # ---------------------------------------------------------------------------
 # A mean metric (#2214)
 # ---------------------------------------------------------------------------
@@ -856,8 +928,13 @@ class BayesianService:
                 credible intervals are the rates, unchanged.
 
         Returns:
-            Dict with posteriors, PtBBs, losses, decision, and the
-            ``seed`` / ``n_samples`` / ``engine_version`` that produced them.
+            Dict with posteriors, PtBBs, losses, decision, ``decision_reason``
+            and the ``seed`` / ``n_samples`` / ``engine_version`` that
+            produced them.  The decision is :func:`proportion_decision`'s:
+            ``CONTINUE`` with ``decision_reason`` :data:`TOO_LITTLE_DATA`
+            while any variant has fewer than :data:`MIN_OUTCOME_COUNT` users
+            who converted or who did not, otherwise :func:`should_stop`'s with
+            ``decision_reason`` None.
 
         Note:
             The posterior matrix is drawn **once** and reused for PtBB, the
@@ -891,8 +968,9 @@ class BayesianService:
         ptbb = _ptbb_from_samples(samples)
         losses = _expected_loss_from_samples(samples)
 
-        # Stopping decision
-        decision = should_stop(
+        # Stopping decision: none while a variant is under the minimum.
+        decision, reason = proportion_decision(
+            variant_observations,
             posteriors,
             self.config,
             n_samples=n_samples,
@@ -908,6 +986,7 @@ class BayesianService:
             "probability_to_be_best": ptbb,
             "expected_loss": losses,
             "decision": decision,
+            "decision_reason": reason,
             "seed": seed,
             "n_samples": int(n_samples),
             "engine_version": ENGINE_VERSION,

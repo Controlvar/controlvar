@@ -53,6 +53,13 @@ stored label, as a count of the placeholder: with variants, a mean of 0 for
 every user, and never ``SHIP_VARIANT``, ``KEEP_CONTROL`` or a Bayesian
 ``STOP_*`` from it (no spread, so no interval, sequence or posterior). A
 stand-in that answered the ratio as lost, with no arm, fails here.
+
+Since #2719 the stand-in, derived from this tree, no longer models v0.53.0's
+Bayesian engine: this tree's continues while a variant has fewer than 10 users
+who converted or did not. So the second rehearsal asserts that every
+experiment it sets up is 50/50 with the default prior, where the two engines
+agree on a lead read as zero, and its message names the real tag: any later
+uneven-split case must be rehearsed against v0.53.0 itself.
 """
 
 from __future__ import annotations
@@ -409,6 +416,29 @@ def _ratio_criteria_body(suffix: str, name: str, fields: dict) -> dict:
     return body
 
 
+#: The release the stand-in plays, for the message below.
+PREVIOUS_RELEASE_TAG = "v0.53.0"
+
+
+def _only_what_this_stand_in_models(body: dict) -> None:
+    """The release before is this tree without the metric kinds, so its
+    Bayesian engine is this tree's. Since #2719 that engine continues while a
+    variant has fewer than 10 users who converted or did not, and v0.53.0's
+    does not: a lead read as zero gives the same Bayesian decision in both
+    only at a 50/50 split with the default prior, where neither stops. So
+    every experiment of this rehearsal is 50/50 with the default prior; an
+    uneven split or another prior is rehearsed against the real tag."""
+    shares = sorted(v["traffic_allocation"] for v in body["variants"])
+    config = body.get("bayesian_config") or {}
+    assert shares == [50, 50] and not {"alpha", "beta"} & set(config), (
+        f"{body['name']}: this stand-in for {PREVIOUS_RELEASE_TAG} runs this "
+        "tree's Bayesian engine, which since #2719 no longer decides as "
+        f"{PREVIOUS_RELEASE_TAG}'s does at an uneven split or under another "
+        f"prior; rehearse such a case against the real {PREVIOUS_RELEASE_TAG} "
+        f"tag (shares {shares}, bayesian_config {config})"
+    )
+
+
 @pytest.mark.regression
 def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
     test_db,
@@ -439,21 +469,19 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
         cases[name] = (fields, "active")
     cases.update(RATIO_CASES)
     names = list(cases)
+    bodies = {
+        n: (_ratio_criteria_body if n in RATIO_CASES else _criteria_body)(
+            suffix, n, cases[n][0]
+        )
+        for n in names
+    }
+    for name in names:
+        _only_what_this_stand_in_models(bodies[name])
     created = _answers(
         this,
         scratch_schema,
         tmp_path,
-        [
-            [
-                "POST",
-                "/api/v1/experiments/",
-                headers,
-                (_ratio_criteria_body if n in RATIO_CASES else _criteria_body)(
-                    suffix, n, cases[n][0]
-                ),
-            ]
-            for n in names
-        ],
+        [["POST", "/api/v1/experiments/", headers, bodies[n]] for n in names],
     )
     built = {}
     for name, (status, body, _) in zip(names, created):

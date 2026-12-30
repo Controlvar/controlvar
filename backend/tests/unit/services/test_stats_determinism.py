@@ -330,6 +330,7 @@ class TestAnalysisServiceSeed:
                 "probability_to_be_best": [0.5, 0.5],
                 "expected_loss": [0.01, 0.01],
                 "decision": BayesianDecision.CONTINUE,
+                "decision_reason": None,
             }
             AnalysisService(MagicMock())._compute_bayesian_results(
                 exp, metrics_data, as_of=datetime(2026, 9, 11, tzinfo=timezone.utc)

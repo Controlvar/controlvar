@@ -206,6 +206,7 @@ class TestAnalysisServiceBayesianIntegration:
                 "probability_to_be_best": [0.5, 0.5],
                 "expected_loss": [0.01, 0.01],
                 "decision": BayesianDecision.CONTINUE,
+                "decision_reason": None,
             }
 
             analysis_service._compute_bayesian_results(experiment, metrics_data)
@@ -245,6 +246,7 @@ class TestAnalysisServiceBayesianIntegration:
                 "probability_to_be_best": [0.2, 0.8],
                 "expected_loss": [0.015, 0.001],
                 "decision": BayesianDecision.CONTINUE,
+                "decision_reason": None,
             }
 
             analysis_service._compute_bayesian_results(experiment, metrics_data)

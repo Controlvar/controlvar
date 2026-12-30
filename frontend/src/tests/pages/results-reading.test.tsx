@@ -12,7 +12,9 @@
  *    per variant the chance it is best, the expected loss, the posterior mean
  *    and the credible interval; with no block, one line says it could not be
  *    computed; on a completed or archived experiment, CONTINUE says no
- *    stopping rule was met and the experiment has ended (#2696);
+ *    stopping rule was met and the experiment has ended (#2696); with too
+ *    little data, a line under the decision says no stopping rule is applied,
+ *    on an active and an ended experiment alike (#2719);
  *  - the improvement of a significant variant is green when it is better and
  *    red when it is worse, and gray when it is not significant;
  *  - the Live tab opens the results stream of this experiment.
@@ -315,6 +317,40 @@ describe('the Bayesian analysis on the Overview tab', () => {
       expect(screen.getByTestId('bayesian-decision')).toHaveTextContent(`Decision: ${label}`);
     }
   );
+
+  // #2719: under 10 users who converted, or who did not, in a variant.
+  const TOO_LITTLE_DATA_LINE =
+    'No stopping rule is applied while a variant has fewer than 10 users who converted or ' +
+    'fewer than 10 who did not, so neither a winner nor equivalence is declared, whatever ' +
+    'the chance to be best.';
+
+  it.each([
+    ['ACTIVE', 'Decision: Continue'],
+    ['COMPLETED', 'Decision: No stopping rule met, and this experiment has ended'],
+  ])(
+    'with too little data (%s), a line under the decision says no stopping rule is applied',
+    async (status, badge) => {
+      install(
+        results({
+          status,
+          ...(status === 'COMPLETED' ? { summary: ENDED_SUMMARY } : {}),
+          bayesian_results: { ...BAYESIAN, decision: 'CONTINUE', decision_reason: 'too_little_data' },
+        }),
+        { bayesian_enabled: true }
+      );
+      await renderLoaded();
+      expect(screen.getByTestId('bayesian-decision')).toHaveTextContent(badge);
+      expect(screen.getByTestId('bayesian-decision-reason')).toHaveTextContent(TOO_LITTLE_DATA_LINE);
+    }
+  );
+
+  it('with no decision reason, no line is added under the decision', async () => {
+    install(results({ bayesian_results: { ...BAYESIAN, decision_reason: null } }), {
+      bayesian_enabled: true,
+    });
+    await renderLoaded();
+    expect(screen.queryByTestId('bayesian-decision-reason')).not.toBeInTheDocument();
+  });
 
   it('says it could not be computed when it is on and the results carry none', async () => {
     install(results({ bayesian_results: null }), { bayesian_enabled: true });

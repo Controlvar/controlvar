@@ -1283,6 +1283,13 @@ by = [
 ]
 
 [[unit]]
+text = "For a conversion metric, while a variant has fewer than 10 users who converted or fewer than 10 who did not, no stopping rule is applied, and a line under the decision says so."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_the_minimum_counts_both_outcomes_in_every_variant",
+    "test:frontend/src/tests/pages/results-reading.test.tsx::with too little data (%s), a line under the decision says no stopping rule is applied",
+]
+
+[[unit]]
 text = "It is a second analysis and does not change the recommendation."
 by = ["test:backend/tests/integration/api/test_bayesian_route_claims.py::test_turning_it_on_changes_neither_the_frequentist_results_nor_the_recommendation"]
 

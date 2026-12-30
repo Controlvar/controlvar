@@ -399,22 +399,30 @@ text = "Value | When"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "STOP_WINNER | The variant most likely to be best has a probability to be best of at least 0.975, and its expected loss is below loss_threshold (for a mean, times the absolute value of the control's mean)."
+text = "STOP_WINNER | The variant most likely to be best has a probability to be best of at least 0.975, and its expected loss is below loss_threshold (for a mean, times the absolute value of the control's mean). For a conversion metric, every variant also needs at least 10 users who converted and 10 who did not (below)."
 by = [
     "test:backend/tests/unit/services/test_bayesian_means.py::test_the_stored_loss_threshold_is_a_fraction_of_the_control_mean",
     "test:backend/tests/unit/services/test_bayesian_service.py::test_stop_winner_needs_probability_and_loss",
     "test:backend/tests/unit/stats_validation/test_bayesian_stop_winner.py::test_the_bounds_are_the_binomial_quantiles",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_nine_conversions_continue_and_ten_decide",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_too_few_users_who_did_not_convert_continue_too",
 ]
 
 [[unit]]
-text = "STOP_EQUIVALENT | rope is set, and for every other variant the probability that its difference from the best lies inside the ROPE is above 0.95."
-by = ["test:backend/tests/unit/services/test_bayesian_service.py::test_should_stop_returns_stop_equivalent_with_rope"]
+text = "STOP_EQUIVALENT | rope is set, and for every other variant the probability that its difference from the best lies inside the ROPE is above 0.95. For a conversion metric, every variant also needs at least 10 users who converted and 10 who did not."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_service.py::test_should_stop_returns_stop_equivalent_with_rope",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_the_equivalence_rule_waits_for_the_minimum_too",
+]
 
 [[unit]]
-text = "CONTINUE | Neither of the above. Keep collecting data. For a mean whose control's mean is 0, decision_reason says why: control_mean_zero."
+text = "CONTINUE | Neither of the above. decision_reason says when neither rule was applied: too_little_data for a conversion metric with a variant under that minimum, control_mean_zero for a mean whose control's mean is 0, or a ratio metric (beta) whose control's ratio is 0; otherwise it is null."
 by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_whose_control_is_0_keeps_its_own_reason",
     "test:backend/tests/unit/services/test_bayesian_service.py::test_stop_winner_needs_probability_and_loss",
     "test:backend/tests/unit/services/test_bayesian_means.py::test_a_control_mean_of_0_continues_and_says_why",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_nine_conversions_continue_and_ten_decide",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_only_the_decision_and_its_reason_depend_on_the_minimum",
 ]
 
 [[unit]]
@@ -431,6 +439,110 @@ by = [
 [[unit]]
 text = "The example response above answers CONTINUE: the treatment's expected loss, 0.00007, is below the default loss_threshold, but its probability to be best, 0.9723, is under 0.975."
 by = ["mechanism:bayesian-example"]
+
+[[unit]]
+text = "Too little data"
+by = ["exempt:label"]
+
+[[unit]]
+text = "For a conversion metric, neither rule is applied while any variant has fewer than 10 users who converted or fewer than 10 users who did not: the decision is CONTINUE and decision_reason is \"too_little_data\", whatever the probability to be best and the expected loss say."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_the_minimum_counts_both_outcomes_in_every_variant",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_nine_conversions_continue_and_ten_decide",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_too_few_users_who_did_not_convert_continue_too",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_the_issues_cases_no_longer_stop",
+]
+
+[[unit]]
+text = "A variant with no users, or with no conversions, is under the minimum whatever the prior, so it is never named the winner."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_no_prior_decides_from_too_little_data",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_no_conversions_in_any_variant_never_stop",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_a_variant_with_no_users_is_never_the_winner",
+]
+
+[[unit]]
+text = "A rope decision needs the minimum too."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_the_equivalence_rule_waits_for_the_minimum_too",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_the_equivalence_decision_needs_the_minimum_too",
+]
+
+[[unit]]
+text = "The minimum is not configurable: bayesian_config has no field for it, and a key that looks like one is ignored."
+by = ["test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_the_minimum_is_not_configurable"]
+
+[[unit]]
+text = "A revenue, count, duration or custom metric has its own minimum (above) and does not read this one."
+by = ["test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_mean_metric_does_not_read_the_minimum"]
+
+[[unit]]
+text = "Nor does a ratio metric (beta): while a variant has fewer than 2 users, a denominator total of 0 or no spread, variant_results is empty and decision is null."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_metric_does_not_read_the_minimum",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_under_its_own_minimum_still_measures_nothing",
+]
+
+[[unit]]
+text = "Without it, at an uneven split with few conversions the prior alone could carry the smaller variant over 0.975."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_the_earlier_rule_fails_rows_1a_2_and_7"]
+
+[[unit]]
+text = "Of 2,000 generated A/A experiments at a 1/99 split and a 1% rate, with 10 users in the smaller variant, 209 named a winner, every one the smaller variant, where the bound for a 5% rate is 131; with 20 users against 1,980 at a 0.05% rate, 1,513 did."
+by = [
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_aa_false_winners_at_uneven_splits",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_the_bounds_are_the_binomial_quantiles",
+]
+
+[[unit]]
+text = "With the minimum, 2,000 generated A/A experiments per cell at 1/99, 2/98, 5/95 and 50/50 splits, at rates from 0.05% to 5% and in either direction, call at most 122 winners in all, within that bound, and none while the smaller variant expects 2 conversions or fewer."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_aa_false_winners_at_uneven_splits"]
+
+[[unit]]
+text = "Above 5 expected conversions only the 1% rate at the three uneven splits was run."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_aa_false_winners_at_uneven_splits"]
+
+[[unit]]
+text = "The minimum does not balance them between the variants: once the smaller variant expects 5 or more conversions, the variant the prior favours (the smaller for a higher-is-better metric, the larger for lower-is-better) takes up to 87 of 2,000, and the other up to 49."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_aa_false_winners_at_uneven_splits"]
+
+[[unit]]
+text = "The cost is a delay: no difference, however large, stops the decision while a variant is under the minimum."
+by = [
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_power_at_an_even_split",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_nine_conversions_continue_and_ten_decide",
+]
+
+[[unit]]
+text = "At a 50/50 split, of 2,000 generated experiments each, 5% against 15% with 100 users per variant now stops in 5, where the rule without the minimum stopped in 1,355, and with 300 users per variant in 1,864, where it stopped in 1,977."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_power_at_an_even_split"]
+
+[[unit]]
+text = "1% against 2% stops in 260 at 1,000 users per variant where it stopped in 903, in 1,128 at 1,500 where 1,291, and in 1,467 at 2,000 where 1,472."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_power_at_an_even_split"]
+
+[[unit]]
+text = "At a 90/10 split of 10,000 users, a lower-is-better 2% against 1.4% stops in 266 where it stopped in 496."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_power_at_an_even_split"]
+
+[[unit]]
+text = "Two identical variants at a 0.2% rate with a rope of ±0.005 read STOP_EQUIVALENT in 0 of 500 generated experiments at 2,000 users per variant, where the rule without the minimum read it in 450, and in 149 at 5,000 per variant, where it read it in 483."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_the_equivalence_decision_needs_the_minimum_too"]
+
+[[unit]]
+text = "The minimum counts users, not the prior's pseudo-counts."
+by = ["test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_no_prior_decides_from_too_little_data"]
+
+[[unit]]
+text = "Once every variant has 10 of each outcome, a prior far from the base rate still pulls each variant's probability to be best toward it."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "An experiment's stored bayesian_decision, saved by an earlier release, keeps its value until the next POST /api/v1/experiments/{experiment_id}/decision that computes the results afresh, and past days' analysis snapshots keep the decision they recorded."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_api_integration.py::TestGetExperimentResultsBayesian::test_bayesian_decision_stored_back_to_experiment",
+    "test:backend/tests/integration/services/test_analysis_snapshot_service_db.py::TestOneRowPerDay::test_next_day_starts_a_new_row",
+]
 
 [[unit]]
 text = "Reading the decision"

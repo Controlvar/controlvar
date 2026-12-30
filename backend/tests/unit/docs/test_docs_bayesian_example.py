@@ -52,6 +52,9 @@ SENTENCE = re.compile(
 )
 #: The decision table: STOP_WINNER needs at least this probability to be best.
 STOP_WINNER_PROBABILITY = 0.975
+#: The decision table (#2719): no decision while a variant has fewer than this
+#: many users who converted, or fewer than this many who did not.
+MIN_OUTCOME_COUNT = 10
 #: How many Monte Carlo standard deviations a printed figure may be from the
 #: product's answer at the page's seed (beyond half its last printed place).
 SIGMAS = 6.0
@@ -175,8 +178,17 @@ def _figure_problems(field: str, index: int, printed: Decimal) -> List[str]:
 
 
 def _decision() -> str:
-    """The page's rules applied to the exact figures (no ``rope``)."""
-    _, _, exact = _computed()
+    """The page's rules applied to the exact figures (no ``rope``): CONTINUE
+    while a variant has fewer than 10 users who converted or who did not
+    (#2719), else the two rules."""
+    example, _, exact = _computed()
+    config = BayesianConfig()
+    fewest = min(
+        min(alpha - config.alpha, beta - config.beta)
+        for alpha, beta in _posteriors(example)
+    )
+    if fewest < MIN_OUTCOME_COUNT:
+        return "CONTINUE"
     probabilities = [p for p, _ in exact["probability_to_be_best"]]
     leader = max(range(len(probabilities)), key=lambda i: probabilities[i])
     stops = (
@@ -242,6 +254,7 @@ def test_the_decision_is_the_products_and_the_pages_rules():
     example, product, _ = _computed()
     assert product["seed"] == int(example["seed"])
     assert product["decision"].value == example["decision"]
+    assert product["decision_reason"] == example["decision_reason"]
     assert _decision() == example["decision"]
 
 

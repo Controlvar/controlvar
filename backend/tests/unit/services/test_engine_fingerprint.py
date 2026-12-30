@@ -39,6 +39,7 @@ import numpy as np
 import pytest
 
 from backend.app.core.stats_engine import ENGINE_VERSION
+from backend.app.services import bayesian_service
 from backend.app.services.analysis_service import AnalysisService
 from backend.app.services.balanced_groups_estimate import (
     Arm,
@@ -178,6 +179,12 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # 1.28.0 (#2599): ratio metrics; a metric that is not a ratio is analysed
     # as before, and no entry here moves, so 1.27.0's entries.
     "1.28.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
+    # 1.29.0 (#2719): a conversion metric's Bayesian decision waits for 10 of
+    # each outcome in every variant.  ``analyze`` returns ``decision_reason``
+    # (None in ``bayesian`` and ``bayesian_aa``), and the dataset gains the
+    # cases under the minimum (``bayesian_under_the_minimum``); without both
+    # it still gives 1.28.0's 8d974020.
+    "1.29.0": "493ff62f1788a5f5bf137566049274c55734884892793fd235f8e7de690a5518",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that
@@ -213,6 +220,29 @@ def _canonical(value: Any) -> Any:
             return repr(f)
         return float(f"{f:.10g}")
     return value
+
+
+#: The cases 1.29.0 added (#2719), under this output key: (variants as
+#: (conversions, users), lower_is_better).  Each is far from the probability
+#: threshold, so its decision before the minimum does not depend on the seed.
+UNDER_THE_MINIMUM = "bayesian_under_the_minimum"
+UNDER_THE_MINIMUM_CASES: Dict[str, Any] = {
+    "empty_variant": (((0, 0), (50, 5000)), False),
+    "one_conversion": (((1, 10), (10, 990)), False),
+    "one_conversion_lower_is_better": (((1, 10), (10, 990)), True),
+    "no_conversions": (((0, 20), (0, 980)), False),
+}
+
+
+def _bayesian_without_version(counts: Any, lower_is_better: bool) -> Dict[str, Any]:
+    result = BayesianService().analyze(
+        [{"conversions": c, "total": n} for c, n in counts],
+        n_samples=20_000,
+        seed=20260926,
+        lower_is_better=lower_is_better,
+    )
+    result.pop("engine_version", None)
+    return result
 
 
 def _engine_outputs() -> Dict[str, Any]:
@@ -325,6 +355,14 @@ def _engine_outputs() -> Dict[str, Any]:
     )
     bayes_aa.pop("engine_version", None)
     outputs["bayesian_aa"] = bayes_aa
+
+    # A variant under the minimum of 10 of each outcome (1.29.0, #2719): each
+    # case read STOP_WINNER before it and reads CONTINUE with
+    # ``decision_reason`` too_little_data; no number moves.
+    outputs[UNDER_THE_MINIMUM] = {
+        name: _bayesian_without_version(counts, lower_is_better)
+        for name, (counts, lower_is_better) in UNDER_THE_MINIMUM_CASES.items()
+    }
 
     # Sequential (/sequential).
     seq = SequentialTestingService()
@@ -492,12 +530,25 @@ def _decision_outputs(seq: SequentialTestingService) -> Dict[str, Any]:
     }
 
 
+def _digest(outputs: Dict[str, Any]) -> str:
+    payload = json.dumps(_canonical(outputs), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def engine_fingerprint() -> str:
     """sha256 of the canonical JSON of every analysis output."""
-    payload = json.dumps(
-        _canonical(_engine_outputs()), sort_keys=True, separators=(",", ":")
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return _digest(_engine_outputs())
+
+
+def fingerprint_without_the_minimums_outputs() -> str:
+    """The dataset without what 1.29.0 added (#2719): the cases under the
+    minimum, and ``decision_reason`` in every ``BayesianService.analyze``
+    output (1.28.0's ``analyze`` returned no such key)."""
+    outputs = _engine_outputs()
+    outputs.pop(UNDER_THE_MINIMUM)
+    for key in ("bayesian", "bayesian_aa"):
+        assert outputs[key].pop("decision_reason") is None
+    return _digest(outputs)
 
 
 def test_engine_output_matches_the_fingerprint_for_this_version():
@@ -517,3 +568,30 @@ def test_engine_output_matches_the_fingerprint_for_this_version():
 
 def test_fingerprint_is_stable_within_a_process():
     assert engine_fingerprint() == engine_fingerprint()
+
+
+def test_without_the_minimums_outputs_the_dataset_gives_1_28_0s_fingerprint():
+    """1.29.0 (#2719) moves only what the minimum adds: without the cases
+    under it, and without ``decision_reason``, the rest of the dataset hashes
+    as 1.28.0 pinned it."""
+    assert fingerprint_without_the_minimums_outputs() == ENGINE_FINGERPRINTS["1.28.0"]
+
+
+def test_each_case_under_the_minimum_stopped_without_it(monkeypatch):
+    """The cases 1.29.0 added tell the minimum apart: each reads CONTINUE
+    with too_little_data, and STOP_WINNER with the minimum at 0 (the earlier
+    rule), where the dataset no longer gives 1.29.0's fingerprint."""
+    for name, (counts, lower) in UNDER_THE_MINIMUM_CASES.items():
+        result = _bayesian_without_version(counts, lower)
+        assert (result["decision"].value, result["decision_reason"]) == (
+            "CONTINUE",
+            "too_little_data",
+        ), name
+    monkeypatch.setattr(bayesian_service, "MIN_OUTCOME_COUNT", 0)
+    for name, (counts, lower) in UNDER_THE_MINIMUM_CASES.items():
+        result = _bayesian_without_version(counts, lower)
+        assert (result["decision"].value, result["decision_reason"]) == (
+            "STOP_WINNER",
+            None,
+        ), name
+    assert engine_fingerprint() != ENGINE_FINGERPRINTS["1.29.0"]
