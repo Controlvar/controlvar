@@ -35,7 +35,9 @@ empty: `/results` reports that metric's `mean` as a value per assigned user, not
 still the number of users who sent the metric's event, and `p_value` is the p-value of
 the permutation test of Welch's t that `/results` reports. For a ratio metric (beta)
 `conversion_rate` is empty too: its `mean` in `/results` is a ratio of two totals, and its
-`p_value` there is a permutation test's.
+`p_value` there is a permutation test's. For a funnel metric (beta) `conversions` and
+`conversion_rate` are its last step's: the users who did every step in order, and their share of
+the variant's assigned users. No column gives its other steps; `funnel_steps` in `/results` does.
 
 `p_value` is the unadjusted p-value, while `is_significant` is decided on the corrected
 one. With two or more treatments a row can therefore show `p_value` 0.035 and
@@ -169,7 +171,7 @@ Same as `/export/experiments` (`format`, `scope`, `start_date`, `end_date`).
 | `variant_name`              | string  | Variant name                                        |
 | `is_control`                | boolean | Whether this is the control variant                 |
 | `assignments`               | integer | Number of users assigned to this variant (`sample_size` in `/results`) |
-| `conversions`               | integer | Number of assigned users with at least one conversion on the primary metric (a repeat purchaser counts once), within its conversion window when it has one; no column gives the window |
+| `conversions`               | integer | Number of assigned users with at least one conversion on the primary metric (a repeat purchaser counts once), within its conversion window when it has one; no column gives the window. For a funnel metric, the users who did every step |
 | `conversion_rate`           | float   | Conversion rate [0, 1] (`mean` in `/results`); empty when the primary metric is a revenue, count, duration, custom or ratio metric |
 | `p_value`                   | float   | Unadjusted p-value against control; empty for the control |
 | `is_significant`            | boolean | Whether the result is significant after the experiment's correction, at its confidence level |

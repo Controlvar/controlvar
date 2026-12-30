@@ -80,9 +80,14 @@ Then choose what to measure. Mark one metric as the **primary metric** (the one 
 on); any others are tracked alongside it.
 
 A conversion metric's results report the share of users who sent the metric's event; a revenue,
-count, duration or custom metric's report its mean per assigned user.
+count, duration or custom metric's report its mean per assigned user. A **Funnel (beta)** metric's
+report the share of assigned users who did each of its steps in order.
 
 The metric's **event name** must match exactly what your engineers track in code (e.g., `checkout_complete`).
+
+For a funnel, type an event name for each step in its place, 2 to 6 of them, in order: **+ Add step**
+adds one. A funnel takes no guardrail, and cannot be a bandit's primary metric. The dashboard also
+refuses a funnel as the primary metric with sequential testing on.
 
 Each metric has an optional **Conversion window in hours (beta, optional)**. Blank sends none; a
 whole number from 1 to 8,760 is sent as the metric's `conversion_window_hours`, and the help under
@@ -250,7 +255,7 @@ curl -s -X PUT "localhost:8000/api/v1/experiments/$EXPERIMENT_ID/schedule" \
 
 The metric library holds metrics you define once and pick when you create an experiment. **Experiments → Metric library** lists them, each with the number of experiments that use it.
 
-**New library metric** asks for a name, an optional description, the event name, the type, whether lower is better, and an optional conversion window. In the metrics step of guided setup, in the single-page form, and in a draft's **Edit variants and metrics**, **Add a metric from the library** loads the library when you press it and adds the metric you choose as a new row. Picking copies it: the row holds the library metric's fields and a link to it, and every field stays editable. The row says **From the library** and, once you change its event name, type, direction or window, **Changed here**. A library metric with the same name as one of the experiment's metrics is shown as "(already added)". A rollout schedule's guardrail can be filled from the library too: see [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard).
+**New library metric** asks for a name, an optional description, the event name (for a funnel, its steps), the type, whether lower is better, and an optional conversion window. In the metrics step of guided setup, in the single-page form, and in a draft's **Edit variants and metrics**, **Add a metric from the library** loads the library when you press it and adds the metric you choose as a new row. Picking copies it: the row holds the library metric's fields and a link to it, and every field stays editable. The row says **From the library** and, once you change its event name, steps, type, direction or window, **Changed here**. A library metric with the same name as one of the experiment's metrics is shown as "(already added)". A rollout schedule's guardrail can be filled from the library too: see [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard).
 
 Changing or archiving a library metric changes no experiment that uses it. A draft that wants the new version removes the metric and picks it again; a started experiment keeps what it has. The experiment's page names the library metric each linked metric came from, and says which of its event name, type, direction and window now differ, with both values.
 
@@ -560,6 +565,21 @@ large) and `confidence_interval`.
 
 The words *better* and *worse* in the cell say the same as the colour, so colour is never the
 only signal.
+
+A funnel metric's row shows its last step, and the rows under it every step in order, whatever the
+table is sorted by. Each step is the share of all the variant's assigned users who reached it,
+compared with the control's. Under it, in grey, is the share *of the previous step*, with no p-value
+and no colour: it is not a randomised comparison, because the variant also changes who does the
+step before. For example, with 1,000 users in each variant:
+
+| Step | Control | Treatment |
+|---|---|---|
+| 1. `view_item` | 500 users, 50.0% | 500 users, 50.0% |
+| 2. `add_to_cart` | 150 users, 15.0% (30% of the previous step) | 200 users, 20.0% (40% of the previous step) |
+| 3. `purchase` | 75 users, 7.5% (50% of the previous step) | 90 users, 9.0% (45% of the previous step) |
+
+More of the treatment's users buy, 9.0% against 7.5%, although a smaller share of those who added to
+the cart does. With a correction, the p-values of every step and every variant are adjusted together.
 
 Under the table, a revenue, count, duration or custom metric has a footnote saying what its value
 per user is. If users sent a revenue, duration or custom metric's event but every user's total

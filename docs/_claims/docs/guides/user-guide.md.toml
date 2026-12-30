@@ -226,8 +226,31 @@ by = [
 ]
 
 [[unit]]
+text = "A Funnel (beta) metric's report the share of assigned users who did each of its steps in order."
+by = ["test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user"]
+
+[[unit]]
 text = "The metric's event name must match exactly what your engineers track in code (e.g., checkout_complete)."
 by = ["test:backend/tests/integration/services/test_conversion_event_matching.py"]
+
+[[unit]]
+text = "For a funnel, type an event name for each step in its place, 2 to 6 of them, in order: + Add step adds one."
+by = [
+    "test:frontend/src/tests/components/funnel-metric.test.tsx::offers a funnel, starts it at two steps and sends its first step as the event name",
+    "test:frontend/src/tests/components/funnel-metric.test.tsx::takes no seventh step",
+]
+
+[[unit]]
+text = "A funnel takes no guardrail, and cannot be a bandit's primary metric."
+by = [
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_refused_where_it_cannot_be_read",
+    "test:frontend/src/tests/components/funnel-metric.test.tsx::offers no guardrail on a funnel, and says why",
+    "test:frontend/src/tests/components/funnel-metric.test.tsx::a bandit’s primary metric, but not its other metrics",
+]
+
+[[unit]]
+text = "The dashboard also refuses a funnel as the primary metric with sequential testing on."
+by = ["test:frontend/src/tests/components/funnel-metric.test.tsx::sequential testing on a funnel primary metric"]
 
 [[unit]]
 text = "Each metric has an optional Conversion window in hours (beta, optional)."
@@ -672,10 +695,11 @@ by = [
 ]
 
 [[unit]]
-text = "New library metric asks for a name, an optional description, the event name, the type, whether lower is better, and an optional conversion window."
+text = "New library metric asks for a name, an optional description, the event name (for a funnel, its steps), the type, whether lower is better, and an optional conversion window."
 by = [
     "test:frontend/src/tests/pages/metric-library.test.tsx::creates with exactly the fields typed, trimmed, then opens the new library metric",
     "test:frontend/src/tests/pages/metric-library.test.tsx::sends no description and no window when they are blank",
+    "test:frontend/src/tests/components/funnel-metric.test.tsx::refuses a blank step at the step, and shows the API’s refusal of one",
 ]
 
 [[unit]]
@@ -695,11 +719,12 @@ by = [
 ]
 
 [[unit]]
-text = "The row says From the library and, once you change its event name, type, direction or window, Changed here."
+text = "The row says From the library and, once you change its event name, steps, type, direction or window, Changed here."
 by = [
     "test:frontend/src/tests/pages/experiment-new-library.test.tsx::moves focus to the new row, whose name is described by \"From the library\"",
     "test:frontend/src/tests/pages/experiment-new-library.test.tsx::names several in the editor order, and a rename adds nothing",
     "test:frontend/src/tests/pages/experiment-new-library.test.tsx::unchecking Lower is better says so, and putting it back says nothing",
+    "test:frontend/src/tests/components/funnel-metric.test.tsx::a pick copies the steps, and a changed step is named",
 ]
 
 [[unit]]
@@ -1714,6 +1739,58 @@ text = "The words better and worse in the cell say the same as the colour, so co
 by = [
     "test:frontend/src/tests/components/MetricComparisonTable.lowerIsBetter.test.tsx::lower is better: a significant fall is green \"better\", a significant rise red \"worse\"",
     "test:frontend/src/tests/components/MetricComparisonTable.lowerIsBetter.test.tsx::higher is better: a significant rise is green \"better\", a significant fall red \"worse\"",
+]
+
+[[unit]]
+text = "A funnel metric's row shows its last step, and the rows under it every step in order, whatever the table is sorted by."
+by = ["test:frontend/src/tests/components/funnel-metric.test.tsx::has one row per step under each variant, in the funnel’s order under every sort"]
+
+[[unit]]
+text = "Each step is the share of all the variant's assigned users who reached it, compared with the control's."
+by = [
+    "test:frontend/src/tests/components/funnel-metric.test.tsx::names each step in a row header, with its share of the assigned users",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_each_step_is_a_share_of_every_assigned_user",
+]
+
+[[unit]]
+text = "Under it, in grey, is the share of the previous step, with no p-value and no colour: it is not a randomised comparison, because the variant also changes who does the step before."
+by = ["test:frontend/src/tests/components/funnel-metric.test.tsx::shows the share of the previous step in plain grey, with no verdict, and says what it is not"]
+
+[[unit]]
+text = "For example, with 1,000 users in each variant:"
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_the_share_of_the_previous_step_is_a_plain_share"]
+
+[[unit]]
+text = "Step | Control | Treatment"
+by = ["exempt:label"]
+
+[[unit]]
+text = "1. view_item | 500 users, 50.0% | 500 users, 50.0%"
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_each_step_is_a_share_of_every_assigned_user"]
+
+[[unit]]
+text = "2. add_to_cart | 150 users, 15.0% (30% of the previous step) | 200 users, 20.0% (40% of the previous step)"
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_each_step_is_a_share_of_every_assigned_user",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_the_share_of_the_previous_step_is_a_plain_share",
+]
+
+[[unit]]
+text = "3. purchase | 75 users, 7.5% (50% of the previous step) | 90 users, 9.0% (45% of the previous step)"
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_each_step_is_a_share_of_every_assigned_user",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_the_share_of_the_previous_step_is_a_plain_share",
+]
+
+[[unit]]
+text = "More of the treatment's users buy, 9.0% against 7.5%, although a smaller share of those who added to the cart does."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_the_share_of_the_previous_step_is_a_plain_share"]
+
+[[unit]]
+text = "With a correction, the p-values of every step and every variant are adjusted together."
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_every_step_and_treatment_is_one_correction_family",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_correction_counts_every_step",
 ]
 
 [[unit]]

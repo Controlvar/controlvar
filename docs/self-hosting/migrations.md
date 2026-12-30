@@ -2234,7 +2234,7 @@ a conversion window (`check_metric_delay`, `check_metric_lookback` and
 value. The upgrade writes none of the new columns: after it every one is
 empty on every row, and every experiment and metric is answered as before.
 From 0.54.0 the API writes the metric columns (a metric's delay, lookback and
-retention); nothing writes `activation_event_name` yet.
+retention, and a ratio's or a funnel's definition); nothing writes `activation_event_name` yet.
 
 The previous release, 0.52.0, runs against this schema unchanged: it names
 none of the columns, what it creates has none, and what it changes keeps what
@@ -2295,8 +2295,8 @@ routes answer `500` too.
 `POST /api/v1/tracking/track`, `POST /api/v1/tracking/batch`,
 `GET /api/v1/feature-flags/evaluate/{key}` and `GET /api/v1/sdk/ruleset` are
 still answered. The release that adds the columns writes none of them. From
-0.54.0 they hold each metric's delay, lookback and retention, and the event of
-a metric with one of those, whose own `event_name` is then a reserved
+0.54.0 they hold each metric's delay, lookback and retention, a ratio's or a
+funnel's definition, and the event of a metric with one of those, whose own `event_name` is then a reserved
 placeholder: the downgrade loses them. For metrics set up in 0.54.0, an older
 release shows them as zero, never an error, and its `recommendation` never
 says to ship or keep from them. If Bayesian analysis is on, that release's

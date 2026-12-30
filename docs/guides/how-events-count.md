@@ -126,6 +126,20 @@ window, and this cannot change after it ends. The number is not the N-day conver
 change that makes people convert later can show the opposite sign, even when no window does
 not.
 
+## Funnel steps
+
+A funnel metric (beta, [API endpoints](../api/endpoints.md#a-funnel-metric-beta)) reads its steps'
+events in order, by each event's `timestamp`. A user did the first step when they sent its event
+after they were assigned, and each later step when they sent its event at or after the event that
+did the step before. A user who bought before they added to the cart did not do the purchase step,
+unless they bought again.
+
+- An event dated before the assignment does no step, even for a funnel with no conversion window.
+- One event does one step: a funnel that names an event twice needs two of them.
+- Events with the same `timestamp` do the steps in the funnel's order.
+- A conversion window, a delay and a lookback apply to every step, each measured as for any other
+  metric and never from the step before.
+
 - Counting stops when the experiment stops, whatever the window: an event received while the
   experiment is paused, completed or archived counts in no variant.
 - Each variant's `open_window_users` in the results is how many of its assigned users had less

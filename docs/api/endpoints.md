@@ -979,6 +979,43 @@ at or before `computed_at`, and at `computed_at` while it is a draft or
 active. Both are `null` for a metric with no window, and `open_window_users`
 also while the experiment is paused, or archived without such an `end_date`.
 
+### A funnel metric (beta)
+
+A metric with `metric_type` `funnel` is the share of a variant's assigned users
+who sent 2 to 6 events in order. Its `definition` lists them as `steps`, and
+its `event_name` is the first:
+
+```json
+{"name": "Checkout funnel", "metric_type": "funnel", "event_name": "view_item", "is_primary": true, "definition": {"steps": ["view_item", "add_to_cart", "purchase"]}}
+```
+
+[Funnel steps](../guides/how-events-count.md#funnel-steps) says which users did
+a step. A funnel without its `definition`, with fewer than 2 or more than 6
+steps, with a step the same as the one before it, or with an `event_name` other
+than its first step's answers 422 at the field. On a draft's `PUT`, a funnel
+sent without `definition` keeps the steps of the stored funnel of the same
+name.
+
+In the results, a funnel's `funnel_steps` lists its steps in order. Each step's
+`variants` carry the fields a metric's do: `conversions` is the users who did
+the step and every step before it, and `mean` their share of all the variant's
+assigned users, compared with the control's. The metric's own `variants` are
+the last step's, and the winner, the recommendation and the decision criteria
+read them. With a correction method, the p-values of every step and every
+treatment are adjusted together.
+
+`share_of_previous_step`, on a step's variants, is the users who did the step
+over the users who did the one before it. It has no p-value and no interval,
+because it is not a randomised comparison: the variant also changes who does
+the step before. It is null for the first step, and when nobody did the step
+before.
+
+A funnel cannot have a guardrail or be a bandit's lead metric, and a funnel
+lead metric takes no absolute `target_effect` and no `bayesian_config.rope`:
+each answers 422. The views of one metric (sample size, sequential, Bayesian,
+CUPED, daily and segment) answer 422 for a funnel, with `unavailable_reason`
+`metric_kind_not_analysed`.
+
 ### A metric's guardrail (beta)
 
 A metric's `guardrail`, sent on create, on a draft's `PUT` or in the visual editor's save
@@ -1000,6 +1037,7 @@ Each refusal answers 422 at the field, with one sentence that does not repeat wh
 |---|---|
 | `action` `roll_back` | An experiment's guardrail can alert or pause; roll_back is a rollout schedule's. |
 | `action` `pause` on a revenue, count, duration or custom metric | A guardrail on a revenue, count, duration or custom metric can only alert for now. |
+| A guardrail on a funnel metric | A funnel metric cannot have a guardrail for now. |
 | A guardrail on a bandit experiment, on create, or on a draft's update that sends `metrics` or `optimization_type` | A bandit experiment cannot have a guardrail. |
 | `max_harm_percent` outside 0 to 100, or `true` | max_harm_percent must be a finite number from 0 to 100 |
 | `min_users` outside 100 to 1,000,000, or not a whole number (`true`, `1000.0`, `"1000"`) | min_users must be an integer from 100 to 1,000,000 |
@@ -1204,8 +1242,8 @@ archiving a library metric changes no experiment: each keeps its copy.
   answers 422. A `PATCH` changes only the fields it sends: `null` clears
   `description`, `conversion_window_hours`, `delay_hours`, `lookback_hours`
   and `definition` and answers 422 for the others, and an empty body changes
-  nothing. A metric type that needs a field, as a ratio needs its
-  `definition`, answers 422 when it is cleared
+  nothing. A metric type that needs a field, as a ratio or a funnel
+  needs its `definition`, answers 422 when it is cleared
 - **Names**: no two library metrics that are not archived have the same name,
   ignoring case and the spaces around it, so `Revenue` and ` revenue ` are one
   name. An archived library metric's name is free. A create, a rename or a
