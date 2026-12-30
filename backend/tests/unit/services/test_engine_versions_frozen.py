@@ -224,6 +224,9 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # returns ``decision_reason``, and the dataset gains the cases under the
     # minimum); the other tables carry 1.28.0's entries.
     "1.29.0": "b74cb1cf1ffa090513c5f649979d1802e3b63a5cd13e5ee9e54d2550b64247d8",
+    # 1.30.0 (#2599): funnel metrics; a metric that is not a funnel is analysed
+    # as before, and no entry here moves, so 1.29.0's entries.
+    "1.30.0": "b74cb1cf1ffa090513c5f649979d1802e3b63a5cd13e5ee9e54d2550b64247d8",
 }
 
 
@@ -261,6 +264,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.27.0",
     "1.28.0",
     "1.29.0",
+    "1.30.0",
 )
 
 

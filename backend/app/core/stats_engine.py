@@ -217,6 +217,15 @@ import numpy as np
 #: and a ratio metric's Bayesian analysis, and every other answer, are
 #: 1.28.0's.
 #:
+#: 1.30.0 (#2599): funnel metrics. Each step of a funnel is the share of
+#: the variant's assigned users who did it and every step before it, in
+#: order, with a conversion's intervals and p-value on those counts; the
+#: metric's own variants are its last step's, and a correction adjusts
+#: every step and every treatment together. Where 1.29.0 answered a funnel
+#: as a metric it does not analyse, 1.30.0 computes it. Each metric result
+#: gains ``funnel_steps``, null for a metric that is not a funnel, whose
+#: numbers are otherwise 1.29.0's.
+#:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
 #: ``backend/tests/unit/services/test_sufficient_stats_fingerprint.py``) in the
@@ -227,7 +236,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.29.0"
+ENGINE_VERSION: str = "1.30.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1
