@@ -2907,3 +2907,29 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/bayesian, GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results | #2719 (engine 1.29.0) | For a conversion metric, the Bayesian decision (/bayesian, and bayesian_results in the results) is CONTINUE, with decision_reason \"too_little_data\", while any variant has fewer than 10 users who converted or fewer than 10 users who did not, for both rules: STOP_WINNER, and STOP_EQUIVALENT under a rope. Where the probability to be best and the expected loss alone decided, at an uneven split with few conversions the prior could carry the smaller variant over 0.975: of 2,000 A/A experiments at a 1/99 split and a 1% rate, with 10 users in the smaller variant, 209 named a winner, every one the smaller variant, where the bound for a 5% rate is 131; now none does. A variant with no users could be named the winner beside real data; it no longer is. Over 2,000 A/A experiments per cell at 1/99, 2/98, 5/95 and 50/50 splits and rates from 0.05% to 5%, in either direction, at most 122 name a winner in all, within that bound (above 5 expected conversions, only the 1% rate at the three uneven splits was run); the minimum does not balance them between the variants, and once the smaller variant expects 5 or more conversions the variant the prior favours takes up to 87 and the other up to 49. Some experiments that read STOP_WINNER or STOP_EQUIVALENT now read CONTINUE with no new data, and none that read CONTINUE now reads a stop. The cost is a delay: at a 50/50 split, 5% against 15% with 100 users per variant stops in 5 of 2,000 where it stopped in 1,355, and with 300 per variant in 1,864 where it stopped in 1,977; two identical variants at 0.2% with a rope of ±0.005 read STOP_EQUIVALENT in 0 of 500 at 2,000 users per variant where they read it in 450. Every number of the analysis stays as it was, and so does the analysis of a revenue, count, duration or custom metric or a ratio metric (beta), each of which has its own minimum. A prior far from the base rate still pulls the probability to be best toward it once every variant has 10 of each outcome. The experiment's stored bayesian_decision keeps an earlier release's value until the next POST /api/v1/experiments/{experiment_id}/decision that computes the results afresh, and past days' analysis snapshots keep theirs. Additive: decision_reason can be too_little_data. /results serves no answer cached before the upgrade. The OpenAPI documents change only in BayesianResultsResponse (decision_reason and its description) and the four engine_version defaults. See Bayesian experimentation."
+by = [
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_aa_false_winners_at_uneven_splits",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_the_earlier_rule_fails_rows_1a_2_and_7",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_no_conversions_in_any_variant_never_stop",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_a_variant_with_no_users_is_never_the_winner",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_aa_with_three_variants",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_power_at_an_even_split",
+    "test:backend/tests/unit/stats_validation/test_bayesian_uneven_splits.py::test_the_equivalence_decision_needs_the_minimum_too",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_the_issues_cases_no_longer_stop",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_only_the_decision_and_its_reason_depend_on_the_minimum",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_mean_metric_does_not_read_the_minimum",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_metric_does_not_read_the_minimum",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_a_ratio_under_its_own_minimum_still_measures_nothing",
+    "test:backend/tests/unit/services/test_bayesian_minimum_outcomes.py::test_the_response_takes_too_little_data_and_nothing_else_new",
+    "test:backend/tests/unit/services/test_bayesian_api_integration.py::TestGetExperimentResultsBayesian::test_bayesian_decision_stored_back_to_experiment",
+    "test:backend/tests/integration/services/test_analysis_snapshot_service_db.py::TestOneRowPerDay::test_next_day_starts_a_new_row",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_only_the_bayesian_decision_reason_moved_from_1_28_0",
+    "test:backend/tests/unit/services/test_engine_fingerprint.py::test_without_the_minimums_outputs_the_dataset_gives_1_28_0s_fingerprint",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

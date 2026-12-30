@@ -202,7 +202,7 @@ class BayesianResultsResponse(BaseModel):
         analysis: ``proportion`` (a conversion metric) or ``mean`` (#2214).
         decision: Stopping decision based on Bayesian stopping rules.
         decision_reason: Why ``decision`` is ``CONTINUE`` whatever the data
-            show: ``control_mean_zero``, or None.
+            show: ``too_little_data`` (#2719), ``control_mean_zero``, or None.
         variant_results: Per-variant Bayesian results.
         seed: Deterministic RNG seed used for the Monte Carlo draws
             (``blake2b(experiment_id | as_of day | n_samples)``); ``None``
@@ -252,10 +252,15 @@ class BayesianResultsResponse(BaseModel):
         None, description=WINSORIZATION_FIELD_DESCRIPTION
     )
     decision: Optional[BayesianDecision] = None
-    decision_reason: Optional[Literal["control_mean_zero"]] = Field(
+    decision_reason: Optional[Literal["control_mean_zero", "too_little_data"]] = Field(
         None,
         description=(
             "Why decision is CONTINUE whatever the data show. "
+            "too_little_data: analysis is 'proportion' and a variant has fewer "
+            "than 10 users who converted or fewer than 10 users who did not; "
+            "below that minimum neither stopping rule (STOP_WINNER, nor "
+            "STOP_EQUIVALENT under a rope) is applied, whatever "
+            "probability_to_be_best and expected_loss say. "
             "control_mean_zero: analysis is 'mean' and the control's mean is "
             "0 (or 'ratio' and the control's ratio is 0), so loss_threshold "
             "and rope, fractions of it, are 0 and neither stopping rule can "

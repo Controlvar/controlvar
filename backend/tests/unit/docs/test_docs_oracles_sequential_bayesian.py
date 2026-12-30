@@ -63,6 +63,9 @@ DEFAULT_ALPHA = 0.05
 #: ``api/bayesian.md``: the decision's probability threshold, and the default prior.
 STOP_WINNER_PROBABILITY = 0.975
 DEFAULT_PRIOR = (1.0, 1.0)
+#: ``api/bayesian.md`` (#2719): no decision while a variant has fewer than
+#: this many users who converted, or fewer than this many who did not.
+MIN_OUTCOME_COUNT = 10
 #: How many standard deviations of Monte Carlo error a tolerance must hold,
 #: and how many of its own a defect's answer must lie outside it (the journey's
 #: comment says "at least 20").
@@ -954,12 +957,28 @@ def test_the_bayesian_tolerance_holds_the_draws_and_refuses_each_defect(read_id)
     assert abs(normal - right) < band
 
 
+def _fewest_of_an_outcome(setup: Dict[str, Any]) -> int:
+    """The smallest count of users who converted, or who did not, over the
+    variants the journey's traffic sends."""
+    sent = _sent(setup)
+    return min(
+        min(sent[f"{arm}_converted"], sent[f"{arm}_users"] - sent[f"{arm}_converted"])
+        for arm in ("control", "treatment")
+    )
+
+
 @pytest.mark.parametrize("read_id", BAYESIAN_READS)
 def test_the_decision_follows_from_the_posteriors_with_room_on_its_rule(read_id):
-    """STOP_WINNER needs a probability to be best of at least 0.975 and an
-    expected loss below loss_threshold; with no ``rope`` anything else is
-    CONTINUE. A STOP_WINNER read clears both rules with a wide margin; a
-    CONTINUE read's probability is far under 0.975 even at the top of its band."""
+    """While a variant has fewer than 10 users who converted or 10 who did
+    not, the decision is CONTINUE with ``decision_reason`` too_little_data
+    (#2719); otherwise STOP_WINNER needs a probability to be best of at least
+    0.975 and an expected loss below loss_threshold, and with no ``rope``
+    anything else is CONTINUE with no reason. A STOP_WINNER read clears both
+    rules with a wide margin. A too_little_data read has a variant under the
+    minimum in what the journey sends AND clears both rules with that margin,
+    so it shows the minimum holding a clear winner. A CONTINUE read with no
+    reason has every variant at the minimum, and its probability is far under
+    0.975 even at the top of its band."""
     setup, check, right = _bayes_check(read_id)
     expected = setup["read"]["expect"]["json"]
     n_samples = expected["n_samples"]
@@ -968,20 +987,36 @@ def test_the_decision_follows_from_the_posteriors_with_room_on_its_rule(read_id)
     config = _turned_on(setup, "bayesian_enabled")["bayesian_config"]
     assert config.get("rope") is None
     loss = _expected_loss(*_posteriors(setup))
-    if expected["decision"] == "STOP_WINNER":
+    reason = expected["decision_reason"]
+    fewest = _fewest_of_an_outcome(setup)
+    if expected["decision"] == "STOP_WINNER" or reason == "too_little_data":
         assert right - band - STOP_WINNER_PROBABILITY > 20 * spread
         assert loss < config["loss_threshold"] / 10, loss
-    else:
+    if expected["decision"] == "STOP_WINNER":
+        assert reason is None
+        assert fewest >= MIN_OUTCOME_COUNT, fewest
+    elif reason == "too_little_data":
         assert expected["decision"] == "CONTINUE"
+        assert fewest < MIN_OUTCOME_COUNT, fewest
+    else:
+        assert (expected["decision"], reason) == ("CONTINUE", None)
+        assert fewest >= MIN_OUTCOME_COUNT, fewest
         assert STOP_WINNER_PROBABILITY - (right + band) > 20 * spread
 
 
 def test_the_journey_reads_both_bayesian_decisions():
+    """The journey reads two distinct CONTINUEs: one held by the minimum
+    (too_little_data), one with no reason. Since #2719 floor-bayesian's
+    clear winner (6 of 60 against 24 of 60) is held by the minimum, so no
+    Bayesian read in the journey answers STOP_WINNER."""
     decisions = {
-        _read_setup(_steps(), r)["read"]["expect"]["json"]["decision"]
+        (
+            _read_setup(_steps(), r)["read"]["expect"]["json"]["decision"],
+            _read_setup(_steps(), r)["read"]["expect"]["json"]["decision_reason"],
+        )
         for r in BAYESIAN_READS
     }
-    assert decisions == {"STOP_WINNER", "CONTINUE"}
+    assert decisions == {("CONTINUE", "too_little_data"), ("CONTINUE", None)}
 
 
 def _one_stream(posteriors, seed: int) -> float:
@@ -1170,6 +1205,7 @@ def _bayesian_body(read_id: str, probability: float) -> Dict[str, Any]:
     return {
         "is_enabled": True,
         "decision": setup["read"]["expect"]["json"]["decision"],
+        "decision_reason": setup["read"]["expect"]["json"]["decision_reason"],
         "variant_results": [
             {
                 "variant_key": "Control",

@@ -207,6 +207,15 @@ import numpy as np
 #: gains ``numerator_total`` and ``denominator_total``, null for a metric
 #: that is not a ratio, whose numbers are otherwise 1.27.0's; a decision
 #: reason on a ratio lead reads ``unit`` ``ratio``.
+#: 1.29.0 (#2719): a conversion metric's Bayesian decision is ``CONTINUE``,
+#: with ``decision_reason`` ``too_little_data``, while any variant has fewer
+#: than 10 users who converted or fewer than 10 who did not
+#: (``bayesian_service.MIN_OUTCOME_COUNT``), for both stopping rules, and
+#: ``decision_reason`` stays null otherwise.  At or above the minimum the
+#: decision, and every number of the analysis (posteriors, intervals,
+#: probabilities to be best, expected losses), are 1.28.0's.  A mean metric's
+#: and a ratio metric's Bayesian analysis, and every other answer, are
+#: 1.28.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -218,7 +227,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.28.0"
+ENGINE_VERSION: str = "1.29.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

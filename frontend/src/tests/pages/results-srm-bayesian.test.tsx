@@ -15,6 +15,8 @@
  *    qualifier, and without one they do not;
  *  - every Bayesian decision the API can send has fixed copy (the set is read
  *    from the API snapshot), and the panel's empty states are distinct;
+ *  - so does every `decision_reason` (#2719's `too_little_data` among them),
+ *    under the ended label too, and an unknown reason adds nothing;
  *  - a failed load shows fixed copy, never the server's text, and never an
  *    empty page;
  *  - the page asks for nothing new: the same five requests as before;
@@ -27,7 +29,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import axe from 'axe-core';
 import ResultDetailPage from '@/pages/results/[id]';
 import { ApiError, apiFetch } from '@/services/api';
-import { BAYESIAN_DECISION_LABELS } from '@/components/results/Bayesian/BayesianPanel';
+import {
+  BAYESIAN_CONTINUE_ENDED,
+  BAYESIAN_DECISION_LABELS,
+  BAYESIAN_DECISION_REASONS,
+  BAYESIAN_TOO_LITTLE_DATA,
+} from '@/components/results/Bayesian/BayesianPanel';
 import { makeRouter, routedApi } from './helpers/apiMock';
 
 jest.mock('@/services/api', () => ({
@@ -502,6 +509,64 @@ describe('the Bayesian panel', () => {
     expect(new Set(Object.values(BAYESIAN_DECISION_LABELS)).size).toBe(apiDecisions.length);
   });
 
+  it.each(Object.entries(BAYESIAN_DECISION_REASONS))(
+    'decision_reason %s adds its own fixed line under the decision',
+    async (reason, line) => {
+      install(results({ bayesian_results: { ...BAYESIAN, decision: 'CONTINUE', decision_reason: reason } }), {
+        bayesian_enabled: true,
+      });
+      await renderLoaded();
+      expect(screen.getByTestId('bayesian-decision')).toHaveTextContent('Decision: Continue');
+      expect(screen.getByTestId('bayesian-decision-reason')).toHaveTextContent(line);
+    }
+  );
+
+  it('gives a line to exactly the decision reasons the API snapshot lists', () => {
+    const spec = JSON.parse(fs.readFileSync(STABLE_SNAPSHOT, 'utf8'));
+    const field = spec.components.schemas.BayesianResultsResponse.properties.decision_reason;
+    const apiReasons: string[] = field.anyOf.flatMap(
+      (branch: { enum?: string[]; const?: string }) => branch.enum ?? (branch.const ? [branch.const] : [])
+    );
+    expect(Object.keys(BAYESIAN_DECISION_REASONS).sort()).toEqual([...apiReasons].sort());
+    expect(new Set(Object.values(BAYESIAN_DECISION_REASONS)).size).toBe(apiReasons.length);
+  });
+
+  it('too little data names both outcomes and both rules, and blames the minimum (#2719)', () => {
+    expect(BAYESIAN_TOO_LITTLE_DATA).toBe(
+      'No stopping rule is applied while a variant has fewer than 10 users who converted or ' +
+        'fewer than 10 who did not, so neither a winner nor equivalence is declared, whatever ' +
+        'the chance to be best.'
+    );
+    expect(BAYESIAN_TOO_LITTLE_DATA).not.toMatch(/keep collecting|continue collecting/i);
+  });
+
+  it('too little data on an ended experiment keeps its line under the ended label', async () => {
+    install(
+      results({
+        status: 'COMPLETED',
+        bayesian_results: { ...BAYESIAN, decision: 'CONTINUE', decision_reason: 'too_little_data' },
+      }),
+      { bayesian_enabled: true }
+    );
+    await renderLoaded();
+    expect(screen.getByTestId('bayesian-decision')).toHaveTextContent(
+      `Decision: ${BAYESIAN_CONTINUE_ENDED}`
+    );
+    expect(screen.getByTestId('bayesian-decision-reason')).toHaveTextContent(
+      BAYESIAN_TOO_LITTLE_DATA
+    );
+  });
+
+  it('a decision reason the dashboard does not know adds no line', async () => {
+    install(
+      results({ bayesian_results: { ...BAYESIAN, decision: 'CONTINUE', decision_reason: 'not_yet_named' } }),
+      { bayesian_enabled: true }
+    );
+    await renderLoaded();
+    expect(screen.getByTestId('bayesian-decision')).toHaveTextContent('Decision: Continue');
+    expect(screen.queryByTestId('bayesian-decision-reason')).not.toBeInTheDocument();
+  });
+
   it('enabled with no variant rows says there is no data yet', async () => {
     install(results({ bayesian_results: { ...BAYESIAN, decision: null, variant_results: [] } }), {
       bayesian_enabled: true,
@@ -650,6 +715,13 @@ describe('accessibility (axe-core in jsdom; colour contrast is not computable he
     ['a passed check', results({ srm: SRM_FINE }), false],
     ['Bayesian with no data', results({ bayesian_results: { ...BAYESIAN, variant_results: [] } }), true],
     ['Bayesian on but not computed', results({ bayesian_results: null }), true],
+    [
+      'Bayesian with too little data',
+      results({
+        bayesian_results: { ...BAYESIAN, decision: 'CONTINUE', decision_reason: 'too_little_data' },
+      }),
+      true,
+    ],
   ])('%s has no violations', async (_name, body, bayesianEnabled) => {
     install(body, { bayesian_enabled: bayesianEnabled });
     const { container } = await renderLoaded();
