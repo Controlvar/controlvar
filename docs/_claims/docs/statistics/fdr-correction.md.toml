@@ -238,18 +238,20 @@ text = "Integration with the Existing Results API"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Each experiment stores a correction_method (none, bonferroni or benjamini_hochberg), Benjamini-Hochberg unless it was created with another, and GET /api/v1/results/{experiment_id} applies it across the treatments of each metric: each treatment then carries an adjusted_p_value, and is_significant is decided on it."
+text = "Each experiment stores a correction_method (none, bonferroni or benjamini_hochberg), Benjamini-Hochberg unless it was created with another, and GET /api/v1/results/{experiment_id} applies it across the treatments of each metric (and the steps of a funnel): each treatment then carries an adjusted_p_value, and is_significant is decided on it."
 by = [
     "test:backend/tests/integration/api/test_experiment_correction_settings_api.py::test_a_new_experiment_stores_benjamini_hochberg_at_095",
     "test:backend/tests/integration/api/test_experiment_correction_settings_api.py::test_create_refuses_a_value_outside_the_contract",
     "test:backend/tests/unit/services/test_results_correction_pins.py",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_every_step_and_treatment_is_one_correction_family",
 ]
 
 [[unit]]
-text = "With one treatment the adjusted p-value equals the p-value and no decision changes."
+text = "With one treatment the adjusted p-value equals the p-value and no decision changes, except for a funnel metric, whose steps are corrected together."
 by = [
     "test:backend/tests/unit/services/test_results_correction_pins.py::test_with_one_valid_treatment_a_correction_reports_the_p_value",
     "test:backend/tests/unit/services/test_results_correction_pins.py::test_with_one_valid_treatment_every_method_gives_the_same_output",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_the_correction_can_change_a_two_variant_funnel_s_decision",
 ]
 
 [[unit]]

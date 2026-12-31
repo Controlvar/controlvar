@@ -872,9 +872,11 @@ response.
   response's `correction_method` and `confidence_level` say what the numbers
   were computed under. `?correction_method=none` shows the uncorrected
   numbers.
-- With one treatment the correction changes no decision: `adjusted_p_value`
-  equals `p_value`, and `is_significant`, the winner and the summary are the
-  same as with `none`. With two or more treatments it can: a treatment with
+- With one treatment the correction changes no decision on a metric that is
+  not a funnel: `adjusted_p_value` equals `p_value`, and `is_significant`, the
+  winner and the summary are the same as with `none`. A funnel metric's steps
+  are corrected together, so it can change a decision on a funnel even with
+  one treatment. With two or more treatments it can: a treatment with
   `p_value` 0.035 has `adjusted_p_value` 0.071 under `benjamini_hochberg`
   when the other treatment's p-value is higher, and is not significant at
   0.95.
@@ -915,8 +917,8 @@ per-variant limits (Fieller's interval, for a mean), so the three intervals
 agree on whether 0 is inside.
 
 `is_significant` is decided by the test, not by an interval. With two or more
-treatments under a correction, an interval can exclude 0 on a treatment that
-is not significant. For a proportion, near the threshold, the interval and
+treatments under a correction, or a funnel metric, an interval can exclude 0
+on a treatment that is not significant. For a proportion, near the threshold, the interval and
 Fisher's exact test can disagree either way: 128 of 1,000 against 100 of
 1,000 is not significant (p 0.057) while its interval runs from +0.0001
 to +0.056, and 3 of 50 against 18 of 100 is significant (p 0.049) while its

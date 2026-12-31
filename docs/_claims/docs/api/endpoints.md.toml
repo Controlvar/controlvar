@@ -1324,8 +1324,12 @@ text = "?correction_method=none shows the uncorrected numbers."
 by = ["test:backend/tests/unit/api/test_results_stored_settings.py::test_a_request_naming_none_on_a_stored_bh_experiment_is_labelled_none"]
 
 [[unit]]
-text = "With one treatment the correction changes no decision: adjusted_p_value equals p_value, and is_significant, the winner and the summary are the same as with none."
+text = "With one treatment the correction changes no decision on a metric that is not a funnel: adjusted_p_value equals p_value, and is_significant, the winner and the summary are the same as with none."
 by = ["test:backend/tests/unit/services/test_results_correction_pins.py::test_with_one_valid_treatment_every_method_gives_the_same_output"]
+
+[[unit]]
+text = "A funnel metric's steps are corrected together, so it can change a decision on a funnel even with one treatment."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_the_correction_can_change_a_two_variant_funnel_s_decision"]
 
 [[unit]]
 text = "With two or more treatments it can: a treatment with p_value 0.035 has adjusted_p_value 0.071 under benjamini_hochberg when the other treatment's p-value is higher, and is not significant at 0.95."
@@ -1432,10 +1436,11 @@ text = "is_significant is decided by the test, not by an interval."
 by = ["test:backend/tests/unit/services/test_difference_intervals.py::test_the_proportion_interval_against_significance"]
 
 [[unit]]
-text = "With two or more treatments under a correction, an interval can exclude 0 on a treatment that is not significant."
+text = "With two or more treatments under a correction, or a funnel metric, an interval can exclude 0 on a treatment that is not significant."
 by = [
     "test:backend/tests/unit/services/test_difference_intervals.py::test_b5_an_adjusted_treatment_is_not_significant_although_its_interval_excludes_0",
     "test:backend/tests/unit/services/test_difference_intervals.py::test_the_mean_interval_against_significance",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_the_correction_can_change_a_two_variant_funnel_s_decision",
 ]
 
 [[unit]]

@@ -42,7 +42,8 @@ the variant's assigned users. No column gives its other steps; `funnel_steps` in
 `p_value` is the unadjusted p-value, while `is_significant` is decided on the corrected
 one. With two or more treatments a row can therefore show `p_value` 0.035 and
 `is_significant` false: under Benjamini-Hochberg that treatment's adjusted p-value can be
-0.071. The export has no adjusted p-value column; `/results` reports it as
+0.071. So can a funnel metric's row with one treatment, because its steps are corrected
+together. The export has no adjusted p-value column; `/results` reports it as
 `adjusted_p_value`.
 
 Run the commands on this page in one terminal, in order, against the stack from the

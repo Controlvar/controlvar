@@ -174,12 +174,13 @@ by = [
 ]
 
 [[unit]]
-text = "A funnel metric (beta; viewed, added to the cart, bought) as a guardrail, a bandit's lead metric or a segment's result, and its sequential, Bayesian, CUPED, daily and sample-size analyses | A funnel metric is the share of assigned users who did each of its 2 to 6 steps in order, and only the results and the export compute it. As a guardrail or a bandit's lead metric it answers 422, as do the segment, sequential, Bayesian, CUPED, daily and sample-size views for it; with sequential testing or Bayesian analysis on, that block of the results is null. An absolute target and a ROPE are refused for a funnel lead metric."
+text = "A funnel metric (beta; viewed, added to the cart, bought) as a guardrail, a bandit's lead metric or a segment's result, and its sequential, Bayesian, CUPED, daily and sample-size analyses | A funnel metric is the share of assigned users who did each of its 2 to 6 steps in order, and only the results and the export compute it. As a guardrail or a bandit's lead metric it answers 422, as do the segment, sequential, Bayesian, CUPED, daily and sample-size views for it; with sequential testing or Bayesian analysis on, that block of the results is null. With sequential testing on and no decision criteria, the recommendation for a funnel lead metric comes from the fixed-horizon test. An absolute target and a ROPE are refused for a funnel lead metric."
 by = [
     "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_or_refuses_a_stored_funnel_metric",
     "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_refused_where_it_cannot_be_read",
     "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_lead_takes_no_absolute_target_and_no_rope_in_either_order",
     "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_lead_has_no_sequential_and_no_bayesian_block",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_sequential_funnel_lead_without_criteria_is_judged_at_the_fixed_horizon",
 ]
 
 [[unit]]
@@ -228,13 +229,14 @@ by = [
 ]
 
 [[unit]]
-text = "Intervals on a treatment's difference adjusted for the experiment's correction | The intervals on a treatment's difference from the control, on its relative change and on its impact are not adjusted for comparing several treatments with the control, while is_significant is (Benjamini-Hochberg by default). With two or more treatments an interval can exclude 0 on a treatment that is not significant. For a metric analysed as a share of users, the interval and Fisher's exact test can also disagree near the threshold, either way. For a metric analysed as a mean, the interval is Welch's while is_significant follows the permutation test, so the two can disagree either way, most often at a lopsided split: in 2,000 A/A experiments with 600 users in the control and 5,400 in the treatment they disagreed in 142 (7.1%)."
+text = "Intervals on a treatment's difference adjusted for the experiment's correction | The intervals on a treatment's difference from the control, on its relative change and on its impact are not adjusted for comparing several treatments with the control, while is_significant is (Benjamini-Hochberg by default). With two or more treatments, or for a funnel metric, an interval can exclude 0 on a treatment that is not significant. For a metric analysed as a share of users, the interval and Fisher's exact test can also disagree near the threshold, either way. For a metric analysed as a mean, the interval is Welch's while is_significant follows the permutation test, so the two can disagree either way, most often at a lopsided split: in 2,000 A/A experiments with 600 users in the control and 5,400 in the treatment they disagreed in 142 (7.1%)."
 by = [
     "test:backend/tests/unit/services/test_difference_intervals.py::test_b5_an_adjusted_treatment_is_not_significant_although_its_interval_excludes_0",
     "test:backend/tests/unit/services/test_difference_intervals.py::test_the_mean_interval_against_significance",
     "test:backend/tests/unit/services/test_difference_intervals.py::test_the_proportion_interval_against_significance",
     "test:backend/tests/unit/services/test_difference_intervals.py::test_named_boundary_tables",
     "test:backend/tests/unit/stats_validation/test_false_winner_unequal_split.py::test_a_lopsided_split_names_a_false_winner_no_more_often_than_alpha",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_the_correction_can_change_a_two_variant_funnel_s_decision",
 ]
 
 [[unit]]

@@ -154,11 +154,12 @@ cannot be changed after it starts:
 - **Confidence level**: 90%, 95% (recommended) or 99%. At 95%, a variant is significant when
   its p-value is below 0.05.
 - **Correction for several variants**: Benjamini-Hochberg (recommended), Bonferroni (stricter)
-  or None. It only matters with three or more variants: each extra variant is another chance
-  for one to look like a winner by luck. Benjamini-Hochberg keeps the share of false winners
+  or None. It only matters with three or more variants, or for a funnel metric, whose steps
+  are corrected together: each extra variant or step is another chance for one to look like a
+  winner by luck. Benjamini-Hochberg keeps the share of false winners
   among the variants called significant at about 5% (at 95% confidence); Bonferroni keeps the
   chance of even one false winner at 5% and needs more users. The correction applies to the
-  variants of each metric, not across metrics.
+  variants of each metric (and the steps of a funnel), not across metrics.
 
 Below them, **Also analyse the primary metric with Bayesian statistics** is off by default. Turned
 on, the results also carry a Bayesian analysis of the primary metric (the probability that each
@@ -204,7 +205,8 @@ that level ÷ (variants − 1): with three variants the example needs 56,961 use
 With None, each comparison is planned at the full level, the same as the results.
 Benjamini-Hochberg is planned at the same level as Bonferroni and gives the same estimate.
 That is cautious: Benjamini-Hochberg finds every winner Bonferroni finds, so it may need fewer
-users.
+users. For a funnel primary metric with a correction, the estimate does not allow for the
+correction across the funnel's steps, so a funnel can need more users than shown.
 
 **Step 5: Review and create**
 
@@ -386,13 +388,14 @@ Shows at a glance:
   same warning as on a leading variant follows the lines.
 - **Analysis**: the confidence level and correction the results use, which are the
   experiment's own settings. For example "95% confidence · Benjamini-Hochberg correction for
-  the 2 comparisons with the control on each metric", or, with one treatment, "one comparison
+  the 2 comparisons with the control on each metric" ("up to 3" when the metrics differ, as a
+  funnel beside a conversion metric does), or, with one treatment and no funnel, "one comparison
   with the control on each metric, so no correction is needed". When the experiment stores the
   method `winsorization` and its primary metric is a revenue, count, duration or custom metric,
   the line ends with how the primary metric's totals were capped, for example "· each user's
   total capped at 52.40 (95th percentile, winsorization)", or that they were not.
 
-To see the uncorrected numbers for an experiment with several variants and a correction, ask
+To see the uncorrected numbers for an experiment with a correction, ask
 the API with `?correction_method=none` (`GET /api/v1/results/{experiment_id}`).
 
 #### Sample Ratio Check
@@ -552,7 +555,7 @@ For each metric and variant pair:
 | **Interval (95%)** | This variant's own rate or average with its confidence interval, headed with the experiment's confidence level (Interval (99%) at 99%). A variant with fewer than 2 users reads Not enough data yet. When every user of a variant has the same value, for example none converted, it reads No interval: all 200 users have the same value (with its own user count), because the interval is built from how much users differ, and they do not. The interval of the change is in the Change column. |
 | **Change** | Relative change vs. control (e.g., +12.3%). A significant change also says *better* or *worse* in the metric's direction, so a fall is better when lower is better. A treatment's Change cell shows the change from the control, its confidence interval, and the difference with its interval. For a metric whose control's average is too uncertain around 0 to bound the relative change, the cell says so in place of the interval. For a conversion metric the difference is in percentage points; for a revenue, count, duration or custom metric it is the difference per user with its confidence interval, e.g. +1.19 per user (95% CI −0.47 to +2.84). Every interval on a row is marked *unadjusted* when the p-value beside it is adjusted |
 | **Impact** | The difference times the treatment's own assigned users (converting users, events, or the total of the values sent), with its interval. It is not projected beyond those users and has no currency or unit. |
-| **p-value** | Probability the difference is due to chance (lower = more confident). Headed **Adjusted p-value** when a correction applies and a metric has two or more treatments with a p-value: the p-value after the experiment's correction, with the unadjusted value beneath it. A footnote under the table names the correction. |
+| **p-value** | Probability the difference is due to chance (lower = more confident). Headed **Adjusted p-value** when a correction applies and a metric has two or more treatments with a p-value, or is a funnel: the p-value after the experiment's correction, with the unadjusted value beneath it. A footnote under the table names the correction. |
 | **Significance** | (adjusted) p-value < (1 - confidence level), e.g., < 0.05 for 95% confidence |
 
 The table shows the effect size and the interval that `GET /api/v1/results/{experiment_id}`

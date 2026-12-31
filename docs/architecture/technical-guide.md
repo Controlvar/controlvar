@@ -175,8 +175,9 @@ The results engine computes:
 ### Statistical Methods
 
 **Conversion metrics (Fisher's exact test):**
-- Only a conversion metric is analysed as a proportion; a revenue, count, duration or custom
-  metric is its mean per assigned user, compared with a permutation test of Welch's t
+- A conversion or retention metric is analysed as a proportion, and so is each step of a funnel;
+  a revenue, count, duration or custom metric is its mean per assigned user, compared with a
+  permutation test of Welch's t
 - For each treatment against the control: a 2×2 table of users who converted and users who did
   not, from the users assigned to each variant
 - Two-sided Fisher's exact test (`scipy.stats.fisher_exact`); the response's

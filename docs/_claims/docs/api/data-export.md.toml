@@ -104,6 +104,10 @@ text = "With two or more treatments a row can therefore show p_value 0.035 and i
 by = ["test:backend/tests/unit/services/test_export_columns_and_rules.py::test_p_value_is_unadjusted_and_significance_is_decided_on_the_corrected_one"]
 
 [[unit]]
+text = "So can a funnel metric's row with one treatment, because its steps are corrected together."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_the_correction_can_change_a_two_variant_funnel_s_decision"]
+
+[[unit]]
 text = "The export has no adjusted p-value column; /results reports it as adjusted_p_value."
 by = [
     "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
