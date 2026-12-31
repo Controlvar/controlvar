@@ -91,6 +91,10 @@ export function plannedMeanLabel(metricType: string | undefined): string | null 
   return metricType !== undefined && MEAN_METRIC_TYPES.has(metricType) ? meanLabelForType(metricType) : null;
 }
 
+/** What the estimate leaves out for a funnel under a correction: the results correct its steps together. */
+export const FUNNEL_STEPS_NOT_PLANNED =
+  "It does not allow for the correction across the funnel's steps, so a funnel can need more users than shown.";
+
 const pct = (fraction: number) => `${Math.round(fraction * 1000) / 10}%`;
 /** A per-comparison level as the results page's Sample Size tab prints it (its `pct(value, 3)`): 2.5%, 1.667%. */
 const pct3 = (fraction: number) => `${Number((fraction * 100).toFixed(3))}%`;
@@ -260,6 +264,7 @@ export function SampleSizeEstimate({
             The minimum detectable effect you enter is saved with the experiment. The rest of this estimate
             is a guide, for the share of users who reach the last step, and is not saved: the results page
             plans no sample for a funnel metric for now. It is at 80% power.
+            {correctionMethod !== 'none' && ` ${FUNNEL_STEPS_NOT_PLANNED}`}
           </>
         ) : (
           <>

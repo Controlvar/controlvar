@@ -78,6 +78,11 @@ export function comparisonsOf(metric: MetricResult): number {
     .length;
 }
 
+/** Whether the metrics differ in their number of comparisons (a funnel beside a conversion metric). */
+export function comparisonsDiffer(metrics: MetricResult[]): boolean {
+  return new Set(metrics.map(comparisonsOf)).size > 1;
+}
+
 /** The largest number of comparisons on any one metric (0 with no metrics). */
 export function mostComparisons(metrics: MetricResult[]): number {
   return metrics.reduce((most, m) => Math.max(most, comparisonsOf(m)), 0);

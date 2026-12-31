@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import { ExperimentDesignForm } from '@/components/experiments/ExperimentDesignForm';
 import { LibraryMetricForm } from '@/components/experiments/LibraryMetricForm';
+import { CORRECTION_HELP } from '@/components/experiments/new/AnalysisSettingsFields';
 import { MetricsEditor } from '@/components/experiments/new/MetricsEditor';
 import {
   banditMetricProblem,
@@ -24,10 +25,11 @@ import {
   sequentialConfigProblem,
 } from '@/components/experiments/new/formState';
 import { MetricComparisonTable, OF_PREVIOUS_FOOTNOTE } from '@/components/results/MetricComparison/MetricComparisonTable';
+import { analysisSentence } from '@/components/results/ResultsDashboard/ExperimentSummary';
 import { ExperimentsService } from '@/services/experiments';
 import { LibraryMetric } from '@/services/metricLibrary';
 import { Experiment } from '@/types/experiments';
-import { FunnelStepVariantResult, MetricResult, VariantResult } from '@/types/results';
+import { ExperimentResultsResponse, FunnelStepVariantResult, MetricResult, VariantResult } from '@/types/results';
 import {
   FUNNEL_NO_GUARDRAIL,
   FUNNEL_NOT_SAVED,
@@ -427,5 +429,39 @@ describe('a funnel in the results table', () => {
     expect(screen.getByTestId('funnel-adjusted-p-footnote')).toHaveTextContent('every step, for every variant');
     expect(screen.queryByTestId('adjusted-p-footnote')).toBeNull();
     expect(screen.getAllByText('unadjusted 0.0100')).toHaveLength(4);
+  });
+});
+
+describe('the correction on a two-variant funnel', () => {
+  const pOf = (p: number | null) => ({ is_control: false, p_value: p });
+  const plain = { metric_id: 'c', variants: [{ is_control: true, p_value: null }, pOf(0.2)], funnel_steps: null };
+  const funnel = {
+    metric_id: 'f',
+    variants: plain.variants,
+    funnel_steps: [1, 2, 3].map((step) => ({ step, event_name: `e${step}`, variants: plain.variants })),
+  };
+  const sentence = (...metrics: unknown[]) =>
+    analysisSentence({
+      confidence_level: 0.95,
+      correction_method: 'benjamini_hochberg',
+      metrics,
+    } as unknown as ExperimentResultsResponse);
+
+  it('says up to the largest number of comparisons when the metrics differ in it', () => {
+    expect(sentence(funnel, plain)).toBe(
+      '95% confidence · Benjamini-Hochberg correction for up to 3 comparisons with the control on each metric',
+    );
+    expect(sentence(funnel, funnel)).toBe(
+      '95% confidence · Benjamini-Hochberg correction for the 3 comparisons with the control on each metric',
+    );
+    expect(sentence(plain, plain)).toBe(
+      '95% confidence · one comparison with the control on each metric, so no correction is needed',
+    );
+  });
+
+  it('the form does not say the correction only matters with three variants', () => {
+    expect(CORRECTION_HELP).toContain(
+      'only matters with three or more variants, or for a funnel metric, whose steps are corrected together',
+    );
   });
 });

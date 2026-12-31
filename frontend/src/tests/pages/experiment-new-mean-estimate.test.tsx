@@ -18,7 +18,7 @@ import axe from 'axe-core';
 import NewExperimentPage from '@/pages/experiments/new';
 import { apiFetch } from '@/services/api';
 import { STEP_HEADINGS } from '@/components/experiments/new/Wizard';
-import { plannedMeanLabel } from '@/components/experiments/new/SampleSizeEstimate';
+import { FUNNEL_STEPS_NOT_PLANNED, plannedMeanLabel } from '@/components/experiments/new/SampleSizeEstimate';
 import { makeRouter, routedApi } from './helpers/apiMock';
 
 jest.mock('@/services/api', () => ({
@@ -107,20 +107,32 @@ beforeEach(() => {
 });
 
 // #2599: the results page plans no sample for a funnel, so the step does not say it does.
+const funnelLead = () => {
+  setValue('metric-type-0', 'funnel');
+  setValue('metric-0-step-0', 'cart_view');
+  setValue('metric-0-step-1', 'purchase');
+};
+
 it('a funnel primary metric: says what it plans, and that the results page plans none', () => {
-  toEstimate(() => {
-    setValue('metric-type-0', 'funnel');
-    setValue('metric-0-step-0', 'cart_view');
-    setValue('metric-0-step-1', 'purchase');
-  });
+  toEstimate(funnelLead);
   expect(intro()).toBe(
     'The minimum detectable effect you enter is saved with the experiment. The rest of this estimate is a guide, ' +
       'for the share of users who reach the last step, and is not saved: the results page plans no sample for a ' +
-      'funnel metric for now. It is at 80% power. This estimate plans at 5% significance, from the confidence ' +
+      "funnel metric for now. It is at 80% power. It does not allow for the correction across the funnel's steps, " +
+      'so a funnel can need more users than shown. This estimate plans at 5% significance, from the confidence ' +
       'level above, before any correction.',
   );
   expect(screen.getByLabelText('Baseline share reaching the last step (%)')).toBeInTheDocument();
   expect(note()).toBeNull();
+});
+
+it("a funnel under a correction: the intro says the steps' correction is left out; under none it does not", () => {
+  toEstimate(funnelLead);
+  expect(intro()).toContain(FUNNEL_STEPS_NOT_PLANNED);
+  setValue('analysis-correction', 'none');
+  expect(intro()).not.toContain(FUNNEL_STEPS_NOT_PLANNED);
+  setValue('analysis-correction', 'bonferroni');
+  expect(intro()).toContain(FUNNEL_STEPS_NOT_PLANNED);
 });
 
 describe('the Estimate step with a revenue, count, duration or custom primary metric', () => {

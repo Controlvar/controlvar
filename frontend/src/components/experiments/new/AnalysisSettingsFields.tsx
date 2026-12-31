@@ -55,12 +55,14 @@ export const CONFIDENCE_HELP =
   'significant when its p-value is below 0.05.';
 
 export const CORRECTION_HELP =
-  'This only matters with three or more variants. Each extra variant is another chance for one to ' +
+  'This only matters with three or more variants, or for a funnel metric, whose steps are corrected ' +
+  'together. Each extra variant or step is another chance for one to ' +
   'look like a winner by luck. Benjamini-Hochberg keeps the share of false winners among the ' +
   'variants called significant at about 5% (at 95% confidence) and finds real winners more often. ' +
   'Bonferroni keeps the chance of even one false winner at 5%: it is stricter and needs more users. ' +
   'With None, each variant is judged on its own, so with several variants a false winner is more ' +
-  'likely. Either correction applies to the variants of each metric, not across metrics.';
+  'likely. Either correction applies to the variants of each metric (and the steps of a funnel), not ' +
+  'across metrics.';
 
 const CORRECTION_OPTION_LABELS: Record<CorrectionMethod, string> = {
   benjamini_hochberg: 'Benjamini-Hochberg (recommended)',
