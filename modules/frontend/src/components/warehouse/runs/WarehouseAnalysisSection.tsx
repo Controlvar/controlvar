@@ -49,6 +49,8 @@ export interface WarehouseExperiment {
   start_date?: string | null;
   confidence_level?: number | null;
   correction_method?: string | null;
+  /** Beta (#2599): applied by the experiment's own results, never by a run. */
+  activation_event_name?: string | null;
 }
 
 export interface WarehouseAnalysisSectionProps {
@@ -237,6 +239,13 @@ export default function WarehouseAnalysisSection({ experiment }: WarehouseAnalys
           Runs this experiment’s analysis in your own warehouse, on your exposure and metric
           tables. Only aggregates come back.
         </p>
+        {experiment.activation_event_name && (
+          <p className="text-sm text-slate-700 break-words" data-testid="warehouse-activation-note">
+            This experiment has an activation event, <code>{experiment.activation_event_name}</code>. A
+            warehouse analysis does not apply it: it counts every user in your exposure table, so its numbers
+            differ from this experiment’s results.
+          </p>
+        )}
         {!mayStart && (
           <p className="text-sm text-slate-700" data-testid="warehouse-role-note">
             Starting a warehouse analysis requires the ADMIN or DEVELOPER role; you are{' '}

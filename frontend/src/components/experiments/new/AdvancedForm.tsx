@@ -8,7 +8,9 @@ import {
   metricFieldProblem,
   sequentialConfigOf,
   varianceReductionOf,
+  activationEventProblem,
 } from './formState';
+import { ActivationEventField } from './ActivationEventField';
 import { DecisionCriteriaFields } from './DecisionCriteriaFields';
 import { BasicInfoFields } from './BasicInfoFields';
 import { BANDIT_ALLOCATION_LINE, ExperimentTypeField } from './ExperimentTypeField';
@@ -176,6 +178,15 @@ export function AdvancedForm({
           value={decisionCriteriaOf(state)}
           dispatch={dispatch}
           metrics={state.metrics}
+          bandit={state.type === 'bandit'}
+        />
+      </section>
+
+      <section className="bg-white rounded-lg border border-slate-200 p-6" data-testid="activation-section">
+        <ActivationEventField
+          value={state.activationEvent ?? ''}
+          problem={activationEventProblem(state)}
+          dispatch={dispatch}
           bandit={state.type === 'bandit'}
         />
       </section>

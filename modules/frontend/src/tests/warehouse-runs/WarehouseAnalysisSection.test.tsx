@@ -72,6 +72,29 @@ function renderSection(modules: string[] = ['warehouse']) {
   );
 }
 
+it.each([
+  ['cart_view', true],
+  [null, false],
+])('says a run does not apply the activation event %j', async (event, said) => {
+  as('DEVELOPER');
+  install([{ path: RUNS_PATH, handler: () => ({ runs: [] }) }]);
+  renderInAppRoot(
+    <ModulesProvider initial={{ profile: 'full', modules: ['warehouse'], version: 'test' }}>
+      <WarehouseAnalysisSection experiment={{ ...EXPERIMENT, activation_event_name: event }} />
+    </ModulesProvider>,
+  );
+  await screen.findByTestId('warehouse-open-form');
+  await waitFor(() => expect(mockedApiFetch).toHaveBeenCalled());
+  const note = screen.queryByTestId('warehouse-activation-note');
+  expect(note !== null).toBe(said);
+  if (note) {
+    expect(note).toHaveTextContent(
+      'This experiment has an activation event, cart_view. A warehouse analysis does not apply it: it counts ' +
+        'every user in your exposure table',
+    );
+  }
+});
+
 function refusal(status: number, detail: Record<string, unknown>) {
   return () => {
     throw new ApiError({ status, detail });

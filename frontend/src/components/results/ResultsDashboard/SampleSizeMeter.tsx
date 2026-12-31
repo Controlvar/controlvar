@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
+import { useCountedUsers } from '@/components/results/shared/countedUsers';
 import { ESTIMATE_PROBLEMS } from '@/components/experiments/new/estimate';
 import {
   CorrectionMethod,
@@ -185,6 +186,7 @@ export function SampleSizeMeter({
   eventName,
   resultsAnalysis,
 }: SampleSizeMeterProps) {
+  const users = useCountedUsers();
   const {
     current_sample_size_per_variant: current,
     required_sample_size_per_variant: required,
@@ -644,7 +646,8 @@ export function SampleSizeMeter({
       <div role="status" aria-live="polite" className="space-y-3" data-testid="sample-size-result">
         {current === 0 && (
           <p className="text-sm text-slate-700" data-testid="sample-size-no-traffic">
-            No users have been assigned yet. The plan uses your inputs; progress appears once traffic
+            No users have {users === 'activated' ? 'activated' : 'been assigned'} yet. The plan uses your
+            inputs; progress appears once traffic
             arrives.
           </p>
         )}

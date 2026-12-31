@@ -327,6 +327,26 @@ export interface SrmResult {
   expected: Record<string, number>;
   /** Observed assignment count per variant id. */
   observed: Record<string, number>;
+  /**
+   * Which users the check is about, for an experiment with an activation
+   * event (beta, #2599): the assigned users when their own check warns, else
+   * the activated ones. Null or absent without one: the assigned users.
+   */
+  population?: 'assigned' | 'activated' | null;
+}
+
+/** Whom the results of an experiment with an activation event count (beta, #2599). */
+export interface ActivationResult {
+  event_name: string;
+  assigned_users: number;
+  activated_users: number;
+  variants: Array<{
+    variant_id: string;
+    variant_name: string;
+    is_control: boolean;
+    assigned_users: number;
+    activated_users: number;
+  }>;
 }
 
 /** `BayesianDecision`: the Bayesian stopping recommendation. */
@@ -416,6 +436,8 @@ export interface ExperimentResultsResponse {
    * check that failed on the server. Null is not a pass.
    */
   srm?: SrmResult | null;
+  /** Null without an activation event; absent from an older server (beta, #2599). */
+  activation?: ActivationResult | null;
 }
 
 /** The segment `GET /results/{id}/segments/{segment_id}` counted for (#1933). */

@@ -196,6 +196,12 @@ export interface Experiment {
    * forms compare it with what they sent (`sameCriteria`).
    */
   decision_criteria?: DecisionCriteria | null;
+  /**
+   * Beta (#2599): the event that decides which assigned users the results
+   * count, and from when; null when every one counts. Absent from a server
+   * older than the field, which ignores the one a request sends.
+   */
+  activation_event_name?: string | null;
 }
 
 /**
@@ -416,6 +422,8 @@ export interface CreateExperimentRequest {
    * bandit, which the API refuses criteria on.
    */
   decision_criteria?: DecisionCriteria;
+  /** Beta (#2599). Sent only when one is typed; never for a bandit, which the API refuses it on. */
+  activation_event_name?: string;
 }
 
 /** `ExperimentListResponse` (offset pagination: `skip`/`limit`). */

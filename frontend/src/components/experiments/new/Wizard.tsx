@@ -14,6 +14,7 @@ import {
   buildCreatePayload,
   checkVariants,
   configurationProblems,
+  activationEventProblem,
   decisionCriteriaOf,
   decisionCriteriaProblem,
   ExperimentFormAction,
@@ -59,6 +60,8 @@ import { describeSettings } from '@/components/results/shared/analysisSettings';
 import { CreateError, footMessage } from './createErrors';
 import { TargetingProblems } from './TargetingProblems';
 import { RulesSummary } from '@/components/experiments/RulesSummary';
+import { ActivationEventField, focusActivationField } from './ActivationEventField';
+import { COUNTED_EVERYONE, countedFrom } from '@/utils/activationEvent';
 import { DecisionCriteriaFields, focusDecisionCriteriaField } from './DecisionCriteriaFields';
 import { BANDIT_CRITERIA_LINE, criteriaSentence, DEFAULT_CRITERIA } from '@/components/experiments/decisionCriteria';
 
@@ -292,6 +295,7 @@ export function Wizard({
       if (step === 'estimate' && decisionCriteriaProblem(state) === problem) {
         focusDecisionCriteriaField(decisionCriteriaOf(state));
       }
+      if (step === 'estimate' && activationEventProblem(state) === problem) focusActivationField();
       // A conversion window or a guardrail field that cannot be saved: it takes focus.
       const fieldProblem = step === 'details' ? metricFieldProblem(state) : null;
       if (fieldProblem && fieldProblem.message === problem) {
@@ -614,6 +618,14 @@ export function Wizard({
                   bandit={bandit}
                 />
               </div>
+              <div className="border-t border-slate-200 pt-4">
+                <ActivationEventField
+                  value={state.activationEvent ?? ''}
+                  problem={activationEventProblem(state)}
+                  dispatch={dispatch}
+                  bandit={bandit}
+                />
+              </div>
               {/* Saved settings above; the estimate below, whose effect is saved. */}
               <section
                 aria-labelledby="wizard-estimate-heading"
@@ -774,6 +786,13 @@ export function Wizard({
               <ReviewRow title="Decision criteria" onEdit={() => goTo(3)} editLabel="Edit decision criteria">
                 <p data-testid="review-decision-criteria">{reviewDecisionCriteria(payload)}</p>
               </ReviewRow>
+              {!bandit && (
+                <ReviewRow title="Activation event" onEdit={() => goTo(3)} editLabel="Edit activation event">
+                  <p className="break-words" data-testid="review-activation-event">
+                    {payload.activation_event_name ? countedFrom(payload.activation_event_name) : COUNTED_EVERYONE}
+                  </p>
+                </ReviewRow>
+              )}
               <ReviewRow title="Sample size" onEdit={() => goTo(3)} editLabel="Edit sample size">
                 <p data-testid="review-estimate">
                   {reviewSampleSize(

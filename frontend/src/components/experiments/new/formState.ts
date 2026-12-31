@@ -61,6 +61,7 @@ import {
   DEFAULT_CRITERIA_FORM,
   TARGET_LABEL,
 } from '@/components/experiments/decisionCriteria';
+import { activationProblem } from '@/utils/activationEvent';
 import {
   BANDIT_NO_GUARDRAIL,
   MetricGuardrailField,
@@ -298,6 +299,12 @@ export interface ExperimentFormState {
    */
   decisionCriteria?: CriteriaFormState;
   /**
+   * The activation event (beta, #2599) as typed. Absent while the field is
+   * empty, so the starting state and the create body are the ones before it
+   * existed. Sent, trimmed, for every type but a bandit.
+   */
+  activationEvent?: string;
+  /**
    * The minimum detectable effect typed on guided setup's Estimate step, in
    * percent and RELATIVE (10 means 5% -> 5.5%), as typed. When usable it is
    * saved as the primary metric's `expected_effect` (10 -> 0.1), and the
@@ -527,6 +534,26 @@ function withDecisionCriteria(state: ExperimentFormState, next: CriteriaFormStat
     next.daysText === DEFAULT_CRITERIA_FORM.daysText &&
     next.kind === DEFAULT_CRITERIA_FORM.kind;
   return atDefaults ? rest : { ...rest, decisionCriteria: next };
+}
+
+// --- the activation event (beta, #2599) ----------------------------------------
+
+/**
+ * Why the typed activation event cannot be sent, in the words shown at its
+ * field and where Next or Create is refused, or null. Nothing for a bandit.
+ */
+export function activationEventProblem(
+  state: Pick<ExperimentFormState, 'activationEvent' | 'type' | 'metrics'>,
+): string | null {
+  if (state.type === 'bandit') return null;
+  return activationProblem(
+    state.activationEvent ?? '',
+    state.metrics.map((m) => ({
+      name: m.name,
+      event_name: m.event_name,
+      definition: m.metric_type === 'funnel' ? definitionOf(stepsShown(m.steps, m.event_name)) : undefined,
+    })),
+  );
 }
 
 // --- a bandit's algorithm (#1956) --------------------------------------------
@@ -921,8 +948,8 @@ export type FormStep = (typeof FORM_STEPS)[number];
  * `type` always has a valid value and cannot fail. `estimate` fails on an
  * Advanced Bayesian setting the API would refuse (#442), on an Advanced
  * sequential setting the API would refuse (#2282), on a variance
- * reduction value the API would refuse (#2281), on a decision criterion the
- * API would refuse (#2598), and on a minimum detectable
+ * reduction value the API would refuse (#2281), on a decision criterion or
+ * an activation event the API would refuse (#2598, #2599), and on a minimum detectable
  * effect that is typed but cannot be saved (blank is fine; the rest of the
  * estimate is not sent). `review` is the whole-form check, and every
  * other message is one `validateForm` can return. The single-page form does
@@ -943,6 +970,7 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
         sequentialConfigProblem(state) ??
         varianceReductionProblem(state) ??
         decisionCriteriaProblem(state) ??
+        activationEventProblem(state) ??
         plannedEffectProblem(state.plannedEffectPct)
       );
     case 'review':
@@ -954,7 +982,8 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
         bayesianConfigProblem(state) ??
         sequentialConfigProblem(state) ??
         varianceReductionProblem(state) ??
-        decisionCriteriaProblem(state)
+        decisionCriteriaProblem(state) ??
+        activationEventProblem(state)
       );
   }
 }
@@ -1050,6 +1079,9 @@ export function buildCreatePayload(state: ExperimentFormState): CreateExperiment
   // Validation refuses a field with a problem before this is called.
   const criteria = type === 'bandit' ? null : buildCriteria(decisionCriteriaOf(state), false);
   if (criteria) payload.decision_criteria = criteria;
+  // The activation event (#2599): only when one is typed.
+  const activation = type === 'bandit' ? '' : (state.activationEvent ?? '').trim();
+  if (activation) payload.activation_event_name = activation;
   if (state.bayesianEnabled) {
     payload.bayesian_enabled = true;
     // Only a change is sent: with all five at their defaults the API stores the defaults itself.
@@ -1420,6 +1452,7 @@ export type ExperimentFormAction =
   | { type: 'setVarianceReductionField'; field: 'lookback' | 'percentile'; value: string }
   | { type: 'setPlannedEffect'; plannedEffectPct: string }
   | { type: 'setDecisionCriteriaField'; field: 'targetText' | 'daysText'; value: string }
+  | { type: 'setActivationEvent'; value: string }
   | { type: 'setBalanceOn'; on: boolean }
   | { type: 'setBalanceGroupBy'; groupBy: BalanceFormState['groupBy'] }
   | { type: 'setBalanceCustomKey'; customKey: string }
@@ -1496,6 +1529,10 @@ export function experimentFormReducer(
       return withVarianceReduction(state, { ...varianceReductionOf(state), [action.field]: action.value });
     case 'setDecisionCriteriaField':
       return withDecisionCriteria(state, { ...decisionCriteriaOf(state), [action.field]: action.value });
+    case 'setActivationEvent': {
+      const { activationEvent: _previous, ...rest } = state;
+      return action.value === '' ? rest : { ...rest, activationEvent: action.value };
+    }
     case 'setPlannedEffect':
       return { ...state, plannedEffectPct: action.plannedEffectPct };
 

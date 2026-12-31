@@ -168,6 +168,8 @@ export function reasonText(reason: string, pair: Pick<InteractionPairResponse, '
       return 'Not tested: this experiment has no metric.';
     case 'not_a_proportion_metric':
       return 'Not tested: its primary metric is not a conversion metric.';
+    case 'activation_event_not_applied':
+      return 'Not tested: this experiment has an activation event, which this test does not apply.';
     case 'no_control_variant':
       return 'Not tested: this experiment has no control variant.';
     case 'too_few_shared_users':
