@@ -2234,7 +2234,7 @@ a conversion window (`check_metric_delay`, `check_metric_lookback` and
 value. The upgrade writes none of the new columns: after it every one is
 empty on every row, and every experiment and metric is answered as before.
 From 0.54.0 the API writes the metric columns (a metric's delay, lookback and
-retention, and a ratio's or a funnel's definition); nothing writes `activation_event_name` yet.
+retention, and a ratio's or a funnel's definition), and an experiment's `activation_event_name`.
 
 The previous release, 0.52.0, runs against this schema unchanged: it names
 none of the columns, what it creates has none, and what it changes keeps what

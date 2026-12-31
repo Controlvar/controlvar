@@ -29,6 +29,16 @@ it was running has the same problem — the counts mix the old and the new split
 for any edit, including a rename, so it cannot tell the two apart), so those
 experiments are still tested against their current allocation.
 
+An experiment with an activation event (#2599) is checked twice: the split of
+every assigned user, and the split of the users who sent the event, who are the
+ones its results count (``event_matching.activated_counts``). Either failing
+fails the check, and ``population`` says which split is shown: ``assigned``
+when that one fails, for a broken randomisation explains the other too, else
+``activated``. The second check can fail with a sound randomisation, when a
+variant changes who sends the event; the comparison is then between users who
+are no longer alike. It cannot see a variant that changes *which* users send
+it and not how many.
+
 ``compute_srm`` is a pure function on counts and allocations;
 ``compute_srm_for_experiment`` reads the inputs from the database.
 """
@@ -55,6 +65,10 @@ SRM_P_VALUE_THRESHOLD: float = 0.001
 #: ``traffic_allocation`` is not the expected split.
 SRM_SUPPORTED_OPTIMIZATION_TYPE: str = "fixed"
 
+#: ``population``'s two values, for an experiment with an activation event.
+ASSIGNED: str = "assigned"
+ACTIVATED: str = "activated"
+
 
 @dataclass
 class SRMResult:
@@ -66,6 +80,9 @@ class SRMResult:
         warning: ``True`` when ``p_value < threshold``.
         expected: Expected assignment count per variant id (fractional).
         observed: Observed assignment count per variant id.
+        population: Whose split this is, for an experiment with an
+            activation event: ``assigned`` or ``activated``.  ``None``
+            without one.
     """
 
     chi2: float
@@ -73,16 +90,21 @@ class SRMResult:
     warning: bool
     expected: Dict[str, float] = field(default_factory=dict)
     observed: Dict[str, int] = field(default_factory=dict)
+    population: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        """Plain-dict form used by the API schema and JSON snapshots."""
-        return {
+        """Plain-dict form used by the API schema and JSON snapshots.
+        ``population`` only when it is set: the response answers null."""
+        result: Dict[str, Any] = {
             "chi2": self.chi2,
             "p_value": self.p_value,
             "warning": self.warning,
             "expected": dict(self.expected),
             "observed": dict(self.observed),
         }
+        if self.population is not None:
+            result["population"] = self.population
+        return result
 
 
 def compute_srm(
@@ -151,11 +173,14 @@ def compute_srm_for_experiment(
     db: Session,
     experiment_id: UUID,
     threshold: float = SRM_P_VALUE_THRESHOLD,
+    activation: Optional[str] = None,
 ) -> Optional[SRMResult]:
     """Run the SRM test on an experiment's variants and assignment rows.
 
     Reads ``Variant.traffic_allocation`` (0-100) and counts ``Assignment``
-    rows per variant.
+    rows per variant.  With ``activation``, the experiment's activation event
+    (``event_matching.activation_event``), the users who sent it are tested
+    too, and the answer is ``shown_srm``'s.
 
     Returns:
         ``None`` when the test is undefined (see :func:`compute_srm`) **or
@@ -204,18 +229,54 @@ def compute_srm_for_experiment(
     )
     observed = {str(variant_id): int(count) for variant_id, count in count_rows}
 
-    return compute_srm(observed, allocations, threshold=threshold)
+    assigned = compute_srm(observed, allocations, threshold=threshold)
+    if activation is None:
+        return assigned
+    from backend.app.services.event_matching import activated_counts
+
+    activated = compute_srm(
+        activated_counts(db, experiment_id, activation),
+        allocations,
+        threshold=threshold,
+    )
+    return shown_srm(assigned, activated)
 
 
-def sample_ratio_check(db: Session, experiment_id: UUID) -> Optional[Dict[str, Any]]:
+def _of(result: SRMResult, population: str) -> SRMResult:
+    """``result`` with its ``population``."""
+    return SRMResult(**{**vars(result), "population": population})
+
+
+def shown_srm(
+    assigned: Optional[SRMResult], activated: Optional[SRMResult]
+) -> Optional[SRMResult]:
+    """The one check an experiment with an activation event answers, its
+    ``population`` set: the assigned users' when it warns or when nobody has
+    activated yet, else the activated users'.  So ``warning`` is set when
+    either check's is."""
+    if assigned is not None:
+        assigned = _of(assigned, ASSIGNED)
+        if assigned.warning or activated is None:
+            return assigned
+    return None if activated is None else _of(activated, ACTIVATED)
+
+
+def sample_ratio_check(
+    db: Session, experiment_id: UUID, activation: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
     """The SRM test for an experiment as a plain dict, or ``None``.
+    ``activation`` is its activation event, if it has one.
 
     ``None`` when the test is undefined (see :func:`compute_srm_for_experiment`)
     or when it, or reading its result, raised: a failed check is logged and
     must never turn a results computation into an error, so it fails open.
     """
     try:
-        result = compute_srm_for_experiment(db, experiment_id)
+        result = (
+            compute_srm_for_experiment(db, experiment_id)
+            if activation is None
+            else compute_srm_for_experiment(db, experiment_id, activation=activation)
+        )
     except Exception as exc:
         logger.warning("SRM check failed for experiment %s: %s", experiment_id, exc)
         try:
@@ -246,6 +307,24 @@ SRM_RECOMMENDATION_REASON: str = (
     "cannot be trusted until the cause is found."
 )
 
+#: The same, when it is the activated users' split that does not match.
+SRM_ACTIVATED_RECOMMENDATION_REASON: str = (
+    "Sample-ratio mismatch among the activated users: the split of the users "
+    "who sent the activation event does not match the configured traffic "
+    "allocation (p = {p_value:.2g}). A variant may have changed who sends it, "
+    "so these results cannot be trusted until the cause is found."
+)
+
+
+def mismatch_reason(srm: Mapping[str, Any]) -> str:
+    """The sentence of a failed check, naming the population it is of."""
+    reason = (
+        SRM_ACTIVATED_RECOMMENDATION_REASON
+        if srm.get("population") == ACTIVATED
+        else SRM_RECOMMENDATION_REASON
+    )
+    return reason.format(p_value=float(srm["p_value"]))
+
 
 def recommendation_under_srm(
     summary: Mapping[str, Any], srm: Optional[Mapping[str, Any]]
@@ -255,7 +334,7 @@ def recommendation_under_srm(
     When ``srm`` is present and its ``warning`` is set, the randomisation is
     broken and no recommendation from the numbers stands, not even
     ``CONTINUE_TESTING`` (more data does not repair it): the answer is
-    ``INCONCLUSIVE`` with :data:`SRM_RECOMMENDATION_REASON`.  ``has_winner``
+    ``INCONCLUSIVE`` with :func:`mismatch_reason`'s sentence.  ``has_winner``
     and ``winning_variant_id`` are left alone; they describe significance.
 
     A ``None`` check (a bandit, fewer than two variants, no assignments, or
@@ -271,7 +350,5 @@ def recommendation_under_srm(
         return current
     return {
         "recommendation": SRM_RECOMMENDATION,
-        "recommendation_reason": SRM_RECOMMENDATION_REASON.format(
-            p_value=float(srm["p_value"])
-        ),
+        "recommendation_reason": mismatch_reason(srm),
     }

@@ -80,10 +80,15 @@ from backend.app.services.cache import CacheService
 from backend.app.services.dimensional_analysis_service import DimensionalAnalysisService
 from backend.app.services.event_matching import (
     CovariateHistory,
+    activated_counts,
+    activated_starts,
+    activation_event,
     assignment_times,
     converting_user_ids,
     covariate_history,
     metric_events,
+    one_population,
+    refuse_activation,
 )
 from backend.app.services.mean_arms import (
     PreparedMeanArms,
@@ -336,6 +341,9 @@ def _compute_dimensional_breakdown(
     # first (AnalysisService orders the metrics); with no metric row, the
     # legacy event_type = 'conversion' convention (event_matching.py).
     experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
+    # The rows are every assigned user: an experiment with an activation event
+    # is refused (#2599).
+    refuse_activation(experiment)
     metrics = AnalysisService._ordered_metrics(experiment) if experiment else []
     # Classified before its events are read: a kind that is neither a mean nor
     # a proportion is refused (MetricKindRefused).
@@ -548,6 +556,7 @@ def _breakdown_response(
 
 
 @router.get("/{experiment_id}", response_model=ExperimentResultsResponse)
+@one_population()
 def get_experiment_results(
     experiment_id: UUID,
     confidence_level: Optional[float] = Query(
@@ -609,6 +618,9 @@ def get_experiment_results(
     if breakdown and "\x00" in breakdown:
         # Refused before the cache: the database driver cannot bind it.
         raise HTTPException(status_code=400, detail=NUL_IN_DIMENSION)
+    if breakdown:
+        # Before the results are computed: 422 (_compute_dimensional_breakdown).
+        refuse_activation(experiment)
     try:
         stored = resolve_analysis_settings(experiment)
         settings = resolve_analysis_settings(
@@ -719,6 +731,7 @@ def get_experiment_results(
             breakdown=breakdown_response,
             bayesian_results=result.get("bayesian_results"),
             srm=srm_response,
+            activation=result.get("activation"),
         )
     except MetricKindRefused:
         raise
@@ -823,6 +836,7 @@ def daily_mean_busy() -> HTTPException:
     response_model=DailyResultsResponse,
     responses={503: {"description": DAILY_MEAN_BUSY_RESPONSE}},
 )
+@one_population()
 def get_experiment_daily_results(
     experiment_id: UUID,
     metric_id: Optional[UUID] = Query(default=None),
@@ -1167,6 +1181,7 @@ def _guide_only_reasons(experiment: Experiment) -> List[str]:
 
 
 @router.get("/{experiment_id}/sample-size", response_model=SampleSizeResult)
+@one_population()
 def get_sample_size_status(
     experiment_id: UUID,
     baseline_conversion_rate: Optional[float] = Query(
@@ -1348,14 +1363,20 @@ def get_sample_size_status(
         if correction_method != "none":
             alpha = alpha / comparisons
 
-        # Assignments per variant, counted as the results count them.
-        counts = dict(
-            db.query(Assignment.variant_id, sqla_func.count(Assignment.id))
-            .filter(Assignment.experiment_id == experiment.id)
-            .group_by(Assignment.variant_id)
-            .all()
-        )
-        per_variant = {str(v.id): int(counts.get(v.id, 0) or 0) for v in variants}
+        # Assignments per variant, counted as the results count them: with an
+        # activation event, the activated users (#2599).
+        activation = activation_event(experiment)
+        if activation is not None:
+            activated = activated_counts(db, experiment.id, activation)
+            per_variant = {str(v.id): activated.get(str(v.id), 0) for v in variants}
+        else:
+            counts = dict(
+                db.query(Assignment.variant_id, sqla_func.count(Assignment.id))
+                .filter(Assignment.experiment_id == experiment.id)
+                .group_by(Assignment.variant_id)
+                .all()
+            )
+            per_variant = {str(v.id): int(counts.get(v.id, 0) or 0) for v in variants}
         current = min(per_variant.values()) if per_variant else 0
 
         control = next((v for v in variants if v.is_control), None)
@@ -1614,8 +1635,14 @@ def _get_sequential_data(
         return (0, 0, 0, 0)
 
     primary_metric = _sequential_metric(experiment)
+    activation = activation_event(experiment)
 
     def _count_assignments(variant_id):
+        if activation is not None:
+            # The users /results counts: those who activated (#2599).
+            return activated_counts(db, experiment.id, activation).get(
+                str(variant_id), 0
+            )
         return (
             db.query(func.count(Assignment.id))
             .filter(
@@ -1679,7 +1706,7 @@ def _sequential_ratio_arms(
 ) -> Optional[PreparedRatioArms]:
     """The control's and the treatment's totals of a ratio metric (#2599),
     read by ``prepare_ratio_arms`` as ``/results`` reads them, for every
-    user assigned to each. None when the experiment has no control or no
+    user it counts in each. None when the experiment has no control or no
     treatment: there is nothing to compare."""
     control_variant, treatment_variant = _sequential_variants(experiment)
     if not control_variant or not treatment_variant:
@@ -1690,7 +1717,7 @@ def _sequential_ratio_arms(
             "variant_id": variant.id,
             "variant_name": variant.name,
             "is_control": is_control,
-            "sample_size": service._assignment_count(experiment.id, variant.id),
+            "sample_size": service._population_count(experiment, variant.id),
         }
         for variant, is_control in (
             (control_variant, True),
@@ -1742,6 +1769,7 @@ def _compute_sequential_response(
     return _sequential_analysis(experiment, db, alpha)[0]
 
 
+@one_population()
 def _sequential_analysis(
     experiment: Experiment, db: Session, alpha: Optional[float]
 ) -> Tuple[SequentialTestingResponse, Optional[ConfidenceSequence]]:
@@ -2132,6 +2160,7 @@ def _cuped_reason_rows(
     ]
 
 
+@one_population()
 def get_cuped_results_data(
     experiment_id: UUID,
     db: Session,
@@ -2150,6 +2179,10 @@ def get_cuped_results_data(
     reads it, capped when the experiment stores winsorization, and ``X`` is
     read by the covariate metric's type (``mean_arms.prepare_cuped_mean_arms``).
     The estimate is ``cuped_metric_result``, from per-arm sums.
+
+    With an activation event (#2599) the users are those who sent it and
+    ``Y`` counts from their activation, as in ``/results``; ``X`` is still read
+    in the window before each user's assignment, which no variant can change.
 
     The method comes from the experiment's ``variance_reduction_config``, and
     the confidence level and correction from its stored settings
@@ -2223,6 +2256,15 @@ def _cuped_rows(
     method = config.method
     treatments = [v for v in experiment.variants if not v.is_control]
     users_by_variant = assignment_times(db, experiment.id)
+    activation = activation_event(experiment)
+    if activation is not None:
+        # The users the results count. Their times stay the assignments', which
+        # the covariate's window ends at.
+        activated = activated_starts(db, experiment.id, activation)
+        users_by_variant = {
+            variant_id: {user: at for user, at in users.items() if user in activated}
+            for variant_id, users in users_by_variant.items()
+        }
     sizes = {
         str(v.id): len(users_by_variant.get(str(v.id), {})) for v in experiment.variants
     }
@@ -2846,6 +2888,9 @@ def get_segment_results(
                 }
             ],
         )
+    # A segment's results count every assigned member: refused (422) for an
+    # experiment with an activation event, before the slot is taken (#2599).
+    refuse_activation(experiment)
     # Raised outside the failure mapping below: a busy slot is a 503 with
     # Retry-After, never a 500, and logs no traceback.
     if not segment_results_service.COMPUTE_SLOT.acquire(blocking=False):

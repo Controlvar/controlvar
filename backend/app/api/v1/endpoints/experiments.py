@@ -139,6 +139,7 @@ from backend.app.services.metric_definition import (
     WINDOW_FIELDS,
     as_it_will_be_stored,
     definition_lost,
+    every_event,
     holds_a_new_setting,
 )
 from backend.app.services.metric_definition import windows as metric_windows
@@ -202,9 +203,11 @@ COVERAGE_EDITABLE_STATUSES = frozenset(
 #: each switch with its config (#848), a visual experiment's pages and goals
 #: (#1545), how traffic is allocated (#2532): a switch between a fixed
 #: split and a bandit changes who sees what, and a bandit's results carry no
-#: sample-ratio check; and the decision criteria the results are decided
-#: from (#2598). ``balance_within`` precedes #848's five, and
-#: ``visual_config``, ``optimization_type`` then the decision criteria come
+#: sample-ratio check; the decision criteria the results are decided
+#: from (#2598); and the activation event, which decides whom they count
+#: (#2599). ``balance_within`` precedes #848's five, and
+#: ``visual_config``, ``optimization_type``, the decision criteria then the
+#: activation event come
 #: after them, each appended last when it was fixed, so a request this check
 #: refused before keeps the field its detail names. ``start_date`` and
 #: ``end_date`` are not fields of ``ExperimentUpdate``, so the schema drops
@@ -227,6 +230,7 @@ FIXED_AFTER_DRAFT = (
     "visual_config",
     "optimization_type",
     "decision_criteria",
+    "activation_event_name",
 )
 
 #: An experiment's status changes only through the lifecycle endpoints, which
@@ -955,6 +959,102 @@ def _refuse_rope_update(
         raise _rope_refusal(problem)
 
 
+#: The 422 for an activation event on a bandit experiment (#2599): a bandit
+#: allocates by every user it assigned.
+ACTIVATION_ON_BANDIT = (
+    "A bandit experiment cannot have an activation event. Send "
+    "activation_event_name: null with the bandit, or keep optimization_type "
+    "fixed."
+)
+
+
+def _activation_is_a_metric_event(metric_name: Any) -> str:
+    """The 422 for an activation event that a metric counts (#2599)."""
+    return (
+        f'activation_event_name is an event the metric "{metric_name}" counts, '
+        "so the results would count only users who had already sent it. Use an "
+        "event no metric of the experiment counts."
+    )
+
+
+def _activation_problem(
+    event_name: Optional[str], optimization_type: Any, metrics: Any
+) -> Optional[str]:
+    """Why *event_name* cannot be the activation event of an experiment with
+    *optimization_type* and *metrics* (as stored, or as they will be: #2599),
+    or None: a bandit, or an event that one of the metrics counts (a ratio's
+    numerator or denominator and every step of a funnel included), named by
+    the first metric that does."""
+    if event_name is None:
+        return None
+    if _is_bandit(optimization_type):
+        return ACTIVATION_ON_BANDIT
+    for metric in metrics:
+        if event_name in every_event(metric):
+            return _activation_is_a_metric_event(getattr(metric, "name", None))
+    return None
+
+
+def _activation_refusal(loc: List[Any], message: str) -> HTTPException:
+    """The 422 for an activation event that cannot be set (#2599), at *loc*."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[{"loc": ["body", *loc], "msg": message, "type": "value_error"}],
+    )
+
+
+def _refuse_activation_create(experiment_in: ExperimentCreate) -> None:
+    """Refuse a new experiment whose activation event cannot be set
+    (``_activation_problem``): 422 at ``activation_event_name``."""
+    problem = _activation_problem(
+        experiment_in.activation_event_name,
+        experiment_in.optimization_type,
+        [
+            SimpleNamespace(**as_it_will_be_stored(metric, None))
+            for metric in experiment_in.metrics or []
+        ],
+    )
+    if problem is not None:
+        raise _activation_refusal(["activation_event_name"], problem)
+
+
+def _refuse_activation_update(
+    experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent: set
+) -> None:
+    """Refuse an update whose result has an activation event it cannot have
+    (``_activation_problem``), in either order: the event sent to a bandit or
+    beside a metric that counts it, or a bandit or such a metric sent to an
+    experiment with the event stored. The result is what the request sent,
+    and what is stored for what it left out. Only a request that sends one of
+    the three fields is judged; all three are in ``FIXED_AFTER_DRAFT``, whose
+    400 comes first outside draft. The 422 is at ``activation_event_name``
+    when it was sent, else at the field that was."""
+    if not fields_sent & {"activation_event_name", "optimization_type", "metrics"}:
+        return
+    if "activation_event_name" in fields_sent:
+        event_name = experiment_in.activation_event_name
+    else:
+        event_name = experiment.activation_event_name
+    if "optimization_type" in fields_sent:
+        optimization_type = experiment_in.optimization_type
+    else:
+        optimization_type = experiment.optimization_type
+    problem = _activation_problem(
+        event_name,
+        optimization_type,
+        _metrics_as_stored(experiment, experiment_in, fields_sent),
+    )
+    if problem is None:
+        return
+    if "activation_event_name" in fields_sent:
+        loc = "activation_event_name"
+    elif problem == ACTIVATION_ON_BANDIT and "optimization_type" in fields_sent:
+        loc = "optimization_type"
+    else:
+        loc = "metrics" if "metrics" in fields_sent else "activation_event_name"
+    raise _activation_refusal([loc], problem)
+
+
 def _end_transaction_on_refusal(db: Session) -> None:
     """Roll *db* back as a 4xx is raised, so a row read for update is freed at
     once (#1545). Defence in depth: with production's async ``get_db``,
@@ -1345,6 +1445,11 @@ async def create_experiment(
     null, the experiment has none. A key it leaves out is stored with its
     default (`GET /api/v1/experiments/decision-defaults`).
 
+    `activation_event_name` (beta) makes the results count only the assigned
+    users who sent that event, from their first one. It is refused with 422
+    on a bandit experiment, and when a metric of the experiment counts the
+    same event.
+
     Returns:
         ExperimentResponse: The created experiment
 
@@ -1383,6 +1488,9 @@ async def create_experiment(
     # Nor a ROPE on a lead that holds a new setting (#2599); an absolute
     # target on one is the criteria's refusal above.
     _refuse_rope_create(experiment_in)
+
+    # Nor an activation event on a bandit, or one that a metric counts (#2599).
+    _refuse_activation_create(experiment_in)
 
     # Every segment the rules name exists and is active (#440).
     refuse_unusable_segments(db, experiment_in.targeting_rules)
@@ -1697,6 +1805,11 @@ async def update_experiment(
       that includes it is refused, even when the value equals the stored one
       or is null. A request that sends it clears the experiment's cached
       results.
+    - `activation_event_name` (beta): if experiment is in DRAFT status, for
+      every role including superusers; null removes it. Outside DRAFT a
+      request that includes it is refused, even when the value equals the
+      stored one or is null. A request that sends it clears the experiment's
+      cached results.
     - Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,
       for every role including superusers. On a PAUSED experiment it must be
       the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED
@@ -1978,6 +2091,10 @@ async def _apply_experiment_update(
         # stored (#2599); an absolute target on one is the criteria's above.
         _refuse_rope_update(experiment, experiment_in, fields_sent)
 
+        # Nor an activation event on a bandit, or one that a metric counts,
+        # the metrics judged as stored (#2599).
+        _refuse_activation_update(experiment, experiment_in, fields_sent)
+
         # Every segment a draft is set to balance within exists and is
         # active (#448).
         if "balance_within" in fields_sent:
@@ -2060,9 +2177,10 @@ async def _apply_experiment_update(
         )
 
         await _invalidate_experiment_cache(cache_control, experiment_id)
-        # A cached answer was computed with the old metrics, or decided from
-        # the old criteria (#2598): none of the keys names either.
-        if fields_sent & {"metrics", "decision_criteria"}:
+        # A cached answer was computed with the old metrics, decided from the
+        # old criteria (#2598), or counted other users (#2599): none of the
+        # keys names any of the three.
+        if fields_sent & {"metrics", "decision_criteria", "activation_event_name"}:
             await _invalidate_computed_results(cache_control, experiment_id)
 
         # Handle the response with compatibility
@@ -3230,8 +3348,9 @@ async def clone_experiment(
     - Have the same variants, metrics, and configuration as the original
     - Have its CUPED covariate (`variance_reduction_config.covariate_metric_id`)
       on its own copy of the metric the original's names
-    - Have the original's decision criteria (beta) and `optimization_type`
-      as stored; the request takes no body, so neither can be changed here
+    - Have the original's decision criteria (beta), activation event (beta)
+      and `optimization_type` as stored; the request takes no body, so none
+      can be changed here
     - Have the current user as the owner
 
     This is useful for creating variations of existing experiments or repeating

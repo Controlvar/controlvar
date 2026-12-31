@@ -214,6 +214,40 @@ RESERVED_EVENT_NAME_REFUSED = (
 )
 
 
+#: The same, for the experiment's activation event.
+RESERVED_ACTIVATION_EVENT_REFUSED = (
+    f"activation_event_name must not start with the reserved prefix "
+    f"'{RESERVED_EVENT_NAME_PREFIX}'."
+)
+#: An experiment's activation event (#2599, beta), on the request and the
+#: response.
+ACTIVATION_EVENT_DESCRIPTION = (
+    "Beta.  The experiment's activation event: an event name of 1 to 100 "
+    "characters.  With one, the results count only the assigned users who "
+    "sent it, each from their first one at or after their assignment: events "
+    "before it do not count, and a metric's delay and conversion window start "
+    "there.  The sample-ratio check runs on the assigned and on the activated "
+    "users.  Guardrails still read every assigned user, and segments, "
+    "breakdowns, balanced groups and interactions refuse the experiment "
+    "(unavailable_reason activation_event_not_applied).  It must be sent "
+    "before a user can see what the variants change: when a variant changes "
+    "who sends it, the activated users of the variants are no longer alike.  "
+    "It cannot be an event one of the experiment's metrics counts, start with "
+    "the reserved prefix, or be set on a bandit experiment, and it cannot be "
+    "changed once the experiment leaves draft."
+)
+
+
+def _checked_activation_event(value: Any, info: ValidationInfo) -> Any:
+    """An activation event the database cannot store, or with the tracking
+    API's reserved prefix, which no tracked event can carry, answers 422 at
+    the field."""
+    value = _refuse_unstorable_text(value, info)
+    if isinstance(value, str) and value.startswith(RESERVED_EVENT_NAME_PREFIX):
+        raise PydanticCustomError("value_error", RESERVED_ACTIVATION_EVENT_REFUSED)
+    return value
+
+
 def refuse_reserved_event_name(value: Any) -> Any:
     """A metric's event name that starts with the reserved prefix answers 422
     at the field (``RESERVED_EVENT_NAME_REFUSED``)."""
@@ -1173,6 +1207,16 @@ class ExperimentCreate(ExperimentBase):
         "as they do without them.",
     )
 
+    # #2599: whom the results count. The create route refuses it beside a
+    # bandit or a metric that counts the same event.
+    activation_event_name: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description=ACTIVATION_EVENT_DESCRIPTION
+        + "  Left out or null: the results count every assigned user.",
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -1240,6 +1284,14 @@ class ExperimentCreate(ExperimentBase):
             }
         }
     )
+
+    @field_validator("activation_event_name", mode="before")
+    @classmethod
+    def refuse_an_activation_event_that_cannot_be(
+        cls, value: Any, info: ValidationInfo
+    ) -> Any:
+        """``_checked_activation_event`` (#2599)."""
+        return _checked_activation_event(value, info)
 
     @field_validator("targeting_rules")
     @classmethod
@@ -1544,6 +1596,16 @@ class ExperimentUpdate(BaseModel):
         "while the experiment is a draft.",
     )
 
+    # #2599: draft only (FIXED_AFTER_DRAFT); null removes it. The update route
+    # judges it with the experiment as it would be stored.
+    activation_event_name: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description=ACTIVATION_EVENT_DESCRIPTION
+        + "  Left out, it is not changed; null removes it.",
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -1573,6 +1635,14 @@ class ExperimentUpdate(BaseModel):
         if value is None:
             return value
         return checked_coverage(value)
+
+    @field_validator("activation_event_name", mode="before")
+    @classmethod
+    def refuse_an_activation_event_that_cannot_be(
+        cls, value: Any, info: ValidationInfo
+    ) -> Any:
+        """As on a create (#2599)."""
+        return _checked_activation_event(value, info)
 
     @field_validator("schedule", mode="before")
     @classmethod
@@ -1818,6 +1888,13 @@ class ExperimentResponse(BaseModel):
             '`{"target_effect": null | {"kind", "value"}, "min_runtime_days"}`, '
             "or null when it has none."
         ),
+    )
+
+    # #2599: echoed as stored, for the same reason.
+    activation_event_name: Optional[str] = Field(
+        None,
+        description=ACTIVATION_EVENT_DESCRIPTION
+        + "  null when the experiment has none.",
     )
 
     model_config = ConfigDict(from_attributes=True)

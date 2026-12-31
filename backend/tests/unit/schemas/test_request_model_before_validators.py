@@ -121,8 +121,8 @@ FULL_MODEL_COUNT = 169
 #: update and test-before-save bodies.
 #: #2599 added 1 to both: a ratio side's event_name (RatioSide), then 1 more
 #: to both: a funnel's steps (FunnelDefinition).
-CORE_BEFORE_COUNT = 135
-FULL_BEFORE_COUNT = 145
+CORE_BEFORE_COUNT = 137
+FULL_BEFORE_COUNT = 147
 
 PROBES = ({}, [], False, None)
 

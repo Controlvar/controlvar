@@ -26,8 +26,15 @@ the response (an experiment's metric's and a library metric's), the copied
 field, the audit's library value and the request's definition the
 experiment service hands to ``metric_definition.store``. #2599's P3 adds the
 funnel type and its sentence, taken out with the ratio's; its steps are the
-same ``definition``. Without them no request
-can set a column and no answer carries one. Two files keep naming them:
+same ``definition``. This release (#2599) also reads and writes the activation event: its
+request and response fields and their checks, the field a clone copies and
+the answer's, the audit's value, and the experiment routes' refusals, their
+calls, its place among the fields fixed after draft and the cached results a
+change of it clears. Without them no request
+can set a column and no answer carries one. ``services/event_matching.py``
+keeps naming the activation event (``LEFT``): it reads it with a default, so
+on the copy, whose model has none, every experiment is without one and every
+reader counts every assigned user. Two files keep naming the metric columns:
 ``LEFT``, ``services/metric_definition.py``, which reads and writes them only
 with a default (``getattr(row, name, None)``, and assigning attributes on a
 new row), and ``services/library_metric_service.py``, which reads a library
@@ -122,6 +129,39 @@ ADDED = {
     # audit lists, the retention type. #2599's P2b: the ratio type and its
     # definition, on the request and the response.
     ("schemas", "experiment.py"): (
+        # #2599: the activation event's descriptions and check, its
+        # field on the create, the update and the answer, and the two
+        # validators.
+        re.compile(
+            r"(?ms)^#: The same, for the experiment's activation event\.\n.*?"
+            r"^        raise PydanticCustomError\("
+            r'"value_error", RESERVED_ACTIVATION_EVENT_REFUSED\)\n'
+            r"    return value\n\n\n"
+        ),
+        re.compile(
+            r"(?ms)^    # #2599: whom the results count\. The create route.*?"
+            r"^    activation_event_name: .*?^    \)\n\n"
+        ),
+        re.compile(
+            r"(?ms)^    # #2599: draft only \(FIXED_AFTER_DRAFT\); null removes it\."
+            r".*?^    activation_event_name: .*?^    \)\n\n"
+        ),
+        re.compile(
+            r"(?ms)^    # #2599: echoed as stored, for the same reason\.\n"
+            r"    activation_event_name: .*?^    \)\n\n"
+        ),
+        re.compile(
+            r'(?ms)^    @field_validator\("activation_event_name", mode="before"\)\n'
+            r"(?:(?!^    @field_validator).)*?"
+            r"^        \"\"\"``_checked_activation_event`` \(#2599\)\.\"\"\"\n"
+            r"        return _checked_activation_event\(value, info\)\n\n"
+        ),
+        re.compile(
+            r'(?ms)^    @field_validator\("activation_event_name", mode="before"\)\n'
+            r"(?:(?!^    @field_validator).)*?"
+            r"^        \"\"\"As on a create \(#2599\)\.\"\"\"\n"
+            r"        return _checked_activation_event\(value, info\)\n\n"
+        ),
         re.compile(
             r'(?m)^    # #2599: stored as a conversion with kind "retention" '
             r"\(metric_definition\)\n"
@@ -260,11 +300,55 @@ ADDED = {
         re.compile(
             r'(?m)^    EntityType\.LIBRARY_METRIC: \{"definition": public_definition\},\n'
         ),
+        # #2599: the activation event as a value.
+        re.compile(
+            r"(?m)^        # #2599 \(beta\): the event that decides which users "
+            r"the results count, a\n        # name [^\n]*\n"
+            r'        "activation_event_name",\n'
+        ),
+    ),
+    # #2599: the experiment routes.
+    ("api", "v1", "endpoints", "experiments.py"): (
+        re.compile(r'(?m)^    "activation_event_name",\n(?=\)\n)'),
+        re.compile(
+            r"(?ms)^#: The 422 for an activation event on a bandit experiment "
+            r"\(#2599\).*?(?=^def _end_transaction_on_refusal\()"
+        ),
+        re.compile(
+            r"(?m)^    # Nor an activation event on a bandit, or one that a metric "
+            r"counts \(#2599\)\.\n"
+            r"    _refuse_activation_create\(experiment_in\)\n\n"
+        ),
+        re.compile(
+            r"(?m)^        # Nor an activation event on a bandit, or one that a "
+            r"metric counts,\n        # the metrics judged as stored \(#2599\)\.\n"
+            r"        _refuse_activation_update"
+            r"\(experiment, experiment_in, fields_sent\)\n\n"
+        ),
+        re.compile(r'(?m), "activation_event_name"(?=\}:$)'),
+        re.compile(
+            r"(?ms)^    `activation_event_name` \(beta\) makes the results count.*?"
+            r"^    same event\.\n\n"
+        ),
+        re.compile(
+            r"(?ms)^    - `activation_event_name` \(beta\): if experiment is in "
+            r"DRAFT.*?^      cached results\.\n"
+        ),
     ),
     # #2599's P2b: a request's ratio definition, handed to store.
     ("services", "experiment_service.py"): (
         re.compile(r'(?m)^    definition = metric_data\.pop\("definition", None\)\n'),
         re.compile(r"(?m)^        definition=definition,\n"),
+        # #2599: the field a clone copies, and the answer's.
+        re.compile(
+            r"(?m)^    # #2599: a clone counts the same users as its source\.\n"
+            r'    "activation_event_name",\n'
+        ),
+        re.compile(
+            r"(?m)^            # #2599: the activation event as stored, or None\.\n"
+            r'            "activation_event_name": '
+            r"experiment\.activation_event_name,\n"
+        ),
     ),
     # The placeholder test: the release before has none, so it reads a
     # stored placeholder as the plain event name it is (REPLACEMENTS).
@@ -294,6 +378,12 @@ REPLACEMENTS = {
     ),
     ("schemas", "experiment.py"): (
         "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
         '    "user with none counts as 0."\n',
         "",
         "",
@@ -318,7 +408,11 @@ REPLACEMENTS = {
     ),
 }
 #: The files of the copy that may still name a column (see the docstring).
-LEFT = {"services/metric_definition.py", "services/library_metric_service.py"}
+LEFT = {
+    "services/metric_definition.py",
+    "services/library_metric_service.py",
+    "services/event_matching.py",
+}
 #: The deferral of the activation event, one line of each hot path's tuple.
 DEFERRED = re.compile(
     r"(?m)^    defer\(Experiment\.activation_event_name, raiseload=True\),\n"

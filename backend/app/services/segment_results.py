@@ -82,6 +82,7 @@ from backend.app.services.event_matching import (
     converter_pairs_any,
     converting_user_ids,
     metric_events,
+    refuse_activation,
     windowed,
 )
 from backend.app.services.mean_arms import prepare_mean_arms
@@ -363,7 +364,8 @@ def segment_results(
 
     Raises ``ValueError`` for an experiment that does not exist or, when it
     has a metric, has no control variant (the route's 404, as on
-    ``GET /results/{id}``).
+    ``GET /results/{id}``), and ``MetricKindRefused`` for one with an
+    activation event (#2599), which a segment does not apply.
     """
     experiment = (
         db.query(Experiment)
@@ -376,6 +378,7 @@ def segment_results(
     )
     if not experiment:
         raise ValueError(f"Experiment {experiment_id} not found")
+    refuse_activation(experiment)
 
     confidence_level, correction_method = resolve_analysis_settings(
         experiment, confidence_level, correction_method

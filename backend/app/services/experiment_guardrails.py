@@ -560,7 +560,7 @@ def newest_event_at(
         db.query(func.max(Event.updated_at))
         .filter(
             Event.experiment_id == experiment_id,
-            metric_event_filter(metric_events(metric)),
+            metric_event_filter(metric_events(metric, all_assigned=True)),
         )
         .scalar()
     )
@@ -581,10 +581,16 @@ def measure(
     """The guardrail's check on the arms as the results read them, and the
     newest matching event it was given. The metric is classified before its
     events are read: a kind that is neither a mean nor a proportion raises
-    ``MetricKindRefused``, and the pass records it as ``check_failed``."""
+    ``MetricKindRefused``, and the pass records it as ``check_failed``.
+
+    Every assigned user is read, also in an experiment with an activation
+    event (#2599), whose results count only the users who sent it: a guardrail
+    protects everybody assigned."""
     as_mean = analysed_as_mean(metric)
     analysis = AnalysisService(db)
-    rows = analysis.calculate_metric_results(experiment, metric)["variant_results"]
+    rows = analysis.calculate_metric_results(experiment, metric, all_assigned=True)[
+        "variant_results"
+    ]
     newest = newest_event_at(db, experiment.id, metric, current_time)
     settings = {
         "lower_is_better": bool(metric.lower_is_better),
@@ -595,7 +601,8 @@ def measure(
     }
     if as_mean:
         check = check_mean_arms(
-            prepare_mean_arms(analysis, experiment, metric, rows), **settings
+            prepare_mean_arms(analysis, experiment, metric, rows, all_assigned=True),
+            **settings,
         )
     else:
         check = check_conversion_arms(

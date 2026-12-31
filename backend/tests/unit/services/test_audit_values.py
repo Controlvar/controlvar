@@ -224,6 +224,21 @@ def test_every_feature_flag_column_is_classified():
     )
 
 
+@pytest.mark.regression
+def test_the_activation_event_is_recorded_as_a_value():
+    """#2599: whom the results count. An update's entry holds the old and the
+    new event, as it holds the decision criteria."""
+    fields = AUDIT_VALUE_FIELDS[EntityType.EXPERIMENT]
+    assert {"activation_event_name", "decision_criteria"} <= set(fields)
+    assert "activation_event_name" not in AUDIT_NAME_ONLY_FIELDS[EntityType.EXPERIMENT]
+    row = Experiment(id=uuid4(), name="e", activation_event_name="cart_view")
+    before = audit_snapshot(EntityType.EXPERIMENT, row)
+    row.activation_event_name = "page_view"
+    old, new = audit_changes(before, audit_snapshot(EntityType.EXPERIMENT, row))
+    assert old == {"activation_event_name": "cart_view"}
+    assert new == {"activation_event_name": "page_view"}
+
+
 #: The variant and metric columns a design save's entry does not compare, each
 #: with its reason (#1782). Every column of the two tables is compared by a
 #: member of ``AUDIT_NAME_ONLY_ROWS`` or listed here, so a new column cannot be

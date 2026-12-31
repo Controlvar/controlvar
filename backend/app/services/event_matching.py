@@ -70,10 +70,28 @@ metric's own windows (``ratio_arms`` reads them).
 ``MetricEvents`` per step, each with the metric's own windows, and
 ``funnel_users`` how many of them each user did in order. An event dated
 before its user's assignment never counts, with a window or without one.
+
+**An experiment's activation event** (#2599,
+``Experiment.activation_event_name``): with one, the experiment's results count
+only the assigned users who sent it, each from their first one at or after
+their assignment (``activated_starts``, the one place that decides who is in
+the population and from when). That moment takes the assignment's place in
+every rule above: a metric's events before it never count, with a window or
+without one, and a delay, a conversion window and retention start there; a
+lookback is still placed at ``E``. ``metric_events``, ``ratio_events`` and
+``funnel_events`` carry the experiment's activation event with the metric's
+events, so a numerator read through them is of that population, and a
+denominator is ``activated_counts``. An experiment guardrail reads every
+assigned user (``all_assigned=True``), and a view that does not apply an
+activation event refuses the experiment (``refuse_activation``) before it
+reads anything. With no activation event every reader runs the statements it
+ran before.
 """
 
 import logging
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from itertools import groupby
@@ -83,6 +101,7 @@ from typing import (
     Callable,
     Dict,
     Iterable,
+    Iterator,
     List,
     Mapping,
     NamedTuple,
@@ -137,7 +156,10 @@ class MetricEvents:
     window has closed by ``until``.  ``until`` is when the experiment's
     counting stopped (naive UTC), which a lookback and retention place their
     window against; it is not compared, so two reads of one metric in one
-    computation are the same key.  Anything else is refused here.
+    computation are the same key.  ``activation`` is the experiment's
+    activation event (#2599), or ``None``: with one, only the users who sent it
+    count, from their first one (``activated_starts``).  Anything else is
+    refused here.
     """
 
     event_name: str
@@ -146,6 +168,7 @@ class MetricEvents:
     lookback: Optional[int] = None
     retention: bool = False
     until: Optional[datetime] = field(default=None, compare=False)
+    activation: Optional[str] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.event_name, str) or not self.event_name:
@@ -166,9 +189,32 @@ class MetricEvents:
             raise ValueError("retention needs a delay and a window")
         if (self.lookback is not None or self.retention) and self.until is None:
             raise ValueError("a lookback and retention need until")
+        if self.activation is not None and (
+            not isinstance(self.activation, str) or not self.activation
+        ):
+            raise ValueError("activation must be None or an event name")
 
 
-def metric_events(metric: Any, at: Optional[datetime] = None) -> Optional[MetricEvents]:
+def activation_event(experiment: Any) -> Optional[str]:
+    """The experiment's activation event (#2599), or ``None`` without one (also
+    for no experiment, and for a test double's attribute)."""
+    name = getattr(experiment, "activation_event_name", None)
+    return name if isinstance(name, str) and name else None
+
+
+def refuse_activation(experiment: Any) -> None:
+    """Refuse an experiment with an activation event, for a view that does not
+    apply one: ``MetricKindRefused`` with ``ACTIVATION_NOT_APPLIED``, which a
+    route answers 422. Called before anything is read, so such a view never
+    answers numbers over every assigned user beside results over the
+    activated ones."""
+    if activation_event(experiment) is not None:
+        raise MetricKindRefused.activation_not_applied()
+
+
+def metric_events(
+    metric: Any, at: Optional[datetime] = None, *, all_assigned: bool = False
+) -> Optional[MetricEvents]:
     """
     The events ``metric`` counts, or ``None`` when it names no event.
 
@@ -189,9 +235,18 @@ def metric_events(metric: Any, at: Optional[datetime] = None) -> Optional[Metric
     (paused, or archived without an end date) this raises
     ``MetricKindRefused`` with ``WINDOW_NOT_COMPUTED`` rather than place the
     window anywhere. A metric with none of them is read as before.
+
+    The activation event of the metric's experiment comes with it too
+    (#2599), unless ``all_assigned``, which only an experiment guardrail
+    asks for: it protects every assigned user. A metric with no event name in
+    an experiment with an activation event is refused
+    (``ACTIVATION_NOT_APPLIED``): the legacy events have no start.
     """
     name = analysis_event_name(metric)
+    activation = None if all_assigned else _activation_of(metric)
     if not name:
+        if activation is not None:
+            raise MetricKindRefused.activation_not_applied()
         return None
     window = getattr(metric, "conversion_window_hours", None)
     delay, lookback = metric_windows(metric)
@@ -203,7 +258,12 @@ def metric_events(metric: Any, at: Optional[datetime] = None) -> Optional[Metric
             raise MetricKindRefused.window_not_computed(
                 RETENTION if retention else None
             )
-    return MetricEvents(name, window, delay, lookback, retention, until)
+    return MetricEvents(name, window, delay, lookback, retention, until, activation)
+
+
+def _activation_of(metric: Any) -> Optional[str]:
+    """The activation event of the metric's experiment, or ``None``."""
+    return activation_event(getattr(metric, "experiment", None))
 
 
 def window_end_missing(metric: Any, at: Optional[datetime] = None) -> bool:
@@ -289,8 +349,10 @@ def _named_events(
         until = _counting_stopped(metric, at)
         if until is None:
             raise MetricKindRefused.window_not_computed(kind)
+    activation = _activation_of(metric)
     return tuple(
-        MetricEvents(name, window, delay, lookback, False, until) for name in names
+        MetricEvents(name, window, delay, lookback, False, until, activation)
+        for name in names
     )
 
 
@@ -308,19 +370,23 @@ def _counting_stopped(metric: Any, at: Optional[datetime]) -> Optional[datetime]
 
 def windowed(events: Any) -> bool:
     """Whether ``events`` is a ``MetricEvents`` with a conversion window, a
-    delay, a lookback or retention: its events are read with ``in_window``."""
+    delay, a lookback, retention or an activation event: its events are read
+    with ``in_window``, one user at a time from when they start to count."""
     return isinstance(events, MetricEvents) and (
         events.window_hours is not None
         or events.delay is not None
         or events.lookback is not None
         or events.retention
+        or events.activation is not None
     )
 
 
 def window_rule(events: MetricEvents) -> Callable[[datetime, datetime], bool]:
     """``in_window`` for ``events``, its hours turned into spans once:
     ``rule(assigned_at, happened)`` says whether an event at ``happened`` of a
-    user assigned at ``assigned_at`` counts (both naive UTC)."""
+    user assigned at ``assigned_at`` counts (both naive UTC). With an
+    activation event ``assigned_at`` is the user's start
+    (``activated_starts``), here and in every function that takes this rule."""
     start = timedelta(hours=events.delay or 0)
     length = (
         None if events.window_hours is None else timedelta(hours=events.window_hours)
@@ -527,6 +593,127 @@ def _assignment_starts(
     return starts
 
 
+#: The populations read so far in this computation (``one_population``), or
+#: ``None`` outside one.
+_POPULATIONS: ContextVar[Optional[Dict[Any, Dict[str, Tuple[str, str, datetime]]]]] = (
+    ContextVar("activated_populations", default=None)
+)
+
+
+@contextmanager
+def one_population() -> Iterator[None]:
+    """Within it, ``activated_starts`` reads each experiment's population once
+    and answers every later call from that read: an answer's numerators and
+    denominators are then of one population, whoever activates meanwhile, and
+    the activation events are not read again for every metric and variant. A
+    computation inside another shares the outer one's. Nothing is read or kept
+    for an experiment with no activation event."""
+    if _POPULATIONS.get() is not None:
+        yield
+        return
+    token = _POPULATIONS.set({})
+    try:
+        yield
+    finally:
+        _POPULATIONS.reset(token)
+
+
+def activated_starts(
+    db: Session, experiment_id: Any, activation: str
+) -> Dict[str, Tuple[str, str, datetime]]:
+    """``user_id -> (user_id, variant_id, start)``: the users an experiment
+    with the activation event ``activation`` counts, and when each starts to
+    count (naive UTC). The one definition of that population (#2599).
+
+    A user is in it when they are assigned and sent the event, tagged with the
+    variant they are assigned to, at or after their assignment, whose time is
+    floored to the second as every window's start is (some SDKs send whole
+    seconds). ``start`` is their first such event's own time. The event is
+    matched as a metric's is (``conversion_event_filter``: by name, never an
+    exposure), and is read as ``windowed_users`` reads one: from ``events``
+    alone, its senders' assignments by the unique index, times parsed in
+    Python. An event whose time cannot be read activates nobody; how many
+    there were is logged, once.
+    """
+    read = _POPULATIONS.get()
+    key = (id(db), str(experiment_id), activation)
+    if read is not None and key in read:
+        return read[key]
+    criteria = [
+        Event.experiment_id == experiment_id,
+        conversion_event_filter(activation),
+    ]
+    senders = [
+        str(user_id)
+        for (user_id,) in db.query(Event.user_id).filter(*criteria).distinct()
+    ]
+    assigned = _assignment_starts(db, experiment_id, senders)
+    del senders
+    starts: Dict[str, Tuple[str, str, datetime]] = {}
+    unreadable = 0
+    rows = (
+        db.query(Event.user_id, cast(Event.variant_id, String), Event.created_at)
+        .filter(*criteria)
+        .execution_options(yield_per=WINDOW_EVENT_BATCH)
+    )
+    for user_id, tagged, created_at in rows:
+        assignment = assigned.get(str(user_id))
+        if assignment is None or tagged != assignment[1]:
+            continue
+        try:
+            happened = _event_instant(created_at)
+        except (TypeError, ValueError):
+            unreadable += 1
+            continue
+        user, variant, assigned_at = assignment
+        if happened < assigned_at.replace(microsecond=0):
+            continue
+        found = starts.get(user)
+        if found is None or happened < found[2]:
+            starts[user] = (user, variant, happened)
+    if unreadable:
+        logger.warning(
+            "activation event: %d event(s) of experiment %s not read: their "
+            "created_at could not be read",
+            unreadable,
+            experiment_id,
+        )
+    if read is not None:
+        read[key] = starts
+    return starts
+
+
+def activated_counts(
+    db: Session,
+    experiment_id: Any,
+    activation: str,
+    counts: Optional[Callable[[datetime], bool]] = None,
+) -> Dict[str, int]:
+    """``variant_id -> users`` of ``activated_starts``, a variant with none
+    absent: every denominator of an experiment with an activation event. With
+    ``counts``, only the users whose start it accepts."""
+    return dict(
+        Counter(
+            variant
+            for _, variant, start in activated_starts(
+                db, experiment_id, activation
+            ).values()
+            if counts is None or counts(start)
+        )
+    )
+
+
+def _user_starts(
+    db: Session, experiment_id: Any, events: Optional[MetricEvents], users: List[str]
+) -> Mapping[str, Tuple[str, str, datetime]]:
+    """``user_id -> (user_id, variant_id, start)`` for a reader of ``events``
+    whose senders are ``users``: ``activated_starts`` when the metric's
+    experiment has an activation event, else the senders' assignments."""
+    if events is not None and events.activation is not None:
+        return activated_starts(db, experiment_id, events.activation)
+    return _assignment_starts(db, experiment_id, users)
+
+
 #: The lengths of the two shapes ``normalize_event_timestamp`` writes:
 #: ``YYYY-MM-DDTHH:MM:SS+00:00`` and ``YYYY-MM-DDTHH:MM:SS.ffffff+00:00``.
 _CANONICAL_LENGTHS = (25, 32)
@@ -569,7 +756,8 @@ def windowed_users(
     metric's window (``window_rule``: ``floor_to_second(a) <= t < a +
     window_hours`` with a conversion window alone; a delay, a lookback and
     retention as the module docstring says): ``a`` is the sender's
-    ``assignments.created_at`` (naive UTC, written by the server) and ``t``
+    ``assignments.created_at`` (naive UTC, written by the server), or with an
+    activation event their start (``activated_starts``), and ``t``
     the event's stored ``created_at`` parsed to a UTC instant here, in Python
     (``_naive_utc``), never compared as text in SQL.  An event whose time
     cannot be read is not counted; how many there were is logged, once.
@@ -591,7 +779,7 @@ def windowed_users(
         str(user_id)
         for (user_id,) in db.query(Event.user_id).filter(*criteria).distinct()
     ]
-    starts = _assignment_starts(db, experiment_id, senders)
+    starts = _user_starts(db, experiment_id, events, senders)
     del senders
     counts = window_rule(events)
     found: Dict[Tuple[str, str], WindowedUser] = {}
@@ -665,9 +853,9 @@ def funnel_users(
     An event counts by ``windowed_users``' rule for the metric's windows, and
     is read the same way: it matches the step's name, is tagged with the
     variant its sender is assigned to and happened inside the window, never
-    before the assignment (``window_rule``, applied here also with no window
-    set). An event whose time cannot be read is not counted; how many there
-    were is logged, once.
+    before the assignment, or with an activation event the user's start
+    (``window_rule``, applied here also with no window set). An event whose
+    time cannot be read is not counted; how many there were is logged, once.
 
     Only the senders of the first step are looked up, and the events are read
     ordered by user, ``WINDOW_EVENT_BATCH`` rows at a time: what is held is
@@ -680,7 +868,7 @@ def funnel_users(
         .filter(in_experiment, metric_event_filter(steps[0]))
         .distinct()
     ]
-    starts = _assignment_starts(db, experiment_id, senders)
+    starts = _user_starts(db, experiment_id, steps[0], senders)
     del senders
     names = [metric_event_name(step) for step in steps]
     counts = window_rule(steps[0])

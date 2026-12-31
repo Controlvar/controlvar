@@ -213,6 +213,24 @@ def public_event(row: Any) -> str:
     return found if found is not None else LOST_EVENT_NAME
 
 
+def every_event(row: Any) -> Tuple[str, ...]:
+    """Every event the row counts, each once: a ratio's numerator and
+    denominator, a funnel's steps, else its one event. *row* is a stored
+    metric, or a request's as it will be stored (``as_it_will_be_stored``),
+    whose type is still the public one. None for a lost definition; never
+    raises."""
+    definition = stored_definition(row)
+    kind = public_type(row)
+    if kind == RATIO_KIND:
+        found = tuple(event for event, _ in _sides_of(definition) or ())
+    elif kind == FUNNEL_KIND:
+        found = _steps_of(definition) or ()
+    else:
+        found = ()
+    first = public_event(row)
+    return tuple(dict.fromkeys(name for name in (first, *found) if name))
+
+
 def public_type(row: Any) -> Optional[str]:
     """The type a response shows for the row: its kind when it has one, else
     its stored ``metric_type`` as text. Never raises."""
@@ -514,14 +532,16 @@ def holds_a_new_setting(metric: Any) -> bool:
 def as_it_will_be_stored(sent: Any, stored: Any) -> Dict[str, Any]:
     """*sent* (a request's metric: a pydantic model, its unset fields left
     out) as a draft's save will store it: every field it holds, and each
-    window it left out carried over from *stored*, the metric of the same
-    name (``carried_over``), each window None when neither has one. What a
+    window, and a ratio's or a funnel's definition, it left out carried over
+    from *stored*, the metric of the same name (``carried_over``), each None
+    when neither has one. What a
     check of the metrics an update leaves reads (#2599: judged as stored,
     never as the raw request)."""
     carried = carried_over(sent.model_dump(exclude_unset=True), stored)
     return {
         **sent.model_dump(),
         **{field: carried.get(field) for field in WINDOW_FIELDS},
+        "definition": carried.get("definition"),
     }
 
 

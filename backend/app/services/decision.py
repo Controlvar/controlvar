@@ -107,7 +107,7 @@ from backend.app.services.guardrail_check import (
     NOT_CHECKED_YET,
     TOO_FEW_USERS,
 )
-from backend.app.services.srm_service import SRM_RECOMMENDATION_REASON
+from backend.app.services.srm_service import ACTIVATED, mismatch_reason
 
 # Verdicts (``RecommendationAction``'s values).
 SHIP_VARIANT = "SHIP_VARIANT"
@@ -292,7 +292,10 @@ class DecisionInputs:
     metric's ``minimum_sample_size``). ``srm`` is the sample-ratio check or
     None. ``guardrails`` None means they could not be read. ``sequential`` is
     whether the experiment has sequential testing on, and ``interval`` its
-    sequence, None when it could not be computed.
+    sequence, None when it could not be computed. ``activated`` is whether it
+    has an activation event (#2599) and somebody is assigned: ``total_users``
+    and every ``sample_size`` are then activated users, and the sentences say
+    so.
     """
 
     criteria: Criteria
@@ -308,6 +311,7 @@ class DecisionInputs:
     guardrails: Optional[Sequence[GuardrailState]] = ()
     sequential: bool = False
     interval: Optional[SequentialInterval] = None
+    activated: bool = False
 
 
 @dataclass
@@ -471,16 +475,24 @@ def _sample_ratio(srm: Optional[Mapping[str, Any]], total_users: int) -> Dict[st
         return _reason(
             SAMPLE_RATIO,
             NOT_MET,
-            SRM_RECOMMENDATION_REASON.format(p_value=p_value),
+            mismatch_reason(srm),
             observed=p_value,
             unit=P_VALUE,
-            missing="an assignment split that matches the traffic allocation",
+            missing=(
+                "a split of the activated users that matches the traffic allocation"
+                if srm.get("population") == ACTIVATED
+                else "an assignment split that matches the traffic allocation"
+            ),
         )
+    matching = (
+        "the splits of the assigned and of the activated users match"
+        if srm.get("population") == ACTIVATED
+        else "the assignment split matches"
+    )
     return _reason(
         SAMPLE_RATIO,
         MET,
-        "Sample ratio: the assignment split matches the traffic allocation "
-        f"(p = {p_value:.2g}).",
+        f"Sample ratio: {matching} the traffic allocation (p = {p_value:.2g}).",
         observed=p_value,
         unit=P_VALUE,
     )
@@ -582,8 +594,14 @@ def _runtime(inputs: DecisionInputs, ended: bool) -> Dict[str, Any]:
         return _reason(
             RUNTIME,
             NOT_MET,
-            "Runtime: no user has been assigned yet, so the runtime has not started.",
-            missing="an assigned user",
+            (
+                "Runtime: no assigned user has sent the activation event yet, so "
+                "there is nobody to compare."
+                if inputs.activated
+                else "Runtime: no user has been assigned yet, so the runtime has "
+                "not started."
+            ),
+            missing="an activated user" if inputs.activated else "an assigned user",
             **common,
         )
     if ended and required > 0:
@@ -630,6 +648,7 @@ def _runtime(inputs: DecisionInputs, ended: bool) -> Dict[str, Any]:
 
 def _sample_size(inputs: DecisionInputs, ended: bool) -> Dict[str, Any]:
     minimum = inputs.minimum_sample_size
+    users = "activated users" if inputs.activated else "users"
     lead = inputs.metrics[0] if inputs.metrics else None
     if lead is None:
         return _reason(
@@ -653,7 +672,7 @@ def _sample_size(inputs: DecisionInputs, ended: bool) -> Dict[str, Any]:
         return _reason(
             SAMPLE_SIZE,
             MET,
-            f"Enough users: every variant has at least {minimum:,}.",
+            f"Enough {users}: every variant has at least {minimum:,}.",
             **common,
         )
     if fewest is None:
@@ -669,18 +688,18 @@ def _sample_size(inputs: DecisionInputs, ended: bool) -> Dict[str, Any]:
     name = fewest["variant_name"]
     if ended:
         sentence = (
-            f"Enough users: this experiment ended with {name} at {n:,} of "
+            f"Enough {users}: this experiment ended with {name} at {n:,} of "
             f"{minimum:,} per variant ({short:,} short)."
         )
     else:
         sentence = (
-            f"Enough users: {name} {n:,} of {minimum:,} per variant ({short:,} more)."
+            f"Enough {users}: {name} {n:,} of {minimum:,} per variant ({short:,} more)."
         )
     return _reason(
         SAMPLE_SIZE,
         NOT_MET,
         sentence,
-        missing=f"{short:,} more users in {name}",
+        missing=f"{short:,} more {users} in {name}",
         **common,
     )
 

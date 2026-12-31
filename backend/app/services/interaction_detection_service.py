@@ -33,6 +33,7 @@ from backend.app.services.analysis_settings import resolve_analysis_settings
 from backend.app.services.event_matching import (
     MetricEvents,
     _assigned_pairs,
+    activation_event,
     converting_user_ids,
     metric_events,
     window_end_missing,
@@ -64,6 +65,10 @@ REASON_SENTENCES = {
     ia.METRIC_WINDOW_NOT_COMPUTED: (
         "its primary metric's lookback is not computed while the experiment is "
         "paused, or archived without an end date."
+    ),
+    ia.ACTIVATION_EVENT_NOT_APPLIED: (
+        "the experiment has an activation event, which this test does not apply: "
+        "it would count every shared user."
     ),
     ia.NO_CONTROL_VARIANT: "the experiment has no control variant.",
     ia.TOO_FEW_SHARED_USERS: (
@@ -457,6 +462,10 @@ class InteractionDetectionService:
             # at (#2599): this row says so, as the results' entry does, rather
             # than let metric_events refuse it below.
             reason = ia.METRIC_WINDOW_NOT_COMPUTED
+        elif activation_event(tested) is not None:
+            # Its results count the users who sent the event; the cells below
+            # hold every shared user (#2599).
+            reason = ia.ACTIVATION_EVENT_NOT_APPLIED
         elif control is None:
             reason = ia.NO_CONTROL_VARIANT
         if reason is not None:

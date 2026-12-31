@@ -71,6 +71,8 @@ def _settings() -> dict:
             "target_effect": {"kind": "relative", "value": 0.05},
             "min_runtime_days": 14,
         },
+        # #2599 (refused beside a bandit too; this test only copies).
+        "activation_event_name": "cart_view",
     }
 
 
@@ -252,16 +254,13 @@ NOT_COPIED = {
 }
 
 # Copied by nothing yet, because nothing can set them yet; each is to be copied
-# once a request can set it. #2599's activation event: a clone counts the same
-# users as its source. ``test_a_column_no_request_sets_yet_is_no_create_or_update_field``
-# fails the day ``ExperimentCreate`` or ``ExperimentUpdate`` takes one; that
-# change copies it, and moves it to ``CLONED_ANALYSIS_FIELDS``, where an
-# analysis setting is deep-copied.
-# ``test_the_activation_event_is_only_ever_copied`` holds that it can go
-# nowhere else: never ``NOT_COPIED``, and never ``COPIED_ELSEWHERE``.
-NOT_SET_YET = {
-    "activation_event_name": "no request sets it yet; a clone is to copy it (#2599)",
-}
+# once a request can set it.
+# ``test_a_column_no_request_sets_yet_is_no_create_or_update_field`` fails the
+# day ``ExperimentCreate`` or ``ExperimentUpdate`` takes one; that change
+# copies it, and moves it to ``CLONED_ANALYSIS_FIELDS``, where an analysis
+# setting is deep-copied. #2599's activation event was here until a request
+# could set it.
+NOT_SET_YET: dict = {}
 
 
 def test_every_experiment_column_is_classified_for_clone():
@@ -322,20 +321,12 @@ def test_the_decision_criteria_are_copied_with_the_optimization_type():
 @pytest.mark.regression
 def test_the_activation_event_is_only_ever_copied():
     """#2599: a clone counts the same users as its source, so its activation
-    event is copied. It is in ``NOT_SET_YET`` while no request can set it,
-    and then in ``CLONED_ANALYSIS_FIELDS``; never not copied, nor copied
-    outside that list."""
+    event is copied, in ``CLONED_ANALYSIS_FIELDS``; never not copied, nor
+    copied outside that list."""
+    assert "activation_event_name" in CLONED_ANALYSIS_FIELDS
     assert "activation_event_name" not in NOT_COPIED
     assert "activation_event_name" not in COPIED_ELSEWHERE
-    homes = [
-        name
-        for name, home in (
-            ("NOT_SET_YET", NOT_SET_YET),
-            ("CLONED_ANALYSIS_FIELDS", CLONED_ANALYSIS_FIELDS),
-        )
-        if "activation_event_name" in home
-    ]
-    assert len(homes) == 1, homes
+    assert "activation_event_name" not in NOT_SET_YET
 
 
 @pytest.mark.regression

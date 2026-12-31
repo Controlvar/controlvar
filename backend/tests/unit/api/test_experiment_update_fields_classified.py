@@ -42,6 +42,7 @@ FIXED = frozenset(
         "visual_config",
         "optimization_type",
         "decision_criteria",
+        "activation_event_name",
     }
 )
 
@@ -87,8 +88,8 @@ NEVER_WRITTEN = {
 #: The list's order decides which field the 400 names when a body sends
 #: several: #580's six, then #448's balance_within, then #848's five, then
 #: #1545's visual_config, then #2532's optimization_type, then #2598's
-#: decision_criteria, so a request refused before keeps the field its detail
-#: names.
+#: decision_criteria, then #2599's activation_event_name, so a request refused
+#: before keeps the field its detail names.
 ROUTE_ORDER = (
     "variants",
     "metrics",
@@ -105,6 +106,7 @@ ROUTE_ORDER = (
     "visual_config",
     "optimization_type",
     "decision_criteria",
+    "activation_event_name",
 )
 
 NOT_FIELDS = ("start_date", "end_date")

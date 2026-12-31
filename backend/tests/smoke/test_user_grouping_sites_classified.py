@@ -76,7 +76,6 @@ INVENTORY: Dict[str, str] = {
     _A + "_closed_window_count": PER_ROW,
     _A + "_experiment_totals": PER_ROW,
     _A + "_daily_entries": PER_ROW,
-    _A + "_bayesian_observations": PER_ROW,
     # assign_user's helpers, each called with the holder or an id never
     # linked. _stored_assignment is also the split URL preview's read of the
     # raw id: a stated non-resolution, pinned by the preview's inverted pin
@@ -140,8 +139,9 @@ BY_HAND = {
 
 #: Per class, at this base, in both profiles (modules/backend/app has none).
 COUNTS = {
-    # 21 with a retention metric's closed-window count (#2599).
-    PER_ROW: 21,
+    # 21 with a retention metric's closed-window count (#2599); 20 once the
+    # Bayesian analysis asks _assignment_count for its users (#2599).
+    PER_ROW: 20,
     # 11 with a ratio side's per-user totals (#2599).
     RESOLVED_AT_WRITE: 11,
     RESOLVED_IN_CODE: 9,
