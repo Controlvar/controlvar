@@ -126,20 +126,6 @@ window, and this cannot change after it ends. The number is not the N-day conver
 change that makes people convert later can show the opposite sign, even when no window does
 not.
 
-## Funnel steps
-
-A funnel metric (beta, [API endpoints](../api/endpoints.md#a-funnel-metric-beta)) reads its steps'
-events in order, by each event's `timestamp`. A user did the first step when they sent its event
-after they were assigned, and each later step when they sent its event at or after the event that
-did the step before. A user who bought before they added to the cart did not do the purchase step,
-unless they bought again.
-
-- An event dated before the assignment does no step, even for a funnel with no conversion window.
-- One event does one step: a funnel that names an event twice needs two of them.
-- Events with the same `timestamp` do the steps in the funnel's order.
-- A conversion window, a delay and a lookback apply to every step, each measured as for any other
-  metric and never from the step before.
-
 - Counting stops when the experiment stops, whatever the window: an event received while the
   experiment is paused, completed or archived counts in no variant.
 - Each variant's `open_window_users` in the results is how many of its assigned users had less
@@ -155,6 +141,48 @@ unless they bought again.
   under, the one stored first among their ids ([below](#ids-linked-as-one-person)).
 - An event sent with no `timestamp` is dated when it is received, so an event a client holds
   back and sends later can fall outside the window.
+
+## Funnel steps
+
+A funnel metric (beta, [API endpoints](../api/endpoints.md#a-funnel-metric-beta)) reads its steps'
+events in order, by each event's `timestamp`. A user did the first step when they sent its event
+after they were assigned, and each later step when they sent its event at or after the event that
+did the step before. A user who bought before they added to the cart did not do the purchase step,
+unless they bought again.
+
+- An event dated before the assignment does no step, even for a funnel with no conversion window.
+- One event does one step: a funnel that names an event twice needs two of them.
+- Events with the same `timestamp` do the steps in the funnel's order.
+- A conversion window, a delay and a lookback apply to every step, each measured as for any other
+  metric and never from the step before.
+
+## Activation event
+
+An experiment with an `activation_event_name` (beta, set while it is a draft:
+[API endpoints](../api/endpoints.md#an-activation-event-beta)) counts only the assigned users who
+sent that event, each from their first one at or after their assignment, by the event's
+`timestamp`.
+
+- A user who never sent it, or sent it only before their assignment, is in no metric: neither in
+  the users nor in the conversions.
+- An event sent before the user's activation does not count, for any metric. One sent in the same
+  second counts.
+- A conversion window, a delay and a retention window start at the activation instead of the
+  assignment. A lookback keeps its place, the last hours before counting stopped.
+- CUPED still reads history before the assignment.
+- An activation event sent under one of a person's linked ids activates the person.
+- A guardrail, a segment and a warehouse analysis do not use it:
+  [API endpoints](../api/endpoints.md#an-activation-event-beta) says what each does.
+
+For example, in an experiment whose activation event is `cart_view`, a user is assigned at 10:00,
+sends `purchase` at 10:05, `cart_view` at 10:10 and `purchase` at 10:20. They are counted from
+10:10, with one purchase.
+
+**Choose an event that users send before they can see the change**, such as opening the page the
+change is on. If a variant changes who sends the event, the activated users of the variants are no
+longer alike, and comparing only them can mislead. The sample ratio check on the activated users is
+there to show that. It does not catch every case: a variant can change which users activate and
+leave their number the same.
 
 ## Ids linked as one person
 

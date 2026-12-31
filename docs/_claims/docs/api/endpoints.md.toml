@@ -3862,7 +3862,7 @@ text = "A refusal because of the experiment's state is a 400 whose detail names 
 by = ["test:backend/tests/integration/api/test_experiment_update_refusals.py::test_a_role_without_update_gets_403_before_any_state_check"]
 
 [[unit]]
-text = "Outside draft, only a superuser may change an experiment's other fields (Cannot update experiments in active status), apart from targeting_rules on a paused experiment and coverage_percentage on an active or paused one, each sent on its own by any role that may update experiments (Traffic coverage), and variants, metrics, correction_method, confidence_level, balance_within, variance_reduction_config, sequential_testing_enabled, sequential_testing_config, bayesian_enabled, bayesian_config, optimization_type and decision_criteria cannot be changed by anyone, even to the value already stored (Cannot update variants for experiments in active status); a request that includes several is refused naming the first of them in that order."
+text = "Outside draft, only a superuser may change an experiment's other fields (Cannot update experiments in active status), apart from targeting_rules on a paused experiment and coverage_percentage on an active or paused one, each sent on its own by any role that may update experiments (Traffic coverage), and variants, metrics, correction_method, confidence_level, balance_within, variance_reduction_config, sequential_testing_enabled, sequential_testing_config, bayesian_enabled, bayesian_config, optimization_type, decision_criteria and activation_event_name cannot be changed by anyone, even to the value already stored (Cannot update variants for experiments in active status); a request that includes several is refused naming the first of them in that order."
 by = [
     "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_superuser_cannot_change_the_criteria_once_out_of_draft",
     "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_the_guard_order_for_a_body_with_a_fixed_field_and_criteria",
@@ -3881,6 +3881,7 @@ by = [
     "test:backend/tests/integration/api/test_experiment_targeting_by_state.py::test_targeting_change_by_state_and_role",
     "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_takes_a_raise_sent_alone_and_nothing_else_changes",
     "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_body_without_it_is_answered_as_before",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_it_is_fixed_once_the_experiment_leaves_draft",
 ]
 
 [[unit]]
@@ -4922,7 +4923,7 @@ by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test
 [[unit]]
 text = "Sent | Answer"
 by = ["exempt:label"]
-count = 2
+count = 3
 
 [[unit]]
 text = "action pause | 422: A rollout schedule's guardrail can alert or roll back; pause is an experiment's."
@@ -6342,4 +6343,112 @@ by = [
     "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestBulkToggleIdsThatAreNotUuids::test_a_mixed_list_reports_each_id_and_saves_the_rest",
     "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestBulkToggleIdsThatAreNotUuids::test_a_flag_after_an_id_that_is_not_a_uuid_is_changed",
     "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestBulkToggleIdsThatAreNotUuids::test_an_id_that_names_no_flag_fails_alone",
+]
+
+[[unit]]
+text = "An activation event (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "activation_event_name, sent on create or on a draft's PUT, is the name of an event, 1 to 100 characters."
+by = [
+    "test:backend/tests/integration/api/test_activation_writes.py::test_create_put_get_list_clone_and_audit_carry_it",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_a_value_that_no_event_can_carry_is_refused",
+]
+
+[[unit]]
+text = "With one, the results count only the assigned users who sent it, each from their first one at or after their assignment (Activation event)."
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
+    "test:backend/tests/integration/api/test_activation_results.py::test_random_histories_equal_the_reference",
+]
+
+[[unit]]
+text = "Left out of a create, or null, the results count every assigned user."
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_the_same_rows_without_the_event_count_everybody",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_an_experiment_without_it_answers_null",
+]
+
+[[unit]]
+text = "Every experiment response carries it as stored, and a clone copies it."
+by = ["test:backend/tests/integration/api/test_activation_writes.py::test_create_put_get_list_clone_and_audit_carry_it"]
+
+[[unit]]
+text = "On a draft's PUT, left out keeps it and null removes it; a PUT that sends it clears the experiment's cached results."
+by = [
+    "test:backend/tests/integration/api/test_activation_writes.py::test_create_put_get_list_clone_and_audit_carry_it",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_a_put_that_sets_it_drops_the_cached_results",
+]
+
+[[unit]]
+text = "An event that a metric of the experiment counts: its event, a ratio's numerator or denominator, or a funnel's step, on create, or on a draft's PUT that sends either | 422 naming the metric"
+by = [
+    "test:backend/tests/integration/api/test_activation_writes.py::test_an_event_a_metric_counts_is_refused_in_either_order",
+    "test:backend/tests/unit/services/test_activation_event.py::test_every_event_of_a_metric",
+]
+
+[[unit]]
+text = "It with a bandit optimization_type, on create, or on a draft's PUT that sends either | 422: A bandit experiment cannot have an activation event. Send activation_event_name: null with the bandit, or keep optimization_type fixed."
+by = ["test:backend/tests/integration/api/test_activation_writes.py::test_a_bandit_and_an_activation_event_are_refused_in_either_order"]
+
+[[unit]]
+text = "An empty name, or one that starts with reserved:: | 422 at [\"body\", \"activation_event_name\"]"
+by = ["test:backend/tests/integration/api/test_activation_writes.py::test_a_value_that_no_event_can_carry_is_refused"]
+
+[[unit]]
+text = "It, even the stored value or null, once the experiment has left draft | 400 Cannot update activation_event_name for experiments in <status> status"
+by = ["test:backend/tests/integration/api/test_activation_writes.py::test_it_is_fixed_once_the_experiment_leaves_draft"]
+
+[[unit]]
+text = "In the results, activation names the event and gives assigned_users and activated_users, in all and per variant."
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
+    "test:backend/tests/integration/api/test_activation_results.py::test_either_failing_check_is_inconclusive_everywhere",
+]
+
+[[unit]]
+text = "summary.total_users and each metric's sample_size are the activated users."
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users"]
+
+[[unit]]
+text = "srm runs on the assigned and on the activated users: srm.population says which of the two it shows, assigned when that check warns or nobody activated, else activated."
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_either_failing_check_is_inconclusive_everywhere",
+    "test:backend/tests/integration/api/test_activation_results.py::test_nobody_activated_says_so",
+    "test:backend/tests/unit/services/test_activation_event.py::test_the_check_shown_warns_when_either_does",
+]
+
+[[unit]]
+text = "Either one failing makes the recommendation INCONCLUSIVE."
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_either_failing_check_is_inconclusive_everywhere"]
+
+[[unit]]
+text = "View | With an activation event"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Results, sample size, sequential, Bayesian, CUPED, daily, live stream, export | Count the activated users"
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users"]
+
+[[unit]]
+text = "A metric's guardrail | Reads every assigned user"
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_a_guardrail_reads_every_assigned_user"]
+
+[[unit]]
+text = "Breakdowns, balanced groups, one saved segment's results, /segmented-results/ | 422 with unavailable_reason activation_event_not_applied"
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_the_views_that_do_not_apply_it_refuse",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_a_breakdown_is_refused_whatever_is_cached",
+]
+
+[[unit]]
+text = "Interaction detection | Its rows are not tested, with the same unavailable_reason"
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_the_views_that_do_not_apply_it_refuse"]
+
+[[unit]]
+text = "Warehouse analysis | Not applied: every unit in the assignment source counts"
+by = [
+    "test:backend/tests/unit/services/test_metric_kind_columns_have_no_reader.py::test_the_activation_event_is_named_only_by_its_readers",
+    "test:modules/frontend/src/tests/warehouse-runs/WarehouseAnalysisSection.test.tsx::says a run does not apply the activation event %j",
 ]

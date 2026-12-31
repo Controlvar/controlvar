@@ -1547,3 +1547,14 @@ by = [
 [[unit]]
 text = "Every source has one today."
 by = ["test:modules/backend/tests/unit/warehouse/test_source_direction.py::test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one"]
+
+[[unit]]
+text = "A run does not apply an experiment's activation event (beta): it counts every unit in the assignment source, where /results counts the users who sent the event."
+by = [
+    "test:backend/tests/unit/services/test_metric_kind_columns_have_no_reader.py::test_the_activation_event_is_named_only_by_its_readers",
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
+]
+
+[[unit]]
+text = "The dashboard's Warehouse analysis section says so."
+by = ["test:modules/frontend/src/tests/warehouse-runs/WarehouseAnalysisSection.test.tsx::says a run does not apply the activation event %j"]

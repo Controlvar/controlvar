@@ -2960,3 +2960,28 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/experiments/, GET /api/v1/experiments/, GET/PUT /api/v1/experiments/{experiment_id}, POST /api/v1/experiments/{experiment_id}/clone | #2599 (activation event) | An experiment takes and answers activation_event_name (beta), an event name or null. Refused with 422, nothing stored: an empty name, one that starts with reserved::, one that a metric of the experiment counts, and one on a bandit, the last two in either order. Once the experiment has left draft it is refused with 400, as metrics is. A clone copies it. A request without it is answered as before, plus the key. The OpenAPI documents change in ExperimentCreate, ExperimentUpdate, ExperimentResponse and ExperimentDetailResponse."
+by = [
+    "test:backend/tests/integration/api/test_activation_writes.py::test_create_put_get_list_clone_and_audit_carry_it",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_an_experiment_without_it_answers_null",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_a_value_that_no_event_can_carry_is_refused",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_an_event_a_metric_counts_is_refused_in_either_order",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_a_bandit_and_an_activation_event_are_refused_in_either_order",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_it_is_fixed_once_the_experiment_leaves_draft",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/results/{experiment_id}/daily, GET /api/v1/results/{experiment_id}/sequential, GET /api/v1/results/{experiment_id}/bayesian, GET /api/v1/results/{experiment_id}/cuped, GET /api/v1/results/{experiment_id}/sample-size, GET /api/v1/export/experiments, GET /api/v1/export/variants, GET /api/v1/export/reports/experiments/{experiment_id} | #2599 (engine 1.31.0) | The results carry activation and, in srm, population, both null for an experiment without an activation event, whose answers are otherwise unchanged. With one, each of these counts the users who sent it, from their first one; srm also checks the activated users, and either check failing makes the recommendation INCONCLUSIVE. The breakdowns, balanced groups and segment results of such an experiment answer 422, and interaction detection leaves its rows untested, with unavailable_reason activation_event_not_applied. /results serves no answer cached before the upgrade. The OpenAPI documents change in ExperimentResultsResponse, ActivationResult, ActivationVariant, SRMResult, MetricResult, ExperimentSummary, SampleSizeResult, the interaction row's unavailable_reason description and the four engine_version defaults."
+by = [
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_only_the_activation_moved_from_1_30_0",
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
+    "test:backend/tests/integration/api/test_activation_results.py::test_the_same_rows_without_the_event_count_everybody",
+    "test:backend/tests/integration/api/test_activation_results.py::test_either_failing_check_is_inconclusive_everywhere",
+    "test:backend/tests/integration/api/test_activation_results.py::test_the_views_that_do_not_apply_it_refuse",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

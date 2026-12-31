@@ -688,7 +688,11 @@ this one, in the same run
 ### Rolling back past metric kinds
 
 An API rolled back with the database left as it is keeps every new column and
-what it holds: the release you roll back to names none of them.
+what it holds: the release you roll back to names none of them. That release
+does not apply an experiment's activation event, so its results count every
+assigned user. A clone it makes has no activation event, and a draft it saves
+can keep one beside a metric that counts the same event, or on a bandit,
+which this release refuses.
 
 Downgrading below `t2599_metric_kinds` drops `experiments.activation_event_name`,
 every experiment's activation event, and the `kind`, `definition`,

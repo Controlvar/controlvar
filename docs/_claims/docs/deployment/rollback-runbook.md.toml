@@ -2976,3 +2976,15 @@ by = [
     "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema",
     "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_the_failing_and_answered_rows_are_the_parents",
 ]
+
+[[unit]]
+text = "That release does not apply an experiment's activation event, so its results count every assigned user."
+by = ["test:backend/tests/integration/database/test_metric_kinds_previous_release.py::test_the_previous_release_counts_every_assigned_user"]
+
+[[unit]]
+text = "A clone it makes has no activation event, and a draft it saves can keep one beside a metric that counts the same event, or on a bandit, which this release refuses."
+by = [
+    "test:backend/tests/integration/database/test_metric_kinds_previous_release.py::test_the_previous_release_counts_every_assigned_user",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_an_event_a_metric_counts_is_refused_in_either_order",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_a_bandit_and_an_activation_event_are_refused_in_either_order",
+]

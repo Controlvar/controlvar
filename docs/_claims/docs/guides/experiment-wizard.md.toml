@@ -538,3 +538,21 @@ text = "A bandit has none, and a line says so."
 by = [
     "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::a bandit has none: a line says so, and no field is offered",
 ]
+
+[[unit]]
+text = "Activation event (optional, beta) takes an event name: the results then count only the users who sent it (Activation event)."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-activation.test.tsx::guided setup: refused at its field when a metric counts it, else reviewed and sent",
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
+]
+
+[[unit]]
+text = "Next refuses an event that one of the metrics counts."
+by = ["test:frontend/src/tests/pages/experiment-new-activation.test.tsx::guided setup: refused at its field when a metric counts it, else reviewed and sent"]
+
+[[unit]]
+text = "A bandit has none, and the Review step has a row for it."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-activation.test.tsx::a bandit has none: a line says so, and one typed before is not sent",
+    "test:frontend/src/tests/pages/experiment-new-activation.test.tsx::guided setup: refused at its field when a metric counts it, else reviewed and sent",
+]

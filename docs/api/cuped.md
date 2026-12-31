@@ -41,6 +41,7 @@ Y_adjusted = mean(Y) - θ × (mean(X) - overall mean(X))
 Where:
 - `θ` is the slope of `Y` on `X`, pooled within arms over every arm of the experiment: the
   `x` coefficient of the regression `Y ~ arm + X`
+- with an [activation event](endpoints.md#an-activation-event-beta) (beta), the users are the activated ones and `Y` counts from their activation; `X` still reads history before the assignment
 - `overall mean(X)` is the mean of `X` over all assigned users (for a conversion metric, the
   share with history), so the adjusted means stay on the outcome's scale
 

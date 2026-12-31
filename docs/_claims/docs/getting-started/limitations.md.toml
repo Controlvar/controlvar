@@ -970,3 +970,14 @@ by = [
     "test:backend/tests/unit/services/test_binomial_metric_result_characterisation.py::test_binomial_metric_result_characterisation",
     "test:backend/tests/integration/api/test_interaction_pair_api.py::test_a_planted_interaction_is_found_through_the_route",
 ]
+
+[[unit]]
+text = "Breakdowns, balanced groups, a saved segment's results or interaction detection for an experiment with an activation event (beta) | Not offered: each says it does not apply the event (activation_event_not_applied) instead of counting every assigned user. Guardrails read every assigned user, activated or not."
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_the_views_that_do_not_apply_it_refuse",
+    "test:backend/tests/integration/api/test_activation_results.py::test_a_guardrail_reads_every_assigned_user",
+]
+
+[[unit]]
+text = "A warning whenever a change moves who sends the activation event | The sample ratio check on the activated users warns when their numbers no longer match the split. A change that moves which users activate, but not how many, is not caught. See Activation event."
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_either_failing_check_is_inconclusive_everywhere"]

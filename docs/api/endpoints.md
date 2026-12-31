@@ -1018,6 +1018,39 @@ each answers 422. The views of one metric (sample size, sequential, Bayesian,
 CUPED, daily and segment) answer 422 for a funnel, with `unavailable_reason`
 `metric_kind_not_analysed`.
 
+### An activation event (beta)
+
+`activation_event_name`, sent on create or on a draft's `PUT`, is the name of an
+event, 1 to 100 characters. With one, the results count only the assigned users
+who sent it, each from their first one at or after their assignment
+([Activation event](../guides/how-events-count.md#activation-event)). Left out
+of a create, or `null`, the results count every assigned user. Every experiment
+response carries it as stored, and a clone copies it. On a draft's `PUT`, left
+out keeps it and `null` removes it; a `PUT` that sends it clears the
+experiment's cached results.
+
+| Sent | Answer |
+|---|---|
+| An event that a metric of the experiment counts: its event, a ratio's numerator or denominator, or a funnel's step, on create, or on a draft's `PUT` that sends either | 422 naming the metric |
+| It with a bandit `optimization_type`, on create, or on a draft's `PUT` that sends either | 422: `A bandit experiment cannot have an activation event. Send activation_event_name: null with the bandit, or keep optimization_type fixed.` |
+| An empty name, or one that starts with `reserved::` | 422 at `["body", "activation_event_name"]` |
+| It, even the stored value or `null`, once the experiment has left draft | 400 `Cannot update activation_event_name for experiments in <status> status` |
+
+In the results, `activation` names the event and gives `assigned_users` and
+`activated_users`, in all and per variant. `summary.total_users` and each
+metric's `sample_size` are the activated users. `srm` runs on the assigned and
+on the activated users: `srm.population` says which of the two it shows,
+`assigned` when that check warns or nobody activated, else `activated`. Either
+one failing makes the recommendation `INCONCLUSIVE`.
+
+| View | With an activation event |
+|---|---|
+| Results, sample size, sequential, Bayesian, CUPED, daily, live stream, export | Count the activated users |
+| A metric's guardrail | Reads every assigned user |
+| Breakdowns, balanced groups, one saved segment's results, `/segmented-results/` | 422 with `unavailable_reason` `activation_event_not_applied` |
+| Interaction detection | Its rows are not tested, with the same `unavailable_reason` |
+| Warehouse analysis | Not applied: every unit in the assignment source counts |
+
 ### A metric's guardrail (beta)
 
 A metric's `guardrail`, sent on create, on a draft's `PUT` or in the visual editor's save
@@ -2341,7 +2374,7 @@ role that may update experiments ([Traffic coverage](#traffic-coverage-beta)),
 and `variants`, `metrics`, `correction_method`, `confidence_level`,
 `balance_within`, `variance_reduction_config`, `sequential_testing_enabled`,
 `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`,
-`optimization_type` and `decision_criteria` cannot be changed by anyone, even
+`optimization_type`, `decision_criteria` and `activation_event_name` cannot be changed by anyone, even
 to the value already stored (`Cannot update variants
 for experiments in active status`); a request that includes several is refused
 naming the first of them in that order. To change one of those for a running

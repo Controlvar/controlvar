@@ -58,6 +58,9 @@ experiment in five steps:
   sent as `decision_criteria`, and the Review step's **Decision criteria** row says them in one
   sentence. **Next** refuses a value the API would refuse, at its field. A bandit has none, and a
   line says so.
+- **Activation event (optional, beta)** takes an event name: the results then count only the users
+  who sent it ([Activation event](how-events-count.md#activation-event)). **Next** refuses an event
+  that one of the metrics counts. A bandit has none, and the Review step has a row for it.
 - The rest of the step is the estimate. Its **minimum detectable effect** is saved with
   the experiment, as the primary metric's `expected_effect` (10% is saved as `0.1`), and
   the results page's **Planned sample** plans the sample for it; leave it blank and the

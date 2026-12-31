@@ -332,6 +332,7 @@ wins, in this order:
 | `no_metric` | the experiment | The experiment has no metric. |
 | `not_a_proportion_metric` | the experiment | Its primary metric is not a conversion metric. |
 | `metric_window_not_computed` | the experiment | Its primary metric has a lookback (`lookback_hours`, beta) and the experiment is paused, or archived without an end date, so the lookback has no end to be placed at. |
+| `activation_event_not_applied` | the experiment | It has an [activation event](endpoints.md#an-activation-event-beta) (beta), which this test does not apply. |
 | `no_control_variant` | the experiment | It has no control variant. |
 | `too_few_shared_users` | one treatment | Fewer than two of the other experiment's variants share users with it, or some combination of variants has fewer than `min_users_per_cell` (100) users. |
 | `too_few_conversions` | one treatment | Some combination of variants is expected to have fewer than `min_expected_per_cell` (25) converters or non-converters, at the row's pooled rate. |

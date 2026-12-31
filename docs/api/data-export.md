@@ -171,13 +171,13 @@ Same as `/export/experiments` (`format`, `scope`, `start_date`, `end_date`).
 | `variant_id`                | string  | UUID of the variant                                 |
 | `variant_name`              | string  | Variant name                                        |
 | `is_control`                | boolean | Whether this is the control variant                 |
-| `assignments`               | integer | Number of users assigned to this variant (`sample_size` in `/results`) |
-| `conversions`               | integer | Number of assigned users with at least one conversion on the primary metric (a repeat purchaser counts once), within its conversion window when it has one; no column gives the window. For a funnel metric, the users who did every step |
+| `assignments`               | integer | Number of users assigned to this variant (`sample_size` in `/results`); with an [activation event](endpoints.md#an-activation-event-beta) (beta), those of them who sent it |
+| `conversions`               | integer | Number of assigned users with at least one conversion on the primary metric (a repeat purchaser counts once), within its conversion window when it has one; no column gives the window. For a funnel metric, the users who did every step. With an activation event, of the activated users |
 | `conversion_rate`           | float   | Conversion rate [0, 1] (`mean` in `/results`); empty when the primary metric is a revenue, count, duration, custom or ratio metric |
 | `p_value`                   | float   | Unadjusted p-value against control; empty for the control |
 | `is_significant`            | boolean | Whether the result is significant after the experiment's correction, at its confidence level |
 | `relative_improvement_pct`  | float   | Relative improvement over control (%); empty for the control |
-| `unavailable_reason`        | string  | Why the result columns are empty although the experiment has results: its primary metric cannot be analysed (`metric_kind_not_analysed`, `metric_definition_lost` or `metric_window_not_computed`, as in `/results`); empty otherwise |
+| `unavailable_reason`        | string  | Why the result columns are empty although the experiment has results: its primary metric cannot be analysed (`metric_kind_not_analysed`, `metric_definition_lost`, `metric_window_not_computed` or `activation_event_not_applied`, as in `/results`); empty otherwise |
 
 Every result column (`assignments` to `relative_improvement_pct`) is empty for all of an
 experiment's variants when its results cannot be computed (it has no control variant), and
