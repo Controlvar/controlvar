@@ -18,16 +18,20 @@
 * **The steps count in order** (M7), each over every assigned user.
 * **The decision on a funnel lead** (M13): its effect is its last step's own
   interval, in points; a relative target is accepted.
+* **One read**: a results request reads each funnel's events once.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List
 
 import pytest
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from backend.app.api.v1.endpoints import experiments as route
 from backend.app.core.config import settings
@@ -48,6 +52,7 @@ from backend.app.schemas.experiment import (
     RESERVED_EVENT_NAME_REFUSED,
 )
 from backend.app.services import metric_definition as md
+from backend.app.services.analysis_service import AnalysisService
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -567,6 +572,85 @@ def test_a_funnel_s_windows_apply_to_every_step(admin_client, db_session, made):
 
 
 @pytest.mark.regression
+def test_a_funnel_s_lookback_is_placed_at_the_computation_s_instant(
+    admin_client, db_session, made
+):
+    """The instant given is the one the lookback ends at: read 61 minutes after
+    the assignment, the events of the hour before count; read now, 30 hours after
+    it, none does."""
+    created = _create(
+        admin_client,
+        made,
+        _metric("Recent", is_primary=True, **FUNNEL, lookback_hours=1),
+    )
+    _seed(db_session, created["id"])
+    _start(db_session, created["id"])
+    experiment = db_session.get(Experiment, uuid.UUID(created["id"]))
+    (metric,) = experiment.metric_definitions
+    assigned = (
+        db_session.query(Assignment.created_at)
+        .filter(Assignment.experiment_id == experiment.id)
+        .first()[0]
+    )
+    if assigned.tzinfo is None:
+        assigned = assigned.replace(tzinfo=timezone.utc)
+    service = AnalysisService(db_session)
+
+    def reached(at):
+        arms = service._funnel_arms(experiment, metric, at).arms
+        return [list(arm.reached) for arm in arms]
+
+    assert reached(assigned + timedelta(minutes=61)) == [REACHED, REACHED]
+    assert reached(datetime.now(timezone.utc)) == [[0, 0, 0], [0, 0, 0]]
+
+
+@pytest.mark.regression
+def test_each_funnel_s_events_are_read_once_for_a_results_request(
+    admin_client, db_session, made
+):
+    """The summary's converting users come from the read the metric's result
+    used: two funnels are two reads of their events. They are counted once
+    each, across the funnels and a conversion metric beside them."""
+    early = {**FUNNEL, "definition": {"steps": STEPS[:2]}}
+    created = _create(
+        admin_client,
+        made,
+        _metric("Checkout", is_primary=True, **FUNNEL),
+        _metric("Cart", **early),
+        _metric("Purchases", event_name="purchase"),
+    )
+    _seed(db_session, created["id"])
+    _start(db_session, created["id"])
+    statements: List[str] = []
+
+    def record(_conn, _cursor, statement, *_rest):
+        statements.append(" ".join(statement.split()).lower())
+
+    event.listen(Engine, "before_cursor_execute", record)
+    try:
+        results = _results(admin_client, created["id"])
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
+    # What funnel_users alone sends: the events themselves, ordered by user.
+    reads = [
+        s
+        for s in statements
+        if re.search(r"events\.created_at.* order by \S*events\.user_id$", s)
+        and "group by" not in s
+    ]
+    assert len(reads) == 2, f"funnel reads {len(reads)} != 2: {reads}"
+    # From DID itself: did both of Cart's steps, or sent a purchase tagged
+    # with their own variant after the assignment.
+    either = sum(
+        1
+        for events, done in DID
+        if done >= 2 or any(step == 3 and minute >= 0 for minute, step in events)
+    )
+    assert either > REACHED[1]
+    assert results["summary"]["total_conversions"] == 2 * either
+
+
+@pytest.mark.regression
 def test_the_correction_counts_every_step(admin_client, db_session, made):
     """Under Bonferroni, three steps and one treatment are three tests; a
     conversion metric beside the funnel keeps its own, as before."""
@@ -686,3 +770,34 @@ def test_a_funnel_lead_has_no_sequential_and_no_bayesian_block(
         "SHIP_VARIANT",
         "KEEP_CONTROL",
     )
+
+
+@pytest.mark.regression
+def test_a_sequential_funnel_lead_without_criteria_is_judged_at_the_fixed_horizon(
+    admin_client, db_session, made
+):
+    """With sequential testing on and no decision criteria, the block is null
+    and the recommendation is the fixed-horizon test's: the one the same data
+    gets with sequential testing off (#2599)."""
+    created = _create(
+        admin_client,
+        made,
+        _metric("Checkout", is_primary=True, **FUNNEL),
+        sequential_testing_enabled=True,
+    )
+    all_steps = [([(1, 1), (2, 2), (3, 3)], 3)]
+    none = [([], 0)]
+    _seed(db_session, created["id"], did=all_steps * 10 + none * 110, arms=("control",))
+    _seed(
+        db_session, created["id"], did=all_steps * 60 + none * 60, arms=("treatment",)
+    )
+    _start(db_session, created["id"])
+    on = _results(admin_client, created["id"])
+    assert on["sequential_testing"] is None
+    assert on["summary"].get("decision") is None
+    _start(db_session, created["id"], sequential_testing_enabled=False)
+    off = _results(admin_client, created["id"])
+    assert on["metrics"][0]["has_significant_result"] is True
+    for key in ("recommendation", "recommendation_reason"):
+        assert on["summary"][key] == off["summary"][key], key
+    assert on["summary"]["recommendation"] == "SHIP_VARIANT"

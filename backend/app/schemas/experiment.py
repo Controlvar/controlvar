@@ -996,7 +996,8 @@ class SequentialTestingConfigInput(BaseModel):
 #: The descriptions of the two stored analysis settings (#580).
 CORRECTION_METHOD_DESCRIPTION = (
     "Multiple-comparison correction the results apply across the treatments "
-    "of each metric: none, bonferroni or benjamini_hochberg (default). A "
+    "of each metric, and across a funnel metric's steps: none, bonferroni or "
+    "benjamini_hochberg (default). A "
     "request to the results may name another for that request only. Locked "
     "once the experiment leaves draft."
 )

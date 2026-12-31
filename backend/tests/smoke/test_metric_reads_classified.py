@@ -734,8 +734,6 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     ),
     # A ratio's converting users are its numerator's (#2599).
     (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _RE): (1, READ),
-    # A funnel's are the users who did every step (#2599).
-    (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _FE): (1, READ),
     # The totals count only the metrics the results analyse (#2599); every
     # other one is left out before its events are read.
     (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _MK): (

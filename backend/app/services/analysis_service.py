@@ -4,7 +4,17 @@ import logging
 import math
 import threading
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
+from typing import (
+    Any,
+    Dict,
+    FrozenSet,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Tuple,
+    Union,
+)
 from uuid import UUID
 
 import numpy as np
@@ -430,8 +440,18 @@ class AnalysisService:
             metrics_results.append(metric_result)
             arms_read.append(None)
 
-        # Calculate overall summary statistics
-        summary = self.calculate_experiment_summary(experiment)
+        # Calculate overall summary statistics. A funnel's events were read
+        # above, so the summary is given the users who did every step.
+        completed = {
+            metric.id: prepared.completed
+            for metric, prepared in zip(metric_definitions, arms_read)
+            if isinstance(prepared, FunnelArms)
+        }
+        summary = (
+            self.calculate_experiment_summary(experiment, completed)
+            if completed
+            else self.calculate_experiment_summary(experiment)
+        )
 
         # EP-035 Batch 2: Compute Bayesian results if enabled
         bayesian_results = None
@@ -827,8 +847,17 @@ class AnalysisService:
         several conversion events counts once, so conversions <= assignments."""
         return count_converting_users(self.db, experiment_id, variant_id, events)
 
-    def _experiment_totals(self, experiment: Experiment) -> Tuple[int, int, int]:
-        """The experiment's users, events and converting users."""
+    def _experiment_totals(
+        self,
+        experiment: Experiment,
+        completed: Optional[Mapping[Any, FrozenSet[str]]] = None,
+    ) -> Tuple[int, int, int]:
+        """The experiment's users, events and converting users.
+
+        ``completed`` is, by metric id, the users who did every step of each
+        funnel the results read (``FunnelArms.completed``): a funnel's events
+        are read once for a request, never here, and a funnel absent from it
+        (refused, so not read) is left out."""
         # Get total number of users in experiment
         total_users = (
             self.db.query(func.count(Assignment.user_id.distinct()))
@@ -854,7 +883,7 @@ class AnalysisService:
         # those who did every step.
         metrics = list(experiment.metric_definitions or [])
         countable = []
-        funnels = []
+        funnels: List[FrozenSet[str]] = []
         for metric in metrics:
             try:
                 kind = known_kind(metric)
@@ -862,21 +891,14 @@ class AnalysisService:
                     countable.append(metric_events(metric))
                 elif kind == RATIO:
                     countable.append(ratio_events(metric).numerator)
-                elif kind == FUNNEL:
-                    funnels.append(funnel_events(metric))
+                elif kind == FUNNEL and completed and metric.id in completed:
+                    funnels.append(completed[metric.id])
             except MetricKindRefused:
                 continue
         if funnels:
-            done = {
-                user
-                for steps in funnels
-                for (_, user), reached in funnel_users(
-                    self.db, experiment.id, steps
-                ).items()
-                if reached == len(steps)
-            }
             pairs = converter_pairs_any(self.db, experiment.id, countable)
-            return total_users, total_events, len(done | {user for _, user in pairs})
+            users = frozenset(user for _, user in pairs).union(*funnels)
+            return total_users, total_events, len(users)
         if metrics and not countable:
             return total_users, total_events, 0
         total_conversions = count_converting_users_any(
@@ -1508,7 +1530,11 @@ class AnalysisService:
             ),
         }
 
-    def calculate_experiment_summary(self, experiment: Experiment) -> Dict[str, Any]:
+    def calculate_experiment_summary(
+        self,
+        experiment: Experiment,
+        completed: Optional[Mapping[Any, FrozenSet[str]]] = None,
+    ) -> Dict[str, Any]:
         """
         Calculate overall summary statistics for an experiment.
 
@@ -1518,6 +1544,8 @@ class AnalysisService:
 
         Args:
             experiment: Experiment model object
+            completed: the users who did every step of each funnel, by metric
+                id (``_experiment_totals``); left out with no funnel.
 
         Returns:
             Dictionary containing summary statistics
@@ -1528,8 +1556,10 @@ class AnalysisService:
 
         duration_days = days_run(experiment, datetime.now(timezone.utc))
 
-        total_users, total_events, total_conversions = self._experiment_totals(
-            experiment
+        total_users, total_events, total_conversions = (
+            self._experiment_totals(experiment, completed)
+            if completed
+            else self._experiment_totals(experiment)
         )
 
         # Return formatted summary

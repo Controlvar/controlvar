@@ -256,6 +256,26 @@ def test_the_steps_are_in_the_multiple_test_family():
 
 
 @pytest.mark.regression
+@pytest.mark.parametrize("method", ["bonferroni", "benjamini_hochberg"])
+def test_the_correction_can_change_a_two_variant_funnel_s_decision(method):
+    """One treatment, three steps, 1,000 users in each arm, 75 against 102 at
+    the last step: significant with no correction, and not with one, because
+    the steps are corrected together."""
+    prepared = _arms([(500, 150, 75), (500, 160, 102)])
+    alone = funnel.funnel_metric_result(prepared, 0.05, "none", metric=_metric())
+    assert alone["variants"][1]["p_value"] < 0.05
+    assert alone["winning_variant_id"] == VARIANTS[1]
+    corrected = funnel.funnel_metric_result(prepared, 0.05, method, metric=_metric())
+    (treatment,) = corrected["variants"][1:]
+    assert treatment["p_value"] == alone["variants"][1]["p_value"]
+    assert treatment["adjusted_p_value"] > 0.05
+    # The interval, which no correction changes, still excludes 0.
+    assert treatment["absolute_difference_ci"][0] > 0
+    assert treatment["is_significant"] is False
+    assert corrected["winning_variant_id"] is None
+
+
+@pytest.mark.regression
 def test_the_winner_is_the_last_step_s():
     """An early step's significant change names no winner: the metric's own
     result is its last step's. A lower-is-better funnel's winner lowers it."""

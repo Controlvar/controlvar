@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Sequence, Tuple
 
 from backend.app.services.metric_kinds import FUNNEL
 from backend.app.services.sufficient_stats_analysis import (
@@ -56,10 +56,13 @@ class FunnelArm:
 
 @dataclass(frozen=True)
 class FunnelArms:
-    """A funnel's step event names, in order, and each variant's counts."""
+    """A funnel's step event names, in order, each variant's counts, and the
+    users who did every step, in any variant (the experiment's summary counts
+    them once across its metrics)."""
 
     steps: Tuple[str, ...]
     arms: Tuple[FunnelArm, ...]
+    completed: FrozenSet[str] = frozenset()
 
 
 def funnel_arms(
@@ -92,6 +95,9 @@ def funnel_arms(
                 ),
             )
             for row in counts
+        ),
+        frozenset(
+            user for (_, user), reached in users.items() if reached == len(steps)
         ),
     )
 

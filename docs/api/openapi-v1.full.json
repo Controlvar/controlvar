@@ -8227,7 +8227,7 @@
           "correction_method": {
             "$ref": "#/components/schemas/CorrectionMethod",
             "default": "benjamini_hochberg",
-            "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
+            "description": "Multiple-comparison correction the results apply across the treatments of each metric, and across a funnel metric's steps: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
           },
           "coverage_percentage": {
             "default": 100,
@@ -8530,7 +8530,7 @@
           "correction_method": {
             "$ref": "#/components/schemas/CorrectionMethod",
             "default": "benjamini_hochberg",
-            "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
+            "description": "Multiple-comparison correction the results apply across the treatments of each metric, and across a funnel metric's steps: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
           },
           "coverage_percentage": {
             "default": 100,
@@ -8932,7 +8932,7 @@
           "correction_method": {
             "$ref": "#/components/schemas/CorrectionMethod",
             "default": "benjamini_hochberg",
-            "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
+            "description": "Multiple-comparison correction the results apply across the treatments of each metric, and across a funnel metric's steps: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
           },
           "coverage_percentage": {
             "default": 100,
@@ -9532,7 +9532,7 @@
           },
           "correction_method": {
             "$ref": "#/components/schemas/CorrectionMethod",
-            "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft. Changeable only while the experiment is a draft; cannot be null."
+            "description": "Multiple-comparison correction the results apply across the treatments of each metric, and across a funnel metric's steps: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft. Changeable only while the experiment is a draft; cannot be null."
           },
           "coverage_percentage": {
             "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and no assignment is recorded for them. Raising it enrols more users and moves nobody already in. On a draft it may change with other fields. On an active or paused experiment it may only be raised (an equal value is accepted), and only when it is the one field sent. It cannot change once the experiment is completed or archived, and cannot be null.",
@@ -12635,7 +12635,7 @@
                 "type": "null"
               }
             ],
-            "description": "Two-sided confidence interval of absolute_difference as (lower, upper), at the response's confidence_level and not adjusted for multiple comparisons.  For a proportion, Newcombe's hybrid score interval, built from each variant's Wilson score interval; for a mean, the Welch-Satterthwaite interval; for a ratio (beta), the difference plus or minus the normal critical value times the square root of the sum of the two variants' squared delta-method standard errors, while is_significant follows the permutation test.  is_significant is decided by statistical_test_used on adjusted_p_value (p_value when no correction applies), not by this interval: with two or more treatments under a correction the interval can exclude 0 on a variant that is not significant; for a proportion near the threshold the interval and Fisher's exact test can disagree either way; and for a mean the interval is Welch's while the test is the permutation test, so they can disagree either way, most often when the variants' sizes are very different.  relative_improvement_pct_ci and incremental_impact_ci, when not None, contain 0 exactly when this interval does.  None when absolute_difference is None; for a mean, also when neither variant's per-user values vary.  For a proportion with users in both variants it is never None: 0 of 20 against 0 of 20 gives (-0.161, 0.161).",
+            "description": "Two-sided confidence interval of absolute_difference as (lower, upper), at the response's confidence_level and not adjusted for multiple comparisons.  For a proportion, Newcombe's hybrid score interval, built from each variant's Wilson score interval; for a mean, the Welch-Satterthwaite interval; for a ratio (beta), the difference plus or minus the normal critical value times the square root of the sum of the two variants' squared delta-method standard errors, while is_significant follows the permutation test.  is_significant is decided by statistical_test_used on adjusted_p_value (p_value when no correction applies), not by this interval: with two or more treatments, or a funnel's steps, under a correction the interval can exclude 0 on a variant that is not significant; for a proportion near the threshold the interval and Fisher's exact test can disagree either way; and for a mean the interval is Welch's while the test is the permutation test, so they can disagree either way, most often when the variants' sizes are very different.  relative_improvement_pct_ci and incremental_impact_ci, when not None, contain 0 exactly when this interval does.  None when absolute_difference is None; for a mean, also when neither variant's per-user values vary.  For a proportion with users in both variants it is never None: 0 of 20 against 0 of 20 gives (-0.161, 0.161).",
             "title": "Absolute Difference Ci"
           },
           "adjusted_p_value": {
@@ -25074,7 +25074,7 @@
                 "type": "null"
               }
             ],
-            "description": "Two-sided confidence interval of absolute_difference as (lower, upper), at the response's confidence_level and not adjusted for multiple comparisons.  For a proportion, Newcombe's hybrid score interval, built from each variant's Wilson score interval; for a mean, the Welch-Satterthwaite interval; for a ratio (beta), the difference plus or minus the normal critical value times the square root of the sum of the two variants' squared delta-method standard errors, while is_significant follows the permutation test.  is_significant is decided by statistical_test_used on adjusted_p_value (p_value when no correction applies), not by this interval: with two or more treatments under a correction the interval can exclude 0 on a variant that is not significant; for a proportion near the threshold the interval and Fisher's exact test can disagree either way; and for a mean the interval is Welch's while the test is the permutation test, so they can disagree either way, most often when the variants' sizes are very different.  relative_improvement_pct_ci and incremental_impact_ci, when not None, contain 0 exactly when this interval does.  None when absolute_difference is None; for a mean, also when neither variant's per-user values vary.  For a proportion with users in both variants it is never None: 0 of 20 against 0 of 20 gives (-0.161, 0.161).",
+            "description": "Two-sided confidence interval of absolute_difference as (lower, upper), at the response's confidence_level and not adjusted for multiple comparisons.  For a proportion, Newcombe's hybrid score interval, built from each variant's Wilson score interval; for a mean, the Welch-Satterthwaite interval; for a ratio (beta), the difference plus or minus the normal critical value times the square root of the sum of the two variants' squared delta-method standard errors, while is_significant follows the permutation test.  is_significant is decided by statistical_test_used on adjusted_p_value (p_value when no correction applies), not by this interval: with two or more treatments, or a funnel's steps, under a correction the interval can exclude 0 on a variant that is not significant; for a proportion near the threshold the interval and Fisher's exact test can disagree either way; and for a mean the interval is Welch's while the test is the permutation test, so they can disagree either way, most often when the variants' sizes are very different.  relative_improvement_pct_ci and incremental_impact_ci, when not None, contain 0 exactly when this interval does.  None when absolute_difference is None; for a mean, also when neither variant's per-user values vary.  For a proportion with users in both variants it is never None: 0 of 20 against 0 of 20 gives (-0.161, 0.161).",
             "title": "Absolute Difference Ci"
           },
           "adjusted_p_value": {
