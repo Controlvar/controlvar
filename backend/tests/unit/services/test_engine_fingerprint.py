@@ -188,6 +188,9 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # 1.30.0 (#2599): funnel metrics; a metric that is not a funnel is analysed
     # as before, and no entry here moves, so 1.29.0's entries.
     "1.30.0": "493ff62f1788a5f5bf137566049274c55734884892793fd235f8e7de690a5518",
+    # 1.31.0 (#2599): the activation event; an experiment without one is
+    # analysed as before, and no entry here moves, so 1.30.0's entries.
+    "1.31.0": "493ff62f1788a5f5bf137566049274c55734884892793fd235f8e7de690a5518",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that
