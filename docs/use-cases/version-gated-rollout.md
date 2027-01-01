@@ -173,7 +173,8 @@ on, it goes on until the flag is rolled back, at most 5 rounds:
 python demo/streampulse/simulator/rollout_story.py --step 3
 ```
 
-You will see `error_rate is above the 5% critical threshold — the flag is now CRITICAL.`
+You will see `above the 5% critical threshold` in the line about the error rate: the flag is
+critical now, or it was when the monitor rolled it back.
 
 ### 8. The safety monitor rolls it back {#rolled-back}
 

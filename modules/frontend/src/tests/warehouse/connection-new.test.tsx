@@ -1,28 +1,41 @@
 /**
  * /warehouse/connections/new: ADMIN only; a disabled connector cannot be
- * chosen; the BigQuery key is sent in the body and kept nowhere after a save.
+ * chosen; the BigQuery key and the Databricks client secret are sent in the
+ * body and kept nowhere after a save.
  */
 import React from 'react';
 import axe from 'axe-core';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ModulesProvider } from '@/contexts/ModulesContext';
+import { ApiError } from '@/services/api';
 import type { UserMe } from '@/services/api';
+import { shapeErrors } from '@/tests/helpers/openapiShape';
 import NewConnectionPage from '@modules/pages/warehouse/connections/new';
 import { warehouseService } from '@modules/services/warehouse';
+import { DATABRICKS_TEST_COST_NOTE } from '@modules/components/warehouse/common';
 import {
+  DATABRICKS_AWS_ONLY,
+  DATABRICKS_CLIENT_ID_HELP,
+  DATABRICKS_CLIENT_SECRET_HELP,
+  DATABRICKS_WAREHOUSE_ID_HELP,
   KEY_NOT_SERVICE_ACCOUNT,
   REDSHIFT_DB_USER_HELP,
   ROLE_ARN_HELP,
   SNOWFLAKE_ROLE_REFUSED,
 } from '@modules/components/warehouse/validation';
 import {
+  CLIENT_SECRET_SENTINEL,
+  DATABRICKS_CLIENT_ID,
+  DATABRICKS_HOST,
+  DATABRICKS_WAREHOUSE_ID,
   KEY_SENTINEL,
   SERVICE_ACCOUNT_JSON,
   WAREHOUSE_INFO,
   apiError,
   connection,
   connectors,
+  databricksConnection,
   snowflakeConnection,
   user,
 } from './fixtures';
@@ -96,9 +109,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // The key never reaches the console, whatever happened in the test.
+  // The key and the client secret never reach the console, whatever happened in the test.
   for (const spy of consoleSpies) {
     expect(JSON.stringify(spy.mock.calls)).not.toContain(KEY_SENTINEL);
+    expect(JSON.stringify(spy.mock.calls)).not.toContain(CLIENT_SECRET_SENTINEL);
     spy.mockRestore();
   }
   consoleSpies.length = 0;
@@ -126,7 +140,7 @@ describe('connectors that are not available', () => {
     expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
   });
 
-  it('as shipped: BigQuery and Snowflake can be chosen, and Amazon Athena cannot be', async () => {
+  it('with BigQuery and Snowflake enabled: they can be chosen, and Amazon Athena, Amazon Redshift and Databricks cannot be', async () => {
     svc.listConnectors.mockResolvedValue(connectors({ snowflake: true, bigquery: true }));
     renderPage();
     const bigquery = await screen.findByRole('radio', { name: 'BigQuery' });
@@ -139,6 +153,9 @@ describe('connectors that are not available', () => {
     const redshift = screen.getByRole('radio', { name: 'Amazon Redshift' });
     expect(redshift).toBeDisabled();
     expect(redshift).toHaveAccessibleDescription('Not yet available');
+    const databricks = screen.getByRole('radio', { name: 'Databricks' });
+    expect(databricks).toBeDisabled();
+    expect(databricks).toHaveAccessibleDescription('Not yet available');
     const snowflake = screen.getByRole('radio', { name: 'Snowflake' });
     expect(snowflake).toBeEnabled();
     fireEvent.click(snowflake);
@@ -470,6 +487,240 @@ describe('Amazon Redshift (with the connector enabled)', () => {
   });
 });
 
+describe('Databricks with the connector not enabled', () => {
+  it('is listed as not yet available and cannot be chosen', async () => {
+    renderPage();
+    const databricks = await screen.findByRole('radio', { name: 'Databricks' });
+    expect(databricks).toBeDisabled();
+    expect(databricks).toHaveAccessibleDescription('Not yet available');
+    await userEvent.setup().click(databricks);
+    expect(databricks).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'BigQuery' })).toBeChecked();
+    expect(screen.queryByLabelText(/^Workspace host/)).not.toBeInTheDocument();
+  });
+
+  it('sends nothing for a Databricks radio forced on, even with valid values: no test and no save', async () => {
+    renderPage();
+    const databricks = (await screen.findByRole('radio', { name: 'Databricks' })) as HTMLInputElement;
+    databricks.disabled = false;
+    fireEvent.click(databricks);
+    expect(databricks).toBeChecked();
+    fillDatabricks();
+    expect(screen.getByRole('button', { name: 'Save connection' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("Databricks isn't available on this deployment yet.");
+    fireEvent.submit(screen.getByTestId('warehouse-connection-form'));
+    expect(screen.getByRole('alert')).toHaveTextContent("Databricks isn't available on this deployment yet.");
+    expect(svc.testUnsavedConnection).not.toHaveBeenCalled();
+    expect(svc.createConnection).not.toHaveBeenCalled();
+  });
+});
+
+async function chooseDatabricks() {
+  svc.listConnectors.mockResolvedValue(connectors({ databricks: true }));
+  svc.testUnsavedConnection.mockResolvedValue({ ok: true, warehouse_type: 'databricks', promoted_pending_key: false });
+  svc.createConnection.mockResolvedValue({ ...databricksConnection(), public_key: null });
+  const view = renderPage();
+  expect(await screen.findByRole('radio', { name: 'Databricks' })).toBeChecked();
+  return view;
+}
+
+function fillDatabricks() {
+  type(/^Name/, 'Lakehouse');
+  type(/^Workspace host/, DATABRICKS_HOST);
+  type(/^SQL warehouse ID/, DATABRICKS_WAREHOUSE_ID);
+  type(/^Client ID/, DATABRICKS_CLIENT_ID);
+  type(/^Client secret/, CLIENT_SECRET_SENTINEL);
+}
+
+async function testDatabricks() {
+  fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+  await waitFor(() => expect(screen.getByTestId('wh-conn-test-result')).toHaveTextContent('Passed.'));
+}
+
+/** The 422 the API answers for a personal access token given as the secret (list-shaped, as FastAPI sends it). */
+const PERSONAL_ACCESS_TOKEN_MESSAGE =
+  'client_secret is a personal access token. Enter the OAuth secret of the service principal the connection signs in as.';
+
+describe('Databricks (with the connector enabled)', () => {
+  it('asks for the host, the SQL warehouse, the client ID and a write-only secret, and has no byte limit', async () => {
+    await chooseDatabricks();
+    expect(screen.getByLabelText(/^Workspace host/)).toHaveAccessibleDescription(
+      'The Server hostname on the SQL warehouse’s Connection details tab. Only workspaces hosted on AWS can be connected: the host ends in .cloud.databricks.com.',
+    );
+    expect(screen.getByLabelText(/^SQL warehouse ID/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Client ID/)).toBeInTheDocument();
+    const secret = screen.getByLabelText(/^Client secret/);
+    expect(secret).toHaveAttribute('type', 'password');
+    expect(secret).toHaveAttribute('autocomplete', 'new-password');
+    expect(secret).toHaveAttribute('spellcheck', 'false');
+    expect(secret).toHaveAccessibleDescription(expect.stringContaining('It is stored encrypted and never shown again.'));
+    expect(screen.queryByLabelText(/^Most data a query may read/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/password|token|external id/i)).not.toBeInTheDocument();
+  });
+
+  it('starts at a 20-second limit and says each statement must finish within it, on a serverless or running warehouse', async () => {
+    await chooseDatabricks();
+    const limit = screen.getByLabelText(/^Query time limit/);
+    expect(limit).toHaveValue('20');
+    expect(limit).toHaveAccessibleDescription(expect.stringContaining('each statement must finish within 20 seconds'));
+    expect(limit).toHaveAccessibleDescription(expect.stringContaining('use a serverless or already-running SQL warehouse'));
+    expect(limit).toHaveAccessibleDescription(expect.stringContaining('Controlvar asks Databricks to cancel'));
+    // Never "the warehouse stops" a query, and never the other types' 300.
+    expect(limit).not.toHaveAccessibleDescription(expect.stringMatching(/warehouse stops/i));
+    expect(document.body.textContent).not.toContain('300');
+  });
+
+  it('keeps a type’s default time limit with the type, and a typed one as typed', async () => {
+    svc.listConnectors.mockResolvedValue(connectors({ bigquery: true, databricks: true }));
+    renderPage();
+    expect(await screen.findByRole('radio', { name: 'BigQuery' })).toBeChecked();
+    expect(screen.getByLabelText(/^Query time limit/)).toHaveValue('300');
+    fireEvent.click(screen.getByRole('radio', { name: 'Databricks' }));
+    expect(screen.getByLabelText(/^Query time limit/)).toHaveValue('20');
+    fireEvent.click(screen.getByRole('radio', { name: 'BigQuery' }));
+    expect(screen.getByLabelText(/^Query time limit/)).toHaveValue('300');
+    type(/^Query time limit/, '600');
+    fireEvent.click(screen.getByRole('radio', { name: 'Databricks' }));
+    expect(screen.getByLabelText(/^Query time limit/)).toHaveValue('600');
+  });
+
+  it('refuses a time limit above 20 seconds before sending anything, and sends 20', async () => {
+    await chooseDatabricks();
+    fillDatabricks();
+    type(/^Query time limit/, '21');
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    const limit = screen.getByLabelText(/^Query time limit/);
+    expect(limit).toHaveAttribute('aria-invalid', 'true');
+    expect(limit).toHaveAccessibleDescription(expect.stringContaining('Query time limit must be between 10 and 20.'));
+    expect(limit).toHaveFocus();
+    expect(svc.testUnsavedConnection).not.toHaveBeenCalled();
+
+    type(/^Query time limit/, '20');
+    await testDatabricks();
+    expect(svc.testUnsavedConnection.mock.calls[0][0]).toMatchObject({ query_timeout_seconds: 20 });
+  });
+
+  it('saves only after a test has passed with exactly these values', async () => {
+    await chooseDatabricks();
+    fillDatabricks();
+    expect(screen.getByRole('button', { name: 'Test connection' })).toHaveAccessibleDescription(DATABRICKS_TEST_COST_NOTE);
+    expect(screen.getByText('A Databricks connection is saved once a test has passed with exactly these values.')).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save connection' });
+    fireEvent.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Test the connection first');
+    expect(svc.createConnection).not.toHaveBeenCalled();
+
+    await testDatabricks();
+    expect(screen.getByTestId('wh-conn-test-result')).toHaveTextContent(
+      'signed in to Databricks and ran a query that reads no table.',
+    );
+    // An edit after the test makes it out of date; Save is refused again.
+    type(/^SQL warehouse ID/, 'ffffffffffffffff');
+    expect(screen.getByTestId('wh-conn-test-result')).toHaveTextContent('Out of date: test again.');
+    fireEvent.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Test the connection first');
+    expect(svc.createConnection).not.toHaveBeenCalled();
+  });
+
+  it('sends the API’s own test and create bodies, then keeps the secret nowhere', async () => {
+    await chooseDatabricks();
+    fillDatabricks();
+    await testDatabricks();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save connection' }));
+    });
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/warehouse/connections/c-dbx'));
+
+    const expected = {
+      warehouse_type: 'databricks',
+      name: 'Lakehouse',
+      workspace_host: DATABRICKS_HOST,
+      warehouse_id: DATABRICKS_WAREHOUSE_ID,
+      client_id: DATABRICKS_CLIENT_ID,
+      client_secret: CLIENT_SECRET_SENTINEL,
+      query_timeout_seconds: 20,
+      max_runs_per_day: 20,
+    };
+    const tested = svc.testUnsavedConnection.mock.calls[0][0];
+    const created = svc.createConnection.mock.calls[0][0];
+    // Each is exactly what the API's schema takes (the committed OpenAPI snapshot) ...
+    expect(shapeErrors('DatabricksConnectionTest', tested)).toEqual([]);
+    expect(shapeErrors('DatabricksConnectionCreate', created)).toEqual([]);
+    // ... and carries exactly what was typed.
+    expect(tested).toEqual(expected);
+    expect(created).toEqual(expected);
+
+    // After the save: the field is empty and the secret is nowhere in the page, storage or the URL.
+    expect(screen.getByLabelText(/^Client secret/)).toHaveValue('');
+    expect(document.body.innerHTML).not.toContain(CLIENT_SECRET_SENTINEL);
+    for (const el of Array.from(document.querySelectorAll('input, textarea'))) {
+      expect((el as HTMLInputElement).value).not.toContain(CLIENT_SECRET_SENTINEL);
+    }
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(CLIENT_SECRET_SENTINEL);
+    expect(JSON.stringify({ ...localStorage })).not.toContain(CLIENT_SECRET_SENTINEL);
+    expect(window.location.href).not.toContain(CLIENT_SECRET_SENTINEL);
+  });
+
+  it('names each field’s mistake next to it, without repeating the value, and sends nothing', async () => {
+    await chooseDatabricks();
+    type(/^Name/, 'Lakehouse');
+    const azure = 'adb-1234567890123456.7.azuredatabricks.net';
+    type(/^Workspace host/, azure);
+    type(/^SQL warehouse ID/, DATABRICKS_WAREHOUSE_ID.toUpperCase());
+    type(/^Client ID/, `{${DATABRICKS_CLIENT_ID}}`);
+    type(/^Client secret/, 'too-short');
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    const host = screen.getByLabelText(/^Workspace host/);
+    expect(host).toHaveAttribute('aria-invalid', 'true');
+    expect(host).toHaveAccessibleDescription(expect.stringContaining(DATABRICKS_AWS_ONLY));
+    expect(host).toHaveFocus();
+    expect(screen.getByLabelText(/^SQL warehouse ID/)).toHaveAccessibleDescription(
+      expect.stringContaining(DATABRICKS_WAREHOUSE_ID_HELP),
+    );
+    expect(screen.getByLabelText(/^Client ID/)).toHaveAccessibleDescription(expect.stringContaining(DATABRICKS_CLIENT_ID_HELP));
+    expect(screen.getByLabelText(/^Client secret/)).toHaveAccessibleDescription(
+      expect.stringContaining(DATABRICKS_CLIENT_SECRET_HELP),
+    );
+    for (const value of [azure, DATABRICKS_WAREHOUSE_ID.toUpperCase(), DATABRICKS_CLIENT_ID, 'too-short']) {
+      for (const el of Array.from(document.querySelectorAll('[id$="-error"], [role="alert"]'))) {
+        expect(el.textContent).not.toContain(value);
+      }
+    }
+    expect(svc.testUnsavedConnection).not.toHaveBeenCalled();
+    expect(svc.createConnection).not.toHaveBeenCalled();
+  });
+
+  it('shows the API’s refusal of a personal access token as the API sends it, without the secret', async () => {
+    await chooseDatabricks();
+    // Copied from the API's own test (test_connections_api.py): the refusal names the
+    // Databricks member and the field, with the schema's fixed message.
+    svc.createConnection.mockRejectedValue(
+      new ApiError({
+        status: 422,
+        detail: [
+          {
+            type: 'literal_error',
+            loc: ['body', 'SnowflakeConnectionCreate', 'warehouse_type'],
+            msg: "Input should be 'snowflake'",
+          },
+          {
+            type: 'personal_access_token',
+            loc: ['body', 'DatabricksConnectionCreate', 'client_secret'],
+            msg: PERSONAL_ACCESS_TOKEN_MESSAGE,
+          },
+        ],
+      }),
+    );
+    fillDatabricks();
+    await testDatabricks();
+    fireEvent.click(screen.getByRole('button', { name: 'Save connection' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(PERSONAL_ACCESS_TOKEN_MESSAGE);
+    expect(alert.textContent).not.toContain(CLIENT_SECRET_SENTINEL);
+  });
+});
+
 /** axe-core over the rendered form; colour contrast is not computed in jsdom. */
 async function axeViolations(container: HTMLElement): Promise<string[]> {
   const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
@@ -477,10 +728,10 @@ async function axeViolations(container: HTMLElement): Promise<string[]> {
 }
 
 describe('accessibility of the form', () => {
-  it('as shipped, with Amazon Athena and Amazon Redshift not yet available, has no axe violations', async () => {
+  it('with Amazon Athena, Amazon Redshift and Databricks not enabled, has no axe violations', async () => {
     const { container } = renderPage();
     await screen.findByTestId('warehouse-connection-form');
-    for (const name of ['Amazon Athena', 'Amazon Redshift']) {
+    for (const name of ['Amazon Athena', 'Amazon Redshift', 'Databricks']) {
       expect(screen.getByRole('radio', { name })).toHaveAccessibleDescription('Not yet available');
     }
     expect(await axeViolations(container)).toEqual([]);
@@ -497,6 +748,14 @@ describe('accessibility of the form', () => {
       expect(await axeViolations(container)).toEqual([]);
     },
   );
+
+  it('the Databricks form has no axe violations', async () => {
+    const { container } = await chooseDatabricks();
+    fillDatabricks();
+    expect(screen.getByLabelText(/^Client secret/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
 
   it('labels every field and ties help text to it', async () => {
     renderPage();

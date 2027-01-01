@@ -38,6 +38,8 @@ import subprocess
 import sys
 from typing import Optional
 
+from sqlalchemy import text
+
 from backend.app.db import bootstrap
 
 REPO_ROOT = bootstrap._REPO_ROOT
@@ -341,7 +343,8 @@ CORE_HEAD = "t2599_metric_kinds"
 #: that one line moves every test that reads the branch's head or its length
 #: from this module.  ``backend/tests/unit/db/test_alembic_plan.py`` pins it
 #: against the plan it states, and ``backend/tests/unit/db/test_head_pins.py``
-#: refuses the head typed anywhere else.
+#: refuses the head typed as a literal of its own anywhere outside its
+#: allow-list (not inside a longer literal: see its docstring).
 MODULES_CHAIN = (
     "modules_0001_rbac",
     "modules_0002_warehouse_analysis",
@@ -350,8 +353,61 @@ MODULES_CHAIN = (
     "modules_0005_redshift",
     "modules_0006_saml_requests",
     "modules_0007_sso_client_secret",
+    "modules_0008_databricks",
 )
 #: The modules branch's head: what ``upgrade heads`` runs the branch on to.  A
 #: test that means one revision ("this revision") names that revision's own id
 #: instead, so that it keeps meaning that revision once another is added.
 MODULES_HEAD = MODULES_CHAIN[-1]
+
+#: ``ck_warehouse_connections_type`` as 0.52.0's model wrote it, before the
+#: modules revision 0.53.0's run applies first added ``databricks``: what a full
+#: database at 0.53.0's start has.  Defined here, under ``backend/tests``, and
+#: never read from the modules, which a core build deletes;
+#: ``modules/backend/tests/unit/db/test_databricks_revision.py`` pins it to that
+#: revision's own previous text.
+WAREHOUSE_TYPES_AT_0_52_0 = (
+    "warehouse_type IN ('bigquery', 'snowflake', 'athena', 'redshift')"
+)
+
+
+def warehouse_types_check(engine, schema: str) -> str:
+    """``ck_warehouse_connections_type`` of a full *schema*, as the catalog
+    prints it."""
+    with engine.connect() as conn:
+        return conn.execute(
+            text(
+                "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
+                "JOIN pg_class t ON t.oid = c.conrelid "
+                "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "WHERE n.nspname = :schema AND t.relname = 'warehouse_connections' "
+                "AND c.conname = 'ck_warehouse_connections_type'"
+            ),
+            {"schema": schema},
+        ).scalar_one()
+
+
+def warehouse_types_at_0_52_0(engine, schema: str) -> str:
+    """Put ``ck_warehouse_connections_type`` of a full *schema* back to
+    :data:`WAREHOUSE_TYPES_AT_0_52_0`, as a database at 0.53.0's start has it,
+    and return the constraint as the catalog then prints it: every type 0.52.0
+    writes, and no ``databricks``."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                f'ALTER TABLE "{schema}".warehouse_connections '
+                "DROP CONSTRAINT ck_warehouse_connections_type"
+            )
+        )
+        conn.execute(
+            text(
+                f'ALTER TABLE "{schema}".warehouse_connections '
+                "ADD CONSTRAINT ck_warehouse_connections_type "
+                f"CHECK ({WAREHOUSE_TYPES_AT_0_52_0})"
+            )
+        )
+    check = warehouse_types_check(engine, schema)
+    for written in ("'bigquery'", "'snowflake'", "'athena'", "'redshift'"):
+        assert written in check, check
+    assert "databricks" not in check, check
+    return check

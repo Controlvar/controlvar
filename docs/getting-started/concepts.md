@@ -27,7 +27,7 @@ A flag serves on or off, or a string, a number or a JSON value with an off value
 
 - Deploy code that is hidden behind a flag before it is ready to ship
 - Roll out to a small percentage of users first, then expand gradually
-- Instantly disable a problematic feature without a code deploy
+- Turn off a problematic feature without a code deploy ([how long it takes](../feature-flags/kill-switch.md))
 - Enable features for internal testers before public launch
 - Target features to specific segments (premium users, US users, mobile users)
 

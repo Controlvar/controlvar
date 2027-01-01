@@ -440,7 +440,8 @@ steps:
       exit: 0
       output:
         - "Rollout 5% → 25%"
-        - "error_rate is above the 5% critical threshold — the flag is now CRITICAL."
+        # "is above", or "was above" when the monitor acted within a round of the incident.
+        - "above the 5% critical threshold"
         - "Added rule: app_version semver_gte 3.2.1 → 100% (kept: employee equals true)"
         - "Resumed the rollout schedule (the rollback in step 4 paused it)."
         - "% → 50%"

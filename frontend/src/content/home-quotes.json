@@ -70,13 +70,13 @@
       "id": "warehouse-analysis",
       "parts": [
         { "link": "Warehouse analysis", "page": "api/warehouse-analytics" },
-        " (full profile, beta): an experiment's analysis run on tables in your own Snowflake, BigQuery or Amazon Redshift warehouse"
+        " (full profile, beta): an experiment's analysis run on tables in your own Snowflake, BigQuery, Amazon Redshift or Databricks warehouse"
       ],
       "sources": [
         {
           "page": "capabilities",
           "phrases": [
-            "(full profile, beta): an experiment's analysis run on tables in your own Snowflake, BigQuery or Amazon Redshift warehouse"
+            "(full profile, beta): an experiment's analysis run on tables in your own Snowflake, BigQuery, Amazon Redshift or Databricks warehouse"
           ]
         }
       ]

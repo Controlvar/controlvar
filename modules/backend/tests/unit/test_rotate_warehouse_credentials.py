@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import secrets
 import subprocess
 import sys
 import uuid
@@ -77,6 +79,44 @@ def test_a_token_no_key_opens_is_left_alone_and_reported(db_session):
     assert report.summary() == "rotated=1 undecryptable=1"
     assert bytes(_reload(db_session, stale).credentials_ciphertext) == stale_token
     assert _reload(db_session, good).get_credentials(keys=K2) == b"good"
+
+
+@pytest.mark.regression
+def test_a_databricks_secret_is_re_encrypted_and_read_back(db_session, caplog):
+    """The stored blob -- host, client id and secret -- opens with the new
+    key, is the same blob, and the secret is in no log record."""
+    from modules.backend.app.warehouse.databricks import DatabricksSecret
+
+    caplog.set_level(logging.DEBUG)
+    client_secret = "rot-" + secrets.token_hex(16)
+    blob = DatabricksSecret(
+        host="dbc-0a1b2c3d-4e5f.cloud.databricks.com",
+        client_id="0a1b2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d",
+        client_secret=client_secret,
+    ).to_blob()
+    conn = WarehouseConnection(
+        name=f"rot-{uuid.uuid4().hex[:8]}",
+        warehouse_type="databricks",
+        parameters={"warehouse_id": "0a1b2c3d4e5f6a7b"},
+    )
+    conn.set_credentials(blob, keys=K1)
+    db_session.add(conn)
+    db_session.commit()
+
+    report = command.rotate_all(db_session, keys=f"{K2},{K1}", connection_ids=[conn.id])
+
+    assert (report.rotated, report.undecryptable) == (1, [])
+    conn = _reload(db_session, conn)
+    assert conn.get_credentials(keys=K2) == blob
+    assert DatabricksSecret.from_blob(conn.get_credentials(keys=K2)).client_secret == (
+        client_secret
+    )
+    with pytest.raises(CredentialUndecryptable):
+        conn.get_credentials(keys=K1)
+    logged = "\n".join(
+        record.getMessage() + repr(record.__dict__) for record in caplog.records
+    )
+    assert client_secret not in logged and client_secret not in repr(conn)
 
 
 @pytest.mark.parametrize("keys", ["", "not-a-fernet-key"], ids=["absent", "malformed"])

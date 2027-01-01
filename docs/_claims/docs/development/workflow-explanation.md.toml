@@ -58,7 +58,7 @@ text = "core-build: make core-build, which runs scripts/core_build.sh."
 by = ["test:backend/tests/unit/infrastructure/test_contributor_rules.py::test_make_core_build_runs_the_core_build_script"]
 
 [[unit]]
-text = "In CI the unit and integration sessions run in four parallel jobs, core-build (shard 1) to core-build (shard 4); shard 1 also runs every other step."
+text = "In CI the unit and integration sessions run in five parallel jobs, core-build (shard 1) to core-build (shard 5); shard 1 also runs every other step."
 by = [
     "test:backend/tests/unit/infrastructure/test_core_build_shards.py::test_the_shards_are_a_static_matrix_that_does_not_fail_fast",
     "test:backend/tests/unit/infrastructure/test_core_build_shards.py::test_the_shards_between_them_run_the_core_sequence_once",

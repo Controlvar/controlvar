@@ -19,15 +19,17 @@ it off in every environment. The times below hold in every environment.
 Where production [requires approval](environments.md#approvals-beta), `"is_active": false` on the
 `PUT`, `POST …/deactivate` and the other on and off routes answer 403 to everyone, superusers
 included, and turn nothing off. The dashboard's switch then files a request instead. The way to
-turn the flag off at once is a superuser's safety rollback to 0% (**Roll back to 0%** on the flag's
-page in Production), or a superuser turning approval off.
+turn the flag off without an approval is a superuser's safety rollback to 0% (**Roll back to 0%** on
+the flag's page in Production), or a superuser turning approval off.
 
 ## How long each client takes
 
 With the defaults, every client below serves the change within 5 minutes, the next time your code
 asks it for the flag, except the edge SDK: 1 minute, or about 2 with a KV store, plus the store's
 own propagation time (an instance can copy a KV entry up to 60 seconds old into its memory for
-another 60).
+another 60); and a React Native app that restarts: up to 10 minutes. It gives the unexpired answer
+it stored a new cache lifetime when it first asks after the restart, unless `offlineFallback` is
+off.
 
 The server-mode JavaScript and Python SDKs ask the API again only after their cache lifetime ends,
 not before; a flag turned off is therefore served for at most that lifetime after the switch.
@@ -42,7 +44,7 @@ not before; a flag turned off is therefore served for at most that lifetime afte
 | Java | `cacheTtlMs` (300000); Spring `experimentation.cache-ttl-seconds` (300) | `clearCache()`, `invalidateCache(userId, key)` |
 | .NET | `CacheTtlSeconds` (300) | `ClearCache()` |
 | Ruby | `cache_ttl` (300) | `clear_cache` |
-| PHP | `cacheTtl` (300), and never past the PHP process | `clearCache()` |
+| PHP | `cacheTtl` (300); 0 never expires; never past the PHP process | `clearCache()` |
 | Elixir | `:cache_ttl` (300) | `clear_cache(client)` |
 | iOS | `cacheTTL` (300 seconds) | `clearCache()` |
 | Android | `cacheTtlMs` (300000) | `clearCache()`, `invalidateCache(userId, key)` |
@@ -102,11 +104,32 @@ stop evaluating a flag locally (`maxStaleMs` / `max_stale_seconds` passed, the r
 
 ## Making it faster
 
-- A shorter cache lifetime. Each user and flag then asks again once per lifetime, and each SDK
-  path, such as one flag's evaluate route, takes 6,000 requests a minute per IP address by default
-  (`SDK_RATE_LIMIT_PER_MINUTE`).
-- Clearing the cache from your code when you know a flag changed.
-- A shorter `refreshIntervalMs` in local evaluation.
+| Your app | Set | A change arrives within |
+|---|---|---|
+| Local evaluation (JavaScript, Python) | `refreshIntervalMs: 5000` / `refresh_interval_seconds=5` | 5.5 seconds, for a flag the SDK answers locally |
+| Server mode, behind a flag relay | `RELAY_REFRESH_INTERVAL_SECONDS=5` and a 5-second cache lifetime | 10.5 seconds, for a flag the relay answers itself |
+| Server mode, straight to the server | a shorter cache lifetime | that lifetime |
+| Edge with a KV store | a shorter `cacheTtlMs` | `cacheTtlMs` plus the KV entry's lifetime, at least 60 seconds on Cloudflare, plus the store's propagation time |
+
+These hold while the server can be reached, the next time your code asks for the flag; add the time
+the requests take. A React Native app that restarts can take one cache lifetime more. You can also
+clear the cache from your code when you know a flag changed.
+
+A shorter cache lifetime has costs:
+
+- **More requests.** Each user and flag asks again once per lifetime, and each SDK path, such as one
+  flag's evaluate route, takes 6,000 requests a minute per IP address by default
+  (`SDK_RATE_LIMIT_PER_MINUTE`): with a 5-second lifetime, about 500 users who ask constantly. Past
+  that the server answers `429`: React Native, iOS, Android and Flutter serve the last answer they
+  stored, and the other SDKs answer as for any failure.
+- **A less sensitive automatic rollback.** In server mode the same errors are divided by more
+  evaluations, so `error_rate` reads lower: up to 60 times lower with 5 seconds in place of 5
+  minutes. Set the threshold on `error_count` instead, which does not change with how often the flag
+  is evaluated (see [What the error rate divides by](safety.md#what-the-error-rate-divides-by)).
+- **Conversions and exposures.** The lifetime covers experiment assignments too. Each time one
+  expires and your code asks again, the server records another exposure. Except in the JavaScript,
+  Python and React SDKs, an event tracked without a key after the user's entries expire is not sent:
+  pass the experiment key.
 
 ## Safety rollbacks
 

@@ -1,8 +1,8 @@
 """``modules_0007_sso_client_secret``, read without a database.
 
 * Its id fits ``alembic_version.version_num`` (32 characters), its
-  ``down_revision`` is the literal ``modules_0006_saml_requests``, and it is
-  the modules branch's head.
+  ``down_revision`` is the literal ``modules_0006_saml_requests``, and the
+  modules branch's head extends it.
 * Its key is the committed derivation ``test_sso_secret.py`` pins the helper
   to, and a token either side makes opens on the other.
 * Its one application import: ``from backend.app.core.config import
@@ -81,10 +81,18 @@ def test_it_extends_modules_0006_saml_requests_and_fits_the_version_table():
     assert len(revision.revision) <= 32
 
 
-def test_it_is_the_modules_branch_head():
-    heads = set(_script().get_heads())
-    assert REVISION in heads
+def test_the_modules_branch_head_extends_it():
+    # It was the head until modules_0008_databricks extended it.
+    script = _script()
+    heads = set(script.get_heads())
+    assert REVISION not in heads
     assert len(heads) == 2, heads
+    child = script.get_revision("modules_0008_databricks")
+    assert child.down_revision == REVISION
+    (modules_head,) = [h for h in heads if h.startswith("modules_")]
+    assert child.revision in {
+        r.revision for r in script.walk_revisions("base", modules_head)
+    }
 
 
 # ---------------------------------------------------------------------------

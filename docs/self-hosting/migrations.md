@@ -132,7 +132,7 @@ Output, for a full install (a core install prints the first line only):
 
 ```text
 t2599_metric_kinds (head)
-modules_0007_sso_client_secret (head)
+modules_0008_databricks (head)
 ```
 
 One line per head: the revision ID of the last migration applied on each
@@ -170,10 +170,11 @@ Roll back the most recent migration **of one branch**. With two heads a bare
 `-1` is ambiguous — alembic warns and picks one, which may not be the branch you
 meant — so name the branch:
 
-The modules branch has seven revisions: `modules_0001_rbac`, then
+The modules branch has eight revisions: `modules_0001_rbac`, then
 `modules_0002_warehouse_analysis`, then `modules_0003_lower_is_better`, then
 `modules_0004_rbac_activation`, then `modules_0005_redshift`, then
-`modules_0006_saml_requests`, then `modules_0007_sso_client_secret`. Name
+`modules_0006_saml_requests`, then `modules_0007_sso_client_secret`, then
+`modules_0008_databricks`. Name
 the modules revision to end at rather than counting back: a relative step such
 as `modules@-2` counts from the newest revision the image has, so it unapplies
 a different revision once a release adds one.
@@ -187,8 +188,12 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrad
 docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade modules_0001_rbac
 ```
 
-`downgrade modules_0006_saml_requests` unapplies
-`modules_0007_sso_client_secret` only, which puts each OIDC client secret
+`downgrade modules_0007_sso_client_secret` unapplies
+`modules_0008_databricks` only, which puts back the previous release's
+constraint on `warehouse_connections` and changes no row; it refuses while
+any Databricks connection is stored.
+`downgrade modules_0006_saml_requests` also unapplies
+`modules_0007_sso_client_secret`, which puts each OIDC client secret
 back into `sso_configs.client_secret` and drops the column
 `sso_configs.client_secret_ciphertext`; it refuses while any of those
 secrets cannot be opened with the deployment's `SECRET_KEY`.
@@ -206,7 +211,7 @@ also unapplies `modules_0003_lower_is_better`, which drops the column
 `warehouse_sources.lower_is_better`, every metric source's lower-is-better
 setting. `downgrade modules_0001_rbac` also unapplies
 `modules_0002_warehouse_analysis`, which drops the three warehouse tables it
-created, with their rows. `modules@-7` unapplies all seven, newest first.
+created, with their rows. `modules@-8` unapplies all eight, newest first.
 
 One step back on the core chain:
 
@@ -227,9 +232,10 @@ populated tables it never made. `modules_0003_lower_is_better` drops its column
 on every database, however the column was made.
 `modules_0004_rbac_activation` drops its two columns on every database in the
 same way, `modules_0005_redshift` puts back its three constraints on every
-database, `modules_0006_saml_requests` drops its table on every database, and
+database, `modules_0006_saml_requests` drops its table on every database,
 `modules_0007_sso_client_secret` puts the client secrets back and drops its
-column on every database.
+column on every database, and `modules_0008_databricks` puts back its
+constraint on every database.
 
 ### `modules_0002_warehouse_analysis` removes saved warehouse connections
 
@@ -366,6 +372,32 @@ it refuses, names those configurations, says to enter their client secrets
 again through the API, and changes nothing. The previous release starts on the
 downgraded database, and an upgrade afterwards encrypts the client secrets
 again.
+
+### `modules_0008_databricks` adds `databricks` to the warehouse connection types
+
+This revision changes one constraint of `warehouse_connections`,
+`ck_warehouse_connections_type`, so that the table accepts the warehouse type
+`databricks`, and no column or row. Every connection already stored is kept
+as it is, and the previous release keeps saving BigQuery, Snowflake, Athena
+and Amazon Redshift connections against the upgraded schema.
+
+It waits at most 0.5 s for its lock on `warehouse_connections`, and a lock it
+cannot take stops the upgrade with nothing applied: run the upgrade again.
+0.53.0's upgrade runs this revision first, before `t2598_decision_criteria`, in
+the same transaction, and it holds `warehouse_connections` until the upgrade
+commits, through every wait of the core chain: a read of
+`warehouse_connections` may wait up to 1.75 s in all, 0.5 s while this
+revision waits for its lock and then 1.25 s while the core chain waits for
+its own. Only the warehouse analysis routes, their runs and the credential
+rotation command read that table; no SDK route does.
+
+Downgrading this revision (`downgrade modules_0007_sso_client_secret`) puts
+back the previous release's constraint and changes no row. It refuses while
+any Databricks connection is stored, names them, and changes nothing:
+
+```text
+modules_0008_databricks: refusing to downgrade: 1 warehouse connection(s) are Databricks connections (<id>). The previous release's warehouse_connections constraint refuses that type. Delete those connections, or restore the backup taken before the upgrade to this release. Nothing was changed.
+```
 
 ### `1ab99332f0ba` rewrites stored event times to UTC
 
@@ -2522,10 +2554,12 @@ between an anonymous id and a known id (see
 From a release that carries
 [`t2011_flag_environments`](#t2011_flag_environments-adds-each-flags-staging-and-development-settings)
 or any later revision, core or modules, it includes each of their downgrades too, as each one's
-section says. Three refuse and change nothing: `t2012_flag_split` while any flag has a split or a
-rule value, `t2014_flag_prerequisites` while any flag requires another flag, and
+section says. Four refuse and change nothing: `t2012_flag_split` while any flag has a split or a
+rule value, `t2014_flag_prerequisites` while any flag requires another flag,
 [`modules_0007_sso_client_secret`](#modules_0007_sso_client_secret-stores-oidc-client-secrets-encrypted)
-while a client secret cannot be opened with the deployment's `SECRET_KEY`.
+while a client secret cannot be opened with the deployment's `SECRET_KEY`, and
+[`modules_0008_databricks`](#modules_0008_databricks-adds-databricks-to-the-warehouse-connection-types)
+while any Databricks connection is stored.
 
 Do not edit `alembic_version` to make the older image start.
 

@@ -229,7 +229,8 @@ steps:
       exit: 0
       output:
         - Step 3/7
-        - error_rate is above the 5% critical threshold — the flag is now CRITICAL.
+        # "is above", or "was above" when the monitor acted within a round of the incident.
+        - above the 5% critical threshold
     fail: the story's crash incident does not make the flag's safety check critical within its 5 rounds
   - id: story-step-4
     doc: rolled-back

@@ -56,7 +56,7 @@ the dashboard checks:
 | SSO / SAML / OIDC | `sso` | SAML 2.0 and OIDC identity providers, Microsoft Entra ID among them (beta), with just-in-time provisioning and role mapping |
 | HIPAA | `hipaa` | PHI encryption, PHI access records stamped with a six-year retention (nothing deletes them), BAA records |
 | Compliance reporting | `compliance` | SOC 2 / ISO 27001 reports, signed audit exports |
-| Warehouse analytics | `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis`. Snowflake, BigQuery and Amazon Redshift are available ([Warehouse analytics](../api/warehouse-analytics.md)) |
+| Warehouse analytics | `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis`. Snowflake, BigQuery, Amazon Redshift and Databricks are available ([Warehouse analytics](../api/warehouse-analytics.md)) |
 | Third-party integrations | `integrations` | Jira, Salesforce and GitHub |
 | Counters | `counters` | Routes to increment and read assignment and conversion counters in DynamoDB; assignment and tracking do not write them |
 | ETL | `etl` | Glue crawlers, Athena partitions and scheduled jobs |

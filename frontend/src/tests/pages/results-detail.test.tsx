@@ -144,14 +144,14 @@ describe('ResultDetailPage (/results/[id]) sequential tab', () => {
     install();
   });
 
-  it('shows the beta notice the API sends, with a Beta label and the issue link', async () => {
+  it('shows the beta notice the API sends, with a Beta numbers label and the issue link', async () => {
     await openSequentialTab();
 
     expect(
       screen.getByText(/the stop\/continue decision is mSPRT alone/i)
     ).toBeInTheDocument();
-    const notice = screen.getByRole('region', { name: /beta/i });
-    expect(within(notice).getByText('Beta')).toBeInTheDocument();
+    const notice = screen.getByRole('region', { name: 'Beta numbers notice' });
+    expect(within(notice).getByText('Beta numbers')).toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: /issue #232/i })).toHaveAttribute(
       'href',
       'https://github.com/Controlvar/controlvar/issues/232'

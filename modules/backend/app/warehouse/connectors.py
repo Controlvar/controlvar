@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import AbstractSet, Final, Optional
 
 #: Every connector the code knows about, enabled or not.
-KNOWN_CONNECTORS: Final = ("bigquery", "snowflake", "athena", "redshift")
+KNOWN_CONNECTORS: Final = ("bigquery", "snowflake", "athena", "redshift", "databricks")
 
 #: The connectors a deployment may use; see the module docstring.
 #:
@@ -27,9 +27,13 @@ KNOWN_CONNECTORS: Final = ("bigquery", "snowflake", "athena", "redshift")
 #:   ``wl-redshift-20261118T011715Z-6b77b53f`` (20 checks, all passed, on a
 #:   Serverless workgroup and on a provisioned cluster).
 #:
+#: * ``databricks`` -- the real-account check passed on 2026-12-27, run
+#:   ``wl-databricks-20261227T010338Z-e215b854`` (19 checks, all passed, on a
+#:   serverless SQL warehouse in an AWS-hosted workspace).
+#:
 #: Amazon Athena stays disabled until after launch.
 ENABLED_CONNECTORS: Final[frozenset[str]] = frozenset(
-    {"snowflake", "bigquery", "redshift"}
+    {"snowflake", "bigquery", "redshift", "databricks"}
 )
 
 _NAMES: Final = {
@@ -37,6 +41,7 @@ _NAMES: Final = {
     "snowflake": "Snowflake",
     "athena": "Amazon Athena",
     "redshift": "Amazon Redshift",
+    "databricks": "Databricks",
 }
 
 

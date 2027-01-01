@@ -63,10 +63,6 @@ text = "Dashboard sign-in through the Cognito Hosted UI (beta), checked against 
 by = ["exempt:policy"]
 
 [[unit]]
-text = "Warehouse analysis on Databricks (#1605)."
-by = ["exempt:policy"]
-
-[[unit]]
 text = "SDKs on their registries: an SDK that installs from a clone today is published to its registry when someone asks for it, with the exposure hook."
 by = ["exempt:policy"]
 
@@ -115,7 +111,7 @@ text = "One owner tier: the admin role and superuser access tied together (#758)
 by = ["exempt:policy"]
 
 [[unit]]
-text = "Warehouse analysis (beta, full profile) works today on Snowflake, BigQuery and Amazon Redshift."
+text = "Warehouse analysis (beta, full profile) works today on Snowflake, BigQuery, Amazon Redshift and Databricks."
 by = [
     "test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
@@ -285,6 +281,13 @@ by = [
 [[unit]]
 text = "Microsoft Entra ID sign-in (beta) is merged and ships in the next release."
 by = ["test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session"]
+
+[[unit]]
+text = "Warehouse analysis on Databricks (beta) is merged and ships in the next release."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact",
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_the_connector_list_follows_the_enabled_set",
+]
 
 [[unit]]
 text = "The visual editor (beta) leaves Now: the dashboard offers it from 0.51.0."

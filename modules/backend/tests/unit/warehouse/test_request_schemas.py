@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import secrets
 import uuid
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from modules.backend.app.schemas import warehouse_connections as wc
 from modules.backend.app.schemas import warehouse_runs as wr
 from modules.backend.app.schemas import warehouse_sources as ws
+from modules.backend.app.warehouse import databricks as dbx
 
 pytestmark = pytest.mark.unit
 
@@ -116,6 +118,32 @@ _REDSHIFT = {
     "db_user": {("text", 64, wc.REDSHIFT_DB_USER_PATTERN)},
     "database": {("text", 127, wc.REDSHIFT_DATABASE_PATTERN)},
 }
+_DATABRICKS = {
+    "name": {CONNECTION_NAME},
+    "warehouse_type": {("enum", ("databricks",))},
+    "workspace_host": {
+        (
+            "text",
+            wc.MAX_DATABRICKS_WORKSPACE_HOST_CHARS,
+            wc.DATABRICKS_WORKSPACE_HOST_PATTERN,
+        )
+    },
+    "warehouse_id": {
+        ("text", wc.MAX_DATABRICKS_ID_CHARS, wc.DATABRICKS_WAREHOUSE_ID_PATTERN)
+    },
+    "client_id": {
+        ("text", wc.MAX_DATABRICKS_ID_CHARS, wc.DATABRICKS_CLIENT_ID_PATTERN)
+    },
+}
+_DATABRICKS_SECRET = {
+    "client_secret": {
+        (
+            "text",
+            wc.MAX_DATABRICKS_CLIENT_SECRET_CHARS,
+            wc.DATABRICKS_CLIENT_SECRET_PATTERN,
+        )
+    }
+}
 _WINDOW = {"window_start": {DATETIME}, "window_end": {DATETIME}}
 _RUN = {
     **_WINDOW,
@@ -144,6 +172,10 @@ ALLOWLIST = {
     **_prefixed("_RedshiftFields", _REDSHIFT),
     **_prefixed("RedshiftConnectionCreate", _REDSHIFT),
     **_prefixed("RedshiftConnectionUpdate", _REDSHIFT),
+    **_prefixed("_DatabricksFields", _DATABRICKS),
+    **_prefixed("DatabricksConnectionCreate", {**_DATABRICKS, **_DATABRICKS_SECRET}),
+    **_prefixed("DatabricksConnectionUpdate", {**_DATABRICKS, **_DATABRICKS_SECRET}),
+    **_prefixed("DatabricksConnectionTest", {**_DATABRICKS, **_DATABRICKS_SECRET}),
     **_prefixed("_Window", _WINDOW),
     **_prefixed("RunCreate", _RUN),
     **_prefixed(
@@ -257,6 +289,9 @@ def test_the_request_models_are_found():
         "AthenaConnectionCreate",
         "RedshiftConnectionCreate",
         "RedshiftConnectionUpdate",
+        "DatabricksConnectionCreate",
+        "DatabricksConnectionUpdate",
+        "DatabricksConnectionTest",
         "RunCreate",
         "PreviewRequest",
     } <= names
@@ -824,3 +859,408 @@ def test_an_athena_role_outside_the_path_is_refused_too(role_arn):
             ("string_pattern_mismatch", ("athena", "role_arn"))
         ]
     _CREATE.validate_python({**body, "role_arn": ROLE_ARN})
+
+
+# -- Databricks connections (#1605) -------------------------------------------
+DBX_HOST = "dbc-0a1b2c3d-4e5f.cloud.databricks.com"
+DBX_WAREHOUSE_ID = "0a1b2c3d4e5f6a7b"
+DBX_CLIENT_ID = "0a1b2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d"
+
+
+def _dbx_secret(length: int = 34) -> str:
+    """A client secret made at run time, so that no file holds one."""
+    return ("s-" + secrets.token_hex(length))[:length]
+
+
+def _token_shaped() -> str:
+    """A value shaped as a personal access token, made at run time: its start
+    in two halves, then 32 hex digits."""
+    return "da" + "pi" + secrets.token_hex(16)
+
+
+def _databricks(**overrides) -> dict:
+    body = {
+        "warehouse_type": "databricks",
+        "name": "Lakehouse",
+        "workspace_host": DBX_HOST,
+        "warehouse_id": DBX_WAREHOUSE_ID,
+        "client_id": DBX_CLIENT_ID,
+        "client_secret": _dbx_secret(),
+    }
+    body.update(overrides)
+    return {k: v for k, v in body.items() if v is not _ABSENT}
+
+
+_DBX_ADAPTERS = (
+    (_CREATE, wc.DatabricksConnectionCreate),
+    (_UPDATE, wc.DatabricksConnectionUpdate),
+    (_TEST, wc.DatabricksConnectionTest),
+)
+
+
+def _dbx_errors(adapter, body) -> list:
+    with pytest.raises(ValidationError) as refused:
+        adapter.validate_python(body)
+    return refused.value.errors()
+
+
+def test_a_databricks_body_is_accepted_by_create_update_and_test():
+    body = _databricks()
+    for adapter, model in _DBX_ADAPTERS:
+        parsed = adapter.validate_python(body)
+        assert type(parsed) is model
+        assert parsed.workspace_host == DBX_HOST
+        assert parsed.client_secret == body["client_secret"]
+        # The limit defaults to the connector's wait, 20 s, and can be no more.
+        assert (parsed.query_timeout_seconds, parsed.max_runs_per_day) == (20, 20)
+        assert "max_bytes_per_query" not in model.model_fields
+
+
+def test_a_databricks_limit_is_10_to_20_seconds():
+    """Each statement waits on the server for at most the connector's wait, so
+    a longer limit is refused, never shortened, on create, update and test."""
+    assert dbx.WAIT_SECONDS == 20
+    for adapter, model in _DBX_ADAPTERS:
+        for seconds in (10, 20):
+            parsed = adapter.validate_python(_databricks(query_timeout_seconds=seconds))
+            assert type(parsed) is model
+            assert parsed.query_timeout_seconds == seconds
+        for seconds, error_type, ctx in (
+            (9, "greater_than_equal", {"ge": 10}),
+            (21, "less_than_equal", {"le": dbx.WAIT_SECONDS}),
+            (300, "less_than_equal", {"le": dbx.WAIT_SECONDS}),
+        ):
+            errors = _dbx_errors(adapter, _databricks(query_timeout_seconds=seconds))
+            assert [(e["type"], e["loc"]) for e in errors] == [
+                (error_type, ("databricks", "query_timeout_seconds"))
+            ], errors
+            assert errors[0]["ctx"] == ctx, errors
+
+
+def test_a_databricks_connection_defaults_to_the_connectors_wait():
+    """Pydantic does not validate a default, so only this catches a default
+    above the bound."""
+    body = _databricks(query_timeout_seconds=_ABSENT)
+    for adapter, model in _DBX_ADAPTERS:
+        assert model.model_fields["query_timeout_seconds"].default == (dbx.WAIT_SECONDS)
+        assert adapter.validate_python(body).query_timeout_seconds == (dbx.WAIT_SECONDS)
+
+
+def test_the_published_databricks_limit_states_20_seconds_and_the_warehouse():
+    for _adapter, model in _DBX_ADAPTERS:
+        published = model.model_json_schema()["properties"]["query_timeout_seconds"]
+        assert published["minimum"] == 10, published
+        assert published["maximum"] == published["default"] == dbx.WAIT_SECONDS, (
+            published
+        )
+        for words in ("20 seconds", "serverless", "already-running"):
+            assert words in published["description"], published
+
+
+def test_the_other_warehouses_keep_their_limit():
+    bodies = {
+        wc.SnowflakeConnectionCreate: {
+            "warehouse_type": "snowflake",
+            "name": "Snowflake prod",
+            "account": "MYORG-MYACCOUNT",
+            "user": "CONTROLVAR_READER",
+            "role": "ANALYST",
+            "warehouse": "ANALYTICS_WH",
+        },
+        wc.BigQueryConnectionCreate: {
+            "warehouse_type": "bigquery",
+            "name": "BigQuery prod",
+            "billing_project": "acme-analytics",
+            "location": "US",
+            "max_bytes_per_query": 10_000_000,
+            "service_account_json": '{"type": "service_account"}',
+        },
+        wc.AthenaConnectionCreate: {
+            "warehouse_type": "athena",
+            "name": "Athena prod",
+            "region": "eu-west-1",
+            "role_arn": ROLE_ARN,
+            "workgroup": "primary",
+            "database": "analytics",
+            "max_bytes_per_query": 10_000_000,
+        },
+        wc.RedshiftConnectionCreate: _redshift(),
+    }
+    for model, body in bodies.items():
+        assert type(_CREATE.validate_python(body)) is model
+        assert _CREATE.validate_python(body).query_timeout_seconds == 300
+        parsed = _CREATE.validate_python({**body, "query_timeout_seconds": 86400})
+        assert parsed.query_timeout_seconds == 86400
+        published = model.model_json_schema()["properties"]["query_timeout_seconds"]
+        assert (published["maximum"], published["default"]) == (86400, 300)
+
+
+def test_the_secret_is_required_except_on_an_update():
+    body = _databricks(client_secret=_ABSENT)
+    for adapter in (_CREATE, _TEST):
+        errors = _dbx_errors(adapter, body)
+        assert [(e["type"], e["loc"]) for e in errors] == [
+            ("missing", ("databricks", "client_secret"))
+        ]
+    assert _UPDATE.validate_python(body).client_secret is None
+
+
+#: Each Databricks field's pattern, and the connector's compiled pattern it is
+#: built from.
+DBX_PATTERNS = [
+    pytest.param(
+        wc.DATABRICKS_WORKSPACE_HOST_PATTERN, dbx.WORKSPACE_HOST, id="workspace_host"
+    ),
+    pytest.param(
+        wc.DATABRICKS_WAREHOUSE_ID_PATTERN, dbx.WAREHOUSE_ID, id="warehouse_id"
+    ),
+    pytest.param(wc.DATABRICKS_CLIENT_ID_PATTERN, dbx.CLIENT_ID, id="client_id"),
+    pytest.param(
+        wc.DATABRICKS_CLIENT_SECRET_PATTERN, dbx.CLIENT_SECRET, id="client_secret"
+    ),
+]
+
+
+@pytest.mark.parametrize(("field_pattern", "connector_pattern"), DBX_PATTERNS)
+def test_each_databricks_pattern_is_the_connectors_own_anchored(
+    field_pattern, connector_pattern
+):
+    """The schema holds no pattern of its own: each is the connector's text,
+    anchored at both ends."""
+    assert field_pattern == "^(?:" + connector_pattern.pattern + ")$"
+
+
+#: Each field's type alone (its pattern and length, no validator), the
+#: connector's pattern, and values on both sides of it.
+DBX_FIELDS = [
+    pytest.param(
+        wc.DatabricksWorkspaceHost,
+        dbx.WORKSPACE_HOST,
+        [
+            DBX_HOST,
+            "a.cloud.databricks.com",
+            "a" * 63 + ".cloud.databricks.com",
+            "x.cloud.databricks.com.example.com",
+            "example.x.cloud.databricks.com/",
+            "a.b.cloud.databricks.com",
+            DBX_HOST + "\n",
+            DBX_HOST + ".",
+            "https://" + DBX_HOST,
+            DBX_HOST + ":443",
+            "user@" + DBX_HOST,
+            "DBC-1.cloud.databricks.com",
+            "accounts.cloud.databricks.com",
+            "xn--a.cloud.databricks.com",
+            "adb-1234567890123456.7.azuredatabricks.net",
+            "x.gcp.databricks.com",
+            "dbc-1.cloud.databricks.us",
+            "93.184.216.34",
+            "",
+        ],
+        id="workspace_host",
+    ),
+    pytest.param(
+        wc.DatabricksWarehouseId,
+        dbx.WAREHOUSE_ID,
+        [
+            DBX_WAREHOUSE_ID,
+            DBX_WAREHOUSE_ID.upper(),
+            DBX_WAREHOUSE_ID[:-1],
+            DBX_WAREHOUSE_ID + "0",
+            "0a1b2c3d4e5f6a7g",
+            "/sql/1.0/warehouses/" + DBX_WAREHOUSE_ID,
+            DBX_WAREHOUSE_ID + "\n",
+            " " + DBX_WAREHOUSE_ID,
+        ],
+        id="warehouse_id",
+    ),
+    pytest.param(
+        wc.DatabricksClientId,
+        dbx.CLIENT_ID,
+        [
+            DBX_CLIENT_ID,
+            DBX_CLIENT_ID.upper(),
+            "x" + DBX_CLIENT_ID,
+            DBX_CLIENT_ID + "x",
+            DBX_CLIENT_ID.replace("-", ""),
+            "{" + DBX_CLIENT_ID + "}",
+            DBX_CLIENT_ID + "\n",
+        ],
+        id="client_id",
+    ),
+    pytest.param(
+        wc.DatabricksClientSecret,
+        dbx.CLIENT_SECRET,
+        [
+            "a" * 16,
+            "~" * 512,
+            "a" * 15,
+            "a" * 513,
+            "a" * 16 + " " + "b" * 16,
+            "a" * 16 + "\n",
+            "a" * 16 + "\t" + "b",
+            "a" * 16 + "é",
+        ],
+        id="client_secret",
+    ),
+]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(("field", "pattern", "values"), DBX_FIELDS)
+def test_each_databricks_field_alone_accepts_exactly_what_the_connector_does(
+    field, pattern, values
+):
+    """Pydantic searches a pattern in the value; anchored, the field accepts
+    and refuses exactly what the connector's ``fullmatch`` does."""
+    adapter = TypeAdapter(field)
+    accepted = []
+    for value in values:
+        try:
+            adapter.validate_python(value)
+        except ValidationError:
+            continue
+        accepted.append(value)
+    assert accepted == [v for v in values if pattern.fullmatch(v)]
+    assert accepted and len(accepted) < len(values)
+
+
+#: A workspace hosted outside AWS: Azure, Google Cloud, the AWS government
+#: cloud, Azure's China and government clouds.
+DBX_OTHER_CLOUDS = [
+    pytest.param("adb-1234567890123456.7.azuredatabricks.net", id="azure"),
+    pytest.param("x.gcp.databricks.com", id="google-cloud"),
+    pytest.param("1234567890123456.7.gcp.databricks.com", id="google-cloud-2"),
+    pytest.param("dbc-1.cloud.databricks.us", id="gov"),
+    pytest.param("adb-1.2.databricks.azure.cn", id="china"),
+    pytest.param("adb-1.2.databricks.azure.us", id="azure-gov"),
+    pytest.param("ADB-1.2.AZUREDATABRICKS.NET", id="azure-upper-case"),
+]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("host", DBX_OTHER_CLOUDS)
+def test_a_workspace_outside_aws_is_refused_with_a_message_that_says_so(host):
+    for adapter, _model in _DBX_ADAPTERS:
+        errors = _dbx_errors(adapter, _databricks(workspace_host=host))
+        assert [(e["type"], e["loc"]) for e in errors] == [
+            ("value_error", ("databricks", "workspace_host"))
+        ], errors
+        assert errors[0]["msg"] == "Value error, " + wc.DATABRICKS_AWS_ONLY_MESSAGE
+        assert host not in errors[0]["msg"] and host.lower() not in errors[0]["msg"]
+
+
+#: Every other host the connector refuses, refused in the field.
+DBX_REFUSED_HOSTS = [
+    pytest.param("x.cloud.databricks.com.example.com", id="lookalike-suffix"),
+    pytest.param("example.x.cloud.databricks.com/", id="lookalike-prefix"),
+    pytest.param(DBX_HOST + ".", id="trailing-dot"),
+    pytest.param(DBX_HOST + ":443", id="port"),
+    pytest.param("user@" + DBX_HOST, id="userinfo"),
+    pytest.param("93.184.216.34", id="ip-literal"),
+    pytest.param("http://" + DBX_HOST, id="http"),
+    pytest.param("https://" + DBX_HOST, id="url"),
+    pytest.param(DBX_HOST + "/x", id="path"),
+    pytest.param("a.b.cloud.databricks.com", id="two-labels"),
+    pytest.param("cloud.databricks.com", id="no-workspace-label"),
+    pytest.param("accounts.cloud.databricks.com", id="account-console"),
+    pytest.param("DBC-0A1B2C3D-4E5F.cloud.databricks.com", id="upper-case"),
+    pytest.param("dbc-1.Cloud.Databricks.com", id="upper-case-suffix"),
+    pytest.param("xn--a.cloud.databricks.com", id="xn-label"),
+    pytest.param("aaxn--b.cloud.databricks.com", id="xn-inside"),
+    pytest.param(DBX_HOST + "\n", id="trailing-newline"),
+    pytest.param(" " + DBX_HOST, id="leading-space"),
+    pytest.param("example.com", id="other-domain"),
+    pytest.param("", id="empty"),
+]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("host", DBX_REFUSED_HOSTS)
+def test_any_other_workspace_host_is_refused_in_the_field(host):
+    for adapter, _model in _DBX_ADAPTERS:
+        errors = _dbx_errors(adapter, _databricks(workspace_host=host))
+        assert [(e["type"], e["loc"]) for e in errors] == [
+            ("value_error", ("databricks", "workspace_host"))
+        ], errors
+        # A fixed text: it never repeats the value.
+        assert errors[0]["msg"] == "Value error, " + wc.DATABRICKS_HOST_MESSAGE
+
+
+def test_a_host_longer_than_any_workspace_host_is_refused_for_its_length():
+    host = "a" * 64 + ".cloud.databricks.com"
+    errors = _dbx_errors(_CREATE, _databricks(workspace_host=host))
+    assert [(e["type"], e["loc"]) for e in errors] == [
+        ("string_too_long", ("databricks", "workspace_host"))
+    ]
+
+
+@pytest.mark.parametrize("host", [None, 12, ["a"], {"host": DBX_HOST}])
+def test_a_workspace_host_that_is_not_a_string_is_refused_as_one(host):
+    errors = _dbx_errors(_CREATE, _databricks(workspace_host=host))
+    assert [(e["type"], e["loc"]) for e in errors] == [
+        ("string_type", ("databricks", "workspace_host"))
+    ]
+
+
+#: Values next to each id and the secret that a pattern searched for in the
+#: value, rather than matched to all of it, would take.
+DBX_LOOKALIKES = [
+    pytest.param(
+        "warehouse_id", "/sql/1.0/warehouses/" + DBX_WAREHOUSE_ID, id="warehouse-path"
+    ),
+    pytest.param("warehouse_id", DBX_WAREHOUSE_ID + "0" * 8, id="warehouse-longer"),
+    pytest.param("warehouse_id", DBX_WAREHOUSE_ID.upper(), id="warehouse-upper"),
+    pytest.param("client_id", "x" + DBX_CLIENT_ID, id="client-prefixed"),
+    pytest.param("client_id", DBX_CLIENT_ID + "-0", id="client-suffixed"),
+    pytest.param("client_id", DBX_CLIENT_ID.upper(), id="client-upper"),
+    pytest.param("client_secret", "a" * 16 + " " + "b" * 16, id="secret-space"),
+    pytest.param("client_secret", "a" * 16 + "\n", id="secret-newline"),
+    pytest.param("client_secret", "a" * 16 + "é", id="secret-not-ascii"),
+    pytest.param("client_secret", "a" * 15, id="secret-15"),
+]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(("field", "value"), DBX_LOOKALIKES)
+def test_an_id_or_secret_outside_its_pattern_is_refused(field, value):
+    for adapter, _model in _DBX_ADAPTERS:
+        errors = _dbx_errors(adapter, _databricks(**{field: value}))
+        assert [(e["type"], e["loc"]) for e in errors] == [
+            ("string_pattern_mismatch", ("databricks", field))
+        ], errors
+
+
+def test_the_secret_is_16_to_512_characters():
+    for length in (16, 512):
+        _CREATE.validate_python(_databricks(client_secret=_dbx_secret(length)))
+    errors = _dbx_errors(_CREATE, _databricks(client_secret="a" * 513))
+    assert [(e["type"], e["loc"]) for e in errors] == [
+        ("string_too_long", ("databricks", "client_secret"))
+    ]
+
+
+@pytest.mark.regression
+def test_a_personal_access_token_is_refused_by_name_without_its_value():
+    token = _token_shaped()
+    for adapter, _model in _DBX_ADAPTERS:
+        errors = _dbx_errors(adapter, _databricks(client_secret=token))
+        assert [(e["type"], e["loc"]) for e in errors] == [
+            ("personal_access_token", ("databricks", "client_secret"))
+        ], errors
+        assert errors[0]["msg"] == wc.DATABRICKS_PERSONAL_ACCESS_TOKEN_MESSAGE
+        assert token not in errors[0]["msg"] and token[4:] not in errors[0]["msg"]
+    # The same value with anything in front of it is an ordinary secret.
+    _CREATE.validate_python(_databricks(client_secret="x" + token))
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "field", ["password", "token", "max_bytes_per_query", "external_id"]
+)
+def test_databricks_fields_outside_the_contract_are_refused(field):
+    for adapter, _model in _DBX_ADAPTERS:
+        errors = _dbx_errors(adapter, _databricks(**{field: "x"}))
+        assert [(e["type"], e["loc"]) for e in errors] == [
+            ("extra_forbidden", ("databricks", field))
+        ], errors

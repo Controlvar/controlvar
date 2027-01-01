@@ -14,6 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from modules.backend.app.schemas.warehouse_connections import (
+    DatabricksConnectionCreate,
+)
+from modules.backend.app.warehouse import databricks
 from modules.backend.app.warehouse.connectors import (
     ENABLED_CONNECTORS,
     KNOWN_CONNECTORS,
@@ -34,6 +38,7 @@ NAMES = {
     "snowflake": "Snowflake",
     "athena": "Amazon Athena",
     "redshift": "Amazon Redshift",
+    "databricks": "Databricks",
 }
 
 
@@ -263,6 +268,8 @@ AVAILABILITY_LINES = [
     ("docs/getting-started/faq.md", "Yes, if it is "),
     ("docs/getting-started/modules.md", "| Warehouse analytics |"),
     ("README.md", "| `warehouse` |"),
+    ("README.md", "  Snowflake, "),
+    ("ROADMAP.md", "- Warehouse analysis (beta, full profile) works today on "),
     ("demo/DEMO_GUIDE.md", "> Yes, as a beta in the full profile"),
 ]
 
@@ -292,3 +299,161 @@ def test_each_page_names_every_enabled_warehouse_and_no_other(page, start):
                 f"{'enabled' if warehouse_type in ENABLED_CONNECTORS else 'not enabled'}"
                 f" (in: {sentence[:60]!r})"
             )
+
+
+# -- the Databricks setup (#1605) -------------------------------------------------
+
+DATABRICKS_SETUP = "Setting up Databricks"
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _section(title: str) -> str:
+    """The lines of ``## <title>``, up to the next ``## `` heading."""
+    lines: list[str] = []
+    in_section = False
+    for line in PAGE.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            in_section = line[3:].strip() == title
+        elif in_section:
+            lines.append(line)
+    assert lines, f"the page has no section {title!r}"
+    return "\n".join(lines)
+
+
+def _fences(text: str, language: str) -> list[list[str]]:
+    """The lines of each fence of *language* in *text*, at any indentation."""
+    blocks: list[list[str]] = []
+    current: list[str] | None = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if current is None and stripped == "```" + language:
+            current = []
+        elif current is not None and stripped == "```":
+            blocks.append(current)
+            current = None
+        elif current is not None:
+            current.append(stripped)
+    assert current is None, "an unclosed fence"
+    return blocks
+
+
+def _steps(section: str) -> list[tuple[int, str]]:
+    """Each numbered step of *section*: its number and its text, flattened.
+
+    A step runs to the next numbered line; the list ends at the first line
+    that is neither indented, blank nor numbered."""
+    steps: list[list] = []
+    for line in section.splitlines():
+        numbered = re.match(r"([0-9]{1,2})\. ", line)
+        if numbered:
+            steps.append([int(numbered.group(1)), line])
+        elif steps and (not line.strip() or line.startswith(" ")):
+            steps[-1][1] += "\n" + line
+        elif steps:
+            break
+    return [(number, _flat(text)) for number, text in steps]
+
+
+#: The grants the live check made to its service principal (USE CATALOG, USE
+#: SCHEMA, and SELECT on each source table), with its catalog, schema and table
+#: names replaced by the page's placeholders.
+EXPECTED_DATABRICKS_GRANTS = [
+    "GRANT USE CATALOG ON CATALOG `<catalog>` TO `<application-id>`;",
+    "GRANT USE SCHEMA ON SCHEMA `<catalog>`.`<schema>` TO `<application-id>`;",
+    "GRANT SELECT ON TABLE `<catalog>`.`<schema>`.`<assignment-table>`"
+    " TO `<application-id>`;",
+    "GRANT SELECT ON TABLE `<catalog>`.`<schema>`.`<metric-table>`"
+    " TO `<application-id>`;",
+]
+
+
+def test_the_databricks_grants_are_exactly_the_proven_ones():
+    """Nothing wider: no ALL PRIVILEGES, no SELECT on a schema or a catalog."""
+    (grants,) = _fences(_section(DATABRICKS_SETUP), "sql")
+    assert [line for line in grants if line] == EXPECTED_DATABRICKS_GRANTS
+
+
+#: A Databricks scope as the page could print one: ``sql`` or ``all-apis``,
+#: alone or with access modifiers.  A path segment (``/sql/``) is not one.
+_DATABRICKS_SCOPE = re.compile(
+    r"(?<![A-Za-z0-9_:/.-])(?:sql|all-apis)(?::[a-z-]+)*(?![A-Za-z0-9_:/-])"
+)
+
+
+def test_the_one_scope_the_page_prints_is_the_one_the_connector_asks_for():
+    """The page tells the admin which one scope to give the secret, and it is
+    the one the connector asks for; it prints no other scope anywhere."""
+    found = [
+        match.group(0)
+        for line in PAGE.read_text(encoding="utf-8").splitlines()
+        if not line.strip().startswith(("```", "~~~"))
+        for match in _DATABRICKS_SCOPE.finditer(line)
+    ]
+    assert found, "the page prints no Databricks scope"
+    assert set(found) == {databricks.SCOPE}
+
+
+def test_the_databricks_setup_states_the_20_second_limit_and_the_warehouse():
+    """Each statement must finish within the connector's wait, so the warehouse
+    must be serverless or already running; a longer limit is refused, never
+    shortened, and the ``time_limit`` row never says to raise it there."""
+    wait = databricks.WAIT_SECONDS
+    limit = DatabricksConnectionCreate.model_json_schema()["properties"][
+        "query_timeout_seconds"
+    ]
+    assert limit["maximum"] == limit["default"] == wait
+    bounds = (
+        f"{limit['minimum']} to {limit['maximum']} seconds, default"
+        f" {limit['default']}, and a larger value is refused with 422."
+    )
+    section = _flat(_section(DATABRICKS_SETUP))
+    for sentence in (
+        f"Each statement must finish within {wait} seconds.",
+        "So the connection needs a serverless SQL warehouse, or one that is already"
+        " running: time spent starting a stopped warehouse counts against the"
+        f" {wait} seconds.",
+        f"Its `query_timeout_seconds` is {bounds}",
+    ):
+        assert sentence in section, sentence
+    assert f"On Databricks the time limit is {bounds}" in _text()
+    (time_limit,) = [row for row in _troubleshooting_rows() if row[0] == "`time_limit`"]
+    clause = f"except on Databricks, where it cannot go past {wait} seconds"
+    assert clause in time_limit[3]
+
+
+#: The statement-timeout step's words: what the server's wait does and does not
+#: stop, in a numbered step before the connection test.
+STATEMENT_TIMEOUT_STEP = (
+    f"Each statement is sent with its limit, at most {databricks.WAIT_SECONDS}"
+    " seconds, and Controlvar asks Databricks to cancel it at that limit, which"
+    " holds even if Controlvar stops.",
+    "A statement Databricks still reports running after that wait is not known to"
+    " stop, so set the warehouse's statement timeout with the call below.",
+)
+
+
+def test_the_statement_timeout_step_comes_before_the_connection_test():
+    """The step's words are in one numbered step, before "Test the connection",
+    and the section prints no vendor default for the warehouse's timeout."""
+    section = _section(DATABRICKS_SETUP)
+    steps = _steps(section)
+    assert [number for number, _ in steps] == list(range(1, len(steps) + 1))
+    test_steps = [
+        number
+        for number, text in steps
+        if text.startswith(f"{number}. **Test the connection**")
+    ]
+    timeout_steps = [
+        number
+        for number, text in steps
+        if all(sentence in text for sentence in STATEMENT_TIMEOUT_STEP)
+    ]
+    assert len(test_steps) == 1, "one step tests the connection"
+    assert len(timeout_steps) == 1, "one step holds the statement-timeout words"
+    assert timeout_steps[0] < test_steps[0]
+    assert not re.search(
+        r"two days|2 days|48 hours|172800|172,800", section, re.IGNORECASE
+    )
