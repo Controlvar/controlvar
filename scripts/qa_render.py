@@ -12,9 +12,9 @@ place a template becomes text, and it refuses anything it cannot vouch for:
   template does not hold is refused;
 * every value is checked against its kind with an anchored pattern (a commit
   is 7 to 40 hex digits, a run link is a run of this repository, a check name
-  comes from a closed set, a status is three digits or ``no answer``, counts
-  and seeds are bounded digits, a heading is one line with none of
-  ``@ < > $ { } `` and no URL);
+  or a workflow name comes from a closed set, a status is three digits or
+  ``no answer``, counts and seeds are bounded digits, a heading is one line with
+  none of ``@ < > $ { } `` and no URL);
 * the text is rendered in one pass (a value is never scanned again), never by
   a shell, a heredoc or ``envsubst``, and the result must be ASCII.
 
@@ -47,6 +47,24 @@ REPOSITORY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,10
 
 #: Check names: the synthetic targets and the fuzzing passes.
 CHECKS = frozenset({"staging", "production", "superuser", "viewer", "sdk"})
+
+#: What a planted red-run message names instead of a workflow.
+PLANTED_WORKFLOW = "Test message, not a real failure"
+#: Workflow names: the scheduled ones ``red_schedule.py`` watches (a test holds
+#: the two lists equal), and the plant's.
+WORKFLOWS = frozenset(
+    {
+        "API fuzzing",
+        "Chart (kind)",
+        "Compose Production",
+        "Doc Examples",
+        "Docs journeys",
+        "Nightly QA Suite",
+        "Performance Tests",
+        "SDK Unit Tests",
+        PLANTED_WORKFLOW,
+    }
+)
 
 
 class RenderError(ValueError):
@@ -134,6 +152,7 @@ KINDS: Dict[str, Callable[[str], bool]] = {
     ),
     "step_number": _fullmatch(r"[1-9][0-9]{0,2}"),
     "heading": _is_heading,
+    "workflow": lambda value: value in WORKFLOWS,
 }
 
 #: Every placeholder name and its kind: the one fixed mapping. A name starts
@@ -170,6 +189,7 @@ PLACEHOLDERS: Dict[str, str] = {
     "step_number": "step_number",
     "heading_guide": "heading",
     "heading_step": "heading",
+    "workflow": "workflow",
 }
 
 PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
