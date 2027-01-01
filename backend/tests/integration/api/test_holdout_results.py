@@ -597,10 +597,36 @@ class TestReasons:
         assert body["unavailable_reason"] == "no_events"
         assert body["difference"] is None
         assert body["message"] == (
-            "No 'purchse' events were recorded for either group in this "
-            "window. Check the event name."
+            "No 'purchse' event falls inside the window for either group. Check "
+            "the event name, and check for events timed before the users were "
+            "first seen."
         )
         assert [g["conversions"] for g in body["groups"]] == [0, 0]
+
+    @pytest.mark.regression
+    def test_events_timed_before_first_seen_are_named_as_a_cause(
+        self, world, admin_client
+    ):
+        """The events are recorded, under this name, an hour too early: the
+        message must not say that none were, nor blame the name alone (#2715)."""
+        holdout = world.holdout(activated_at=_recent())
+        held, rest = _populate(world, holdout, 100, 100)
+        first_seen = datetime.now(UTC) - timedelta(days=2)
+        for user in held[:3] + rest[:3]:
+            world.event(
+                user,
+                first_seen - timedelta(hours=1),
+                received=first_seen + timedelta(hours=1),
+            )
+
+        body = _results(admin_client, holdout)
+
+        assert body["unavailable_reason"] == "no_events"
+        assert "recorded" not in body["message"]
+        assert "events timed before the users were first seen" in body["message"]
+
+        world.event(rest[0], first_seen + timedelta(hours=1))
+        assert _results(admin_client, holdout)["unavailable_reason"] is None
 
 
 class TestAlwaysValidInterval:

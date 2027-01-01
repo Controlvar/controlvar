@@ -315,7 +315,7 @@ For an anonymous id and a known id linked as one person (`POST /api/v1/tracking/
 | `activated_before_measurement` | The holdout was active before the release that records who a holdout covers. Create a new holdout. |
 | `not_activated` | The holdout has not been activated since then. |
 | `too_few_users` | A group has fewer than 100 users. The groups and their counts are filled in. |
-| `no_events` | Neither group sent an event with this name in the window: check the event name. |
+| `no_events` | No event with this name falls inside the window for either group: check the event name, and check for events timed before the users were first seen. |
 | `deleted_by_age` | The holdout has ended, and it was activated before the cut-off of a deletion by age (`EVENT_AND_ASSIGNMENT_RETENTION_DAYS`, beta), so assignments or events it compares may be gone. It stays after the setting is unset. See [Data Retention](../self-hosting/data-retention.md#results-afterwards). |
 
 While a measurable holdout is active, or ended at or after a deletion's cut-off, that deletion deletes nothing.
