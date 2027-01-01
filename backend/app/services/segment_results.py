@@ -85,6 +85,7 @@ from backend.app.services.event_matching import (
     windowed,
 )
 from backend.app.services.mean_arms import prepare_mean_arms
+from backend.app.services.metric_kinds import analysed_as_mean
 from backend.app.services.srm_service import (
     _is_fixed_allocation,
     compute_srm,
@@ -92,11 +93,9 @@ from backend.app.services.srm_service import (
     sample_ratio_check,
 )
 from backend.app.services.sufficient_stats_analysis import (
-    MEAN_METRIC_TYPES,
     BinomialVariant,
     binomial_metric_result,
     binomial_variant_results,
-    metric_type_name,
     per_user_mean_metric_result,
 )
 
@@ -210,11 +209,12 @@ def _metric_result(
     population: Population,
     alpha: float,
     correction_method: str,
+    mean: bool,
 ) -> Dict[str, Any]:
     """The metric's schema-shaped result, as ``get_experiment_results`` maps
-    it: a mean per assigned user for ``MEAN_METRIC_TYPES``, a proportion
-    otherwise."""
-    if metric_type_name(metric) in MEAN_METRIC_TYPES:
+    it: a mean per assigned user when ``mean`` (``analysed_as_mean``), a
+    proportion otherwise."""
+    if mean:
         return per_user_mean_metric_result(
             prepare_mean_arms(
                 AnalysisService(db),
@@ -383,6 +383,9 @@ def segment_results(
     population = resolve_population(db, experiment.id, segment_id)
 
     metric_definitions = AnalysisService._ordered_metrics(experiment)
+    # Each metric classified before any of its events is read: a kind that is
+    # neither a mean nor a proportion is refused (MetricKindRefused).
+    as_mean = [analysed_as_mean(metric) for metric in metric_definitions]
     raw_results = [
         _metric_counts(db, experiment, metric, population, confidence_level)
         for metric in metric_definitions
@@ -391,9 +394,9 @@ def segment_results(
     alpha = 1.0 - confidence_level
     metrics = [
         _metric_result(
-            db, experiment, metric, raw, population, alpha, correction_method
+            db, experiment, metric, raw, population, alpha, correction_method, mean
         )
-        for metric, raw in zip(metric_definitions, raw_results)
+        for metric, raw, mean in zip(metric_definitions, raw_results, as_mean)
     ]
     computed_at = datetime.now(timezone.utc)
     # A window's open count is of the segment's members (#1934).

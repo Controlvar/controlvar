@@ -212,6 +212,10 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # live stream count for an experiment whose end date has passed, which no
     # pin table runs: its entries are 1.25.0's, so its digest is too.
     "1.26.0": "c14d9e4a817a248cac4e0217bab336a09ddaf4960aeb17a992ddbcdd704a3555",
+    # 1.27.0 (#2599): a metric's delay and lookback, and retention metrics;
+    # a metric with none of them is analysed as before, and no entry here
+    # moves, so 1.26.0's entries.
+    "1.27.0": "c14d9e4a817a248cac4e0217bab336a09ddaf4960aeb17a992ddbcdd704a3555",
 }
 
 
@@ -246,6 +250,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.24.0",
     "1.25.0",
     "1.26.0",
+    "1.27.0",
 )
 
 

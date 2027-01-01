@@ -171,6 +171,10 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # experiment's days to its end date once it has passed; the routes count
     # them, and this dataset hands the analysis its days: 1.25.0's.
     "1.26.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
+    # 1.27.0 (#2599): a metric's delay and lookback, and retention metrics;
+    # a metric with none of them is analysed as before, and no entry here
+    # moves, so 1.26.0's entries.
+    "1.27.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that

@@ -227,6 +227,10 @@ def test_create_read_list_change_archive_and_restore(client, developer, suffix):
         "archived": False,
         "archived_at": None,
         "experiment_count": 0,
+        # #2599: no delay, no lookback, and a definition that is not lost.
+        "delay_hours": None,
+        "lookback_hours": None,
+        "unavailable_reason": None,
     }
     read = client.get(f"{LIBRARY}/{made['id']}", headers=auth(developer))
     assert read.status_code == 200 and read.json() == made

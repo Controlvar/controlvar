@@ -2842,3 +2842,39 @@ by = [
     "test:modules/backend/tests/unit/warehouse/test_source_direction.py::test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/experiments/, GET /api/v1/experiments/, GET/PUT /api/v1/experiments/{experiment_id}, POST /api/v1/experiments/{experiment_id}/start, POST /api/v1/experiments/{experiment_id}/clone, the metric library's operations (beta) | #2599 (delay, lookback, retention) | A metric takes and answers delay_hours and lookback_hours (beta), each a whole number of hours from 1 to 8760 or null, and metric_type takes retention (beta), which needs both a delay and a conversion window. Every metric answer carries the two and unavailable_reason, null unless the metric's definition was lost; event_name and metric_type answer what was sent. Refused with 422 at the field, nothing stored: a lookback with a conversion window; a retention metric without its delay or window, with a lookback, as a guardrail or as a bandit's lead metric; a guardrail on a metric with a delay or a lookback; and an event_name that starts with reserved::, which was taken. Also refused with 422, nothing stored, on a create, a draft's PUT and the visual editor's design save, in either order, the lead metric judged as the save would store it: a bandit's lead metric with a delay or a lookback (at that field, or at optimization_type); and, when the lead metric has a delay, a lookback or is a retention metric, an absolute target_effect (at decision_criteria) or a bayesian_config.rope (at bayesian_config). A relative target and no target are taken. On a draft's PUT a metric sent without delay_hours or lookback_hours keeps the stored metric's of the same name, and null clears it. A metric whose definition an older version lost answers event_name \"\" and unavailable_reason metric_definition_lost, and starting its experiment answers 422 with that unavailable_reason. Decision criteria whose lead metric the results do not decide from answer 422 at decision_criteria. The metric library takes, answers and compares (differing_fields) the same fields. A request without them is answered as before, plus the keys. The OpenAPI documents change in MetricBase, MetricResponse, MetricType, LibraryMetricCreate, LibraryMetricUpdate, LibraryMetricResponse and LibraryMetricUse, in both snapshots."
+by = [
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_each_public_type_is_stored_by_the_one_mapping",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_create_put_clone_and_library_store_their_own_placeholder",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_a_draft_put_keeps_what_it_leaves_out_and_clears_what_it_nulls",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_every_answer_shows_the_public_event_never_the_placeholder",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_new_types_and_windows_are_refused_where_they_cannot_be_read",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_a_lost_definition_answers_its_reason_and_cannot_start",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_an_absolute_target_or_a_rope_is_refused_on_a_lead_with_a_new_setting",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_a_draft_put_refuses_them_in_either_order_judging_the_lead_as_stored",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_a_bandits_lead_cannot_have_a_delay_or_a_lookback",
+    "test:backend/tests/integration/api/test_editor_save_criteria_lead.py::test_the_editor_save_refuses_a_delay_on_a_lead_an_earlier_release_would_decide_from",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_lead_of_a_kind_not_analysed_is_refused_alike_on_a_create_and_a_put",
+    "test:backend/tests/unit/services/test_metric_definition.py::test_the_window_rules",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/results/{experiment_id}/segments/{segment_id} (beta), GET /api/v1/export/experiments, GET /api/v1/export/variants, GET /api/v1/export/reports/experiments/{experiment_id} | #2599 (engine 1.27.0) | Each metric result carries delay_hours, lookback_hours and unavailable_reason, each null for a metric with none of them, whose result is otherwise unchanged. A metric with a delay counts a user's events from that many hours after the assignment; one with a lookback, only the events in that many hours before the experiment's counting stopped; a retention metric is the share of the users whose window has closed who sent its event inside it (metric_type retention, analysis proportion), and a retention lead metric is decided from as a share. /results/{experiment_id}, its MCP route and the export answer per metric: a metric they cannot analyse (a kind this version does not know, metric_kind_not_analysed; a lost definition, metric_definition_lost; a lookback or retention window while the experiment is paused or archived without an end_date, metric_window_not_computed) answers its own entry, with no variants and never a winner, and the other metrics are answered; a primary metric not analysed makes the recommendation INCONCLUSIVE, with decision criteria or without. The segment results, like every view that analyses one metric, refuse such a metric with 422 and its unavailable_reason; the interaction pair (GET /api/v1/interactions/{exp_a_id}/{exp_b_id}, beta) answers a conversion metric whose lookback has no end with the row reason metric_window_not_computed. The export's variant rows gain unavailable_reason, the primary metric's, last. /results serves no answer cached before the upgrade. The OpenAPI documents change in MetricResult, VariantResult's open_window_users description and the four engine_version defaults."
+by = [
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_only_the_window_settings_moved_from_1_26_0",
+    "test:backend/tests/integration/api/test_metric_delay_lookback_results.py::test_a_delay_shifts_the_window_by_elapsed_hours",
+    "test:backend/tests/integration/api/test_metric_delay_lookback_results.py::test_retention_counts_only_the_users_whose_window_closed",
+    "test:backend/tests/integration/api/test_metric_delay_lookback_results.py::test_a_lookback_does_not_drift_and_is_not_computed_without_an_end",
+    "test:backend/tests/integration/api/test_metric_delay_lookback_results.py::test_a_lost_definition_answers_its_own_entry",
+    "test:backend/tests/integration/api/test_metric_delay_lookback_results.py::test_a_retention_lead_is_decided_from_its_own_interval",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_refuses_a_kind_it_does_not_analyse",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_a_lost_definition_with_its_reason",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_a_window_not_computed_with_its_reason",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

@@ -1242,6 +1242,9 @@ def test_library_metric_create_update_archive_restore(client, fresh, developer):
             "lower_is_better": False,
             "conversion_window_hours": None,
             "archived_at": None,
+            # #2599: the windows are values too, null for a metric without.
+            "delay_hours": None,
+            "lookback_hours": None,
         },
     )
 

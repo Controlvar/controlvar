@@ -30,6 +30,7 @@ from backend.app.core.targeting_adapter import (
     TargetingRulesError,
     validate_experiment_targeting,
 )
+from backend.app.models.event import RESERVED_EVENT_NAME_PREFIX
 from backend.app.models.experiment import (
     MAX_CONVERSION_WINDOW_HOURS,
     MAX_COVERAGE_PERCENTAGE,
@@ -107,6 +108,8 @@ class MetricType(str, Enum):
     COUNT = "count"  # Event count
     DURATION = "duration"  # Time duration
     CUSTOM = "custom"  # Custom metric
+    # #2599: stored as a conversion with kind "retention" (metric_definition)
+    RETENTION = "retention"
 
 
 #: The largest value a 32-bit ``INTEGER`` column holds. An integer field stored
@@ -121,8 +124,63 @@ METRIC_TYPE_DESCRIPTION = (
     "sent event_name.  count: the number of event_name events per assigned "
     "user; their value is not read.  revenue, duration and custom: the total "
     "value of a user's event_name events, per assigned user.  In each mean a "
-    "user with none counts as 0."
+    "user with none counts as 0.  retention (beta): the share of users who "
+    "sent event_name inside a window that starts delay_hours after their "
+    "assignment and lasts conversion_window_hours, both required, among the "
+    "users whose window has closed."
 )
+#: A metric's delay and lookback (#2599, beta), on the request
+#: (``MetricBase``) and the response (``MetricResponse``).
+DELAY_DESCRIPTION = (
+    "Beta.  How long after each user's assignment the metric starts counting, "
+    f"in hours: a whole number from 1 to {MAX_CONVERSION_WINDOW_HOURS}.  With "
+    "one, a user's events count from the start of the second they were "
+    "assigned in plus this many hours, up to and not including the assignment "
+    "time plus the delay plus conversion_window_hours (no upper bound without "
+    "a window).  Hours are elapsed time, never calendar days in a time zone.  "
+    "Required for a retention metric (N days is N x 24 hours); not on a metric "
+    "with a guardrail.  null means no delay.  On a draft's PUT, a metric sent "
+    "without it keeps the delay of the stored metric of the same name, and "
+    "null clears it.  It cannot be changed once the experiment leaves draft."
+)
+LOOKBACK_DESCRIPTION = (
+    "Beta.  Counts only the events in this many hours before the experiment's "
+    "counting stopped (the time the results are computed at while it is a "
+    "draft or active, its end_date once it has ended): a whole number from 1 "
+    f"to {MAX_CONVERSION_WINDOW_HOURS}.  Not with conversion_window_hours, a "
+    "guardrail or a retention metric.  While the experiment is paused, or "
+    "archived without an end_date, the metric is not computed "
+    "(unavailable_reason metric_window_not_computed).  null means no lookback. "
+    " On a draft's PUT, a metric sent without it keeps the lookback of the "
+    "stored metric of the same name, and null clears it.  It cannot be "
+    "changed once the experiment leaves draft."
+)
+#: Why a stored metric cannot be analysed, on the response.
+METRIC_UNAVAILABLE_DESCRIPTION = (
+    "Beta.  null for a metric that can be analysed.  metric_definition_lost: "
+    "an older version of the server saved or cloned this metric without its "
+    "definition, so it has no event to count (event_name is then empty); its "
+    "results say so and the experiment cannot be started until the metric is "
+    "edited again."
+)
+#: The 422 for an event name that starts with the tracking API's reserved
+#: prefix: no tracked event can carry it, so a metric on it would count
+#: nothing (#2599).
+RESERVED_EVENT_NAME_REFUSED = (
+    f"event_name must not start with the reserved prefix "
+    f"'{RESERVED_EVENT_NAME_PREFIX}'."
+)
+
+
+def refuse_reserved_event_name(value: Any) -> Any:
+    """A metric's event name that starts with the reserved prefix answers 422
+    at the field (``RESERVED_EVENT_NAME_REFUSED``)."""
+    if isinstance(value, str) and value.startswith(RESERVED_EVENT_NAME_PREFIX):
+        raise PydanticCustomError("value_error", RESERVED_EVENT_NAME_REFUSED)
+    return value
+
+
+GUARDRAIL_RETENTION_REFUSED = "A retention metric cannot have a guardrail for now."
 
 #: ``aggregation_method`` and ``event_value_path`` are accepted, stored and
 #: returned, and no analysis reads them (#439).  Their descriptions say so.
@@ -490,6 +548,15 @@ class MetricBase(BaseModel):
         le=MAX_CONVERSION_WINDOW_HOURS,
         description=CONVERSION_WINDOW_DESCRIPTION,
     )
+    # #2599, strict as the window is. Their rules with each other, the window,
+    # the type and a guardrail are the service's (metric_definition), after a
+    # draft's PUT carries them over.
+    delay_hours: Optional[StrictInt] = Field(
+        None, ge=1, le=MAX_CONVERSION_WINDOW_HOURS, description=DELAY_DESCRIPTION
+    )
+    lookback_hours: Optional[StrictInt] = Field(
+        None, ge=1, le=MAX_CONVERSION_WINDOW_HOURS, description=LOOKBACK_DESCRIPTION
+    )
     # Declared after metric_type, which its check reads.
     guardrail: Optional[GuardrailSettings] = Field(
         None, description=GUARDRAIL_DESCRIPTION
@@ -526,24 +593,34 @@ class MetricBase(BaseModel):
         """A metric's text the database cannot store answers 422 at the field."""
         return _refuse_unstorable_text(value, info)
 
+    @field_validator("event_name")
+    @classmethod
+    def refuse_reserved_prefix(cls, value: str) -> str:
+        """An event name with the tracking API's reserved prefix answers 422:
+        no tracked event can carry it, and it is how a stored metric marks
+        that its event is in its definition (#2599)."""
+        return refuse_reserved_event_name(value)
+
     @field_validator("guardrail")
     @classmethod
     def mean_metric_guardrail_alerts_only(
         cls, value: Optional[GuardrailSettings], info: ValidationInfo
     ) -> Optional[GuardrailSettings]:
         """A guardrail on a revenue, count, duration or custom metric is
-        ``alert`` only: anything else answers 422 at the guardrail."""
-        from backend.app.services.sufficient_stats_analysis import (
-            MEAN_METRIC_TYPES as mean_types,
-        )
+        ``alert`` only, and a retention metric has none (#2599): anything else
+        answers 422 at the guardrail. The type has passed ``MetricType``, so
+        ``kind_of_type`` knows it."""
+        from backend.app.services.metric_kinds import MEAN, RETENTION, kind_of_type
 
         metric_type = info.data.get("metric_type")
-        if (
-            value is not None
-            and metric_type is not None
-            and getattr(metric_type, "value", metric_type) in mean_types
-            and value.action != "alert"
-        ):
+        kind = (
+            None
+            if metric_type is None
+            else kind_of_type(getattr(metric_type, "value", metric_type))
+        )
+        if value is not None and kind == RETENTION:
+            raise ValueError(GUARDRAIL_RETENTION_REFUSED)
+        if value is not None and kind == MEAN and value.action != "alert":
             raise ValueError(GUARDRAIL_MEAN_METRIC_ALERT_ONLY)
         return value
 
@@ -1448,6 +1525,11 @@ class MetricResponse(BaseModel):
     lower_is_better: bool
     conversion_window_hours: Optional[int] = Field(
         None, description=CONVERSION_WINDOW_DESCRIPTION
+    )
+    delay_hours: Optional[int] = Field(None, description=DELAY_DESCRIPTION)
+    lookback_hours: Optional[int] = Field(None, description=LOOKBACK_DESCRIPTION)
+    unavailable_reason: Optional[Literal["metric_definition_lost"]] = Field(
+        None, description=METRIC_UNAVAILABLE_DESCRIPTION
     )
     guardrail: Optional[GuardrailResponse] = Field(
         None, description=GUARDRAIL_STATE_DESCRIPTION

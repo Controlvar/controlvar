@@ -194,6 +194,8 @@ describe('ExperimentsService.updateDesign', () => {
           conversion_window_hours: 168,
           guardrail: { max_harm_percent: 2, action: 'pause' as const, min_users: 500 },
           library_metric_id: null,
+          delay_hours: null,
+          lookback_hours: null,
         },
       ],
     };

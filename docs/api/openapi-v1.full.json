@@ -2491,7 +2491,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.26.0",
+            "default": "1.27.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2617,7 +2617,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.26.0",
+            "default": "1.27.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -3058,7 +3058,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.26.0",
+            "default": "1.27.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -5338,7 +5338,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.26.0",
+            "default": "1.27.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -14098,7 +14098,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when tested; otherwise the first of these that applies: mutual_exclusion_group, no_shared_users, no_metric, not_a_proportion_metric, no_control_variant, too_few_shared_users, too_few_conversions.",
+            "description": "Null when tested; otherwise the first of these that applies: mutual_exclusion_group, no_shared_users, no_metric, not_a_proportion_metric, metric_window_not_computed (a conversion metric with a lookback while the experiment is paused, or archived without an end date), no_control_variant, too_few_shared_users, too_few_conversions.",
             "title": "Unavailable Reason"
           },
           "variant_id": {
@@ -14728,6 +14728,20 @@
             "description": "The conversion window, in hours: a whole number from 1 to 8760, or null for none. The same values as a metric's conversion_window_hours, which a metric copied from this one takes.",
             "title": "Conversion Window Hours"
           },
+          "delay_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  How long after each user's assignment the metric starts counting, in hours: a whole number from 1 to 8760.  With one, a user's events count from the start of the second they were assigned in plus this many hours, up to and not including the assignment time plus the delay plus conversion_window_hours (no upper bound without a window).  Hours are elapsed time, never calendar days in a time zone.  Required for a retention metric (N days is N x 24 hours); not on a metric with a guardrail.  null means no delay.  On a draft's PUT, a metric sent without it keeps the delay of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Delay Hours"
+          },
           "description": {
             "anyOf": [
               {
@@ -14747,6 +14761,20 @@
             "title": "Event Name",
             "type": "string"
           },
+          "lookback_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  Counts only the events in this many hours before the experiment's counting stopped (the time the results are computed at while it is a draft or active, its end_date once it has ended): a whole number from 1 to 8760.  Not with conversion_window_hours, a guardrail or a retention metric.  While the experiment is paused, or archived without an end_date, the metric is not computed (unavailable_reason metric_window_not_computed).  null means no lookback.  On a draft's PUT, a metric sent without it keeps the lookback of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Lookback Hours"
+          },
           "lower_is_better": {
             "default": false,
             "description": "Whether lower values are better.",
@@ -14756,7 +14784,7 @@
           "metric_type": {
             "$ref": "#/components/schemas/backend__app__schemas__experiment__MetricType",
             "default": "conversion",
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed."
           },
           "name": {
             "description": "1 to 100 characters, with no control character and none of `<`, `>` and `&`, and not only spaces. No two library metrics that are not archived have the same name, ignoring case and the spaces around it (409 `library_metric_name_taken`).",
@@ -14833,6 +14861,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "delay_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  How long after each user's assignment the metric starts counting, in hours: a whole number from 1 to 8760.  With one, a user's events count from the start of the second they were assigned in plus this many hours, up to and not including the assignment time plus the delay plus conversion_window_hours (no upper bound without a window).  Hours are elapsed time, never calendar days in a time zone.  Required for a retention metric (N days is N x 24 hours); not on a metric with a guardrail.  null means no delay.  On a draft's PUT, a metric sent without it keeps the delay of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Delay Hours"
+          },
           "description": {
             "anyOf": [
               {
@@ -14858,18 +14898,43 @@
             "title": "Id",
             "type": "string"
           },
+          "lookback_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  Counts only the events in this many hours before the experiment's counting stopped (the time the results are computed at while it is a draft or active, its end_date once it has ended): a whole number from 1 to 8760.  Not with conversion_window_hours, a guardrail or a retention metric.  While the experiment is paused, or archived without an end_date, the metric is not computed (unavailable_reason metric_window_not_computed).  null means no lookback.  On a draft's PUT, a metric sent without it keeps the lookback of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Lookback Hours"
+          },
           "lower_is_better": {
             "title": "Lower Is Better",
             "type": "boolean"
           },
           "metric_type": {
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.",
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.",
             "title": "Metric Type",
             "type": "string"
           },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "const": "metric_definition_lost",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  null for a metric that can be analysed.  metric_definition_lost: an older version of the server saved or cloned this metric without its definition, so it has no event to count (event_name is then empty); its results say so and the experiment cannot be started until the metric is edited again.",
+            "title": "Unavailable Reason"
           },
           "updated_at": {
             "format": "date-time",
@@ -14893,7 +14958,7 @@
       },
       "LibraryMetricUpdate": {
         "additionalProperties": false,
-        "description": "A change to a library metric: any field of a new one, and ``archived``.\nA field left out is kept; ``null`` clears ``description`` and\n``conversion_window_hours`` and is refused for the others.",
+        "description": "A change to a library metric: any field of a new one, and ``archived``.\nA field left out is kept; ``null`` clears ``description``,\n``conversion_window_hours``, ``delay_hours`` and ``lookback_hours`` and is\nrefused for the others.",
         "example": {
           "event_name": "order_completed"
         },
@@ -14924,6 +14989,20 @@
             "description": "The conversion window, in hours: a whole number from 1 to 8760, or null for none. The same values as a metric's conversion_window_hours, which a metric copied from this one takes.",
             "title": "Conversion Window Hours"
           },
+          "delay_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  How long after each user's assignment the metric starts counting, in hours: a whole number from 1 to 8760.  With one, a user's events count from the start of the second they were assigned in plus this many hours, up to and not including the assignment time plus the delay plus conversion_window_hours (no upper bound without a window).  Hours are elapsed time, never calendar days in a time zone.  Required for a retention metric (N days is N x 24 hours); not on a metric with a guardrail.  null means no delay.  On a draft's PUT, a metric sent without it keeps the delay of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Delay Hours"
+          },
           "description": {
             "anyOf": [
               {
@@ -14950,6 +15029,20 @@
             "description": "The event the metric counts, 1 to 100 characters.",
             "title": "Event Name"
           },
+          "lookback_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  Counts only the events in this many hours before the experiment's counting stopped (the time the results are computed at while it is a draft or active, its end_date once it has ended): a whole number from 1 to 8760.  Not with conversion_window_hours, a guardrail or a retention metric.  While the experiment is paused, or archived without an end_date, the metric is not computed (unavailable_reason metric_window_not_computed).  null means no lookback.  On a draft's PUT, a metric sent without it keeps the lookback of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Lookback Hours"
+          },
           "lower_is_better": {
             "anyOf": [
               {
@@ -14971,7 +15064,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed."
           },
           "name": {
             "anyOf": [
@@ -14995,7 +15088,7 @@
         "description": "An experiment's metric copied from a library metric.",
         "properties": {
           "differing_fields": {
-            "description": "The copied fields whose value the metric no longer shares with the library metric (name, description, event_name, metric_type, lower_is_better, conversion_window_hours), in that order; empty when it is the same.",
+            "description": "The copied fields whose value the metric no longer shares with the library metric (name, description, event_name, metric_type, lower_is_better, conversion_window_hours, delay_hours, lookback_hours), in that order; empty when it is the same.",
             "items": {
               "type": "string"
             },
@@ -15408,6 +15501,20 @@
             "description": "Beta.  The metric's conversion window, in hours: a whole number from 1 to 8760 (365 days).  With one, the metric counts a user's events only within that many elapsed hours from their assignment: from the start of the second they were assigned in, up to and not including the assignment time plus the window, by each event's timestamp (the time it was received when it was sent without one).  null, or left out, means no window: every event the metric matches counts.  Any metric type.  It cannot be changed once the experiment leaves draft; a PUT that sends metrics replaces them, so a metric sent without it no longer has one.",
             "title": "Conversion Window Hours"
           },
+          "delay_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  How long after each user's assignment the metric starts counting, in hours: a whole number from 1 to 8760.  With one, a user's events count from the start of the second they were assigned in plus this many hours, up to and not including the assignment time plus the delay plus conversion_window_hours (no upper bound without a window).  Hours are elapsed time, never calendar days in a time zone.  Required for a retention metric (N days is N x 24 hours); not on a metric with a guardrail.  null means no delay.  On a draft's PUT, a metric sent without it keeps the delay of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Delay Hours"
+          },
           "description": {
             "anyOf": [
               {
@@ -15482,6 +15589,20 @@
             "description": "Beta. The library metric this was copied from, or null. A record only: changing the library metric never alters this one. Must name a library metric, archived ones included (422 otherwise). A PUT that leaves it out clears it.",
             "title": "Library Metric Id"
           },
+          "lookback_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  Counts only the events in this many hours before the experiment's counting stopped (the time the results are computed at while it is a draft or active, its end_date once it has ended): a whole number from 1 to 8760.  Not with conversion_window_hours, a guardrail or a retention metric.  While the experiment is paused, or archived without an end_date, the metric is not computed (unavailable_reason metric_window_not_computed).  null means no lookback.  On a draft's PUT, a metric sent without it keeps the lookback of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Lookback Hours"
+          },
           "lower_is_better": {
             "default": false,
             "description": "Whether lower values are better",
@@ -15491,7 +15612,7 @@
           "metric_type": {
             "$ref": "#/components/schemas/backend__app__schemas__experiment__MetricType",
             "default": "conversion",
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed."
           },
           "minimum_sample_size": {
             "default": 100,
@@ -15580,6 +15701,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "delay_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  How long after each user's assignment the metric starts counting, in hours: a whole number from 1 to 8760.  With one, a user's events count from the start of the second they were assigned in plus this many hours, up to and not including the assignment time plus the delay plus conversion_window_hours (no upper bound without a window).  Hours are elapsed time, never calendar days in a time zone.  Required for a retention metric (N days is N x 24 hours); not on a metric with a guardrail.  null means no delay.  On a draft's PUT, a metric sent without it keeps the delay of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Delay Hours"
+          },
           "description": {
             "anyOf": [
               {
@@ -15656,12 +15789,24 @@
             "description": "Beta. The library metric this was copied from, or null. A record only: changing the library metric never alters this one. Must name a library metric, archived ones included (422 otherwise). A PUT that leaves it out clears it.",
             "title": "Library Metric Id"
           },
+          "lookback_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  Counts only the events in this many hours before the experiment's counting stopped (the time the results are computed at while it is a draft or active, its end_date once it has ended): a whole number from 1 to 8760.  Not with conversion_window_hours, a guardrail or a retention metric.  While the experiment is paused, or archived without an end_date, the metric is not computed (unavailable_reason metric_window_not_computed).  null means no lookback.  On a draft's PUT, a metric sent without it keeps the lookback of the stored metric of the same name, and null clears it.  It cannot be changed once the experiment leaves draft.",
+            "title": "Lookback Hours"
+          },
           "lower_is_better": {
             "title": "Lower Is Better",
             "type": "boolean"
           },
           "metric_type": {
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.",
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.",
             "title": "Metric Type",
             "type": "string"
           },
@@ -15672,6 +15817,19 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "const": "metric_definition_lost",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  null for a metric that can be analysed.  metric_definition_lost: an older version of the server saved or cloned this metric without its definition, so it has no event to count (event_name is then empty); its results say so and the experiment cannot be started until the metric is edited again.",
+            "title": "Unavailable Reason"
           },
           "updated_at": {
             "format": "date-time",
@@ -15700,7 +15858,7 @@
         "properties": {
           "analysis": {
             "default": "proportion",
-            "description": "How the variants are compared.  'mean' for a revenue, count, duration or custom metric: the mean per assigned user (see VariantResult.mean), compared with a permutation test of Welch's t statistic (statistical_test_used permutation_t_test; engines before 1.13.0 used Welch's t-test).  'proportion' for a conversion metric: the share of users who converted, compared with Fisher's exact test.",
+            "description": "How the variants are compared.  'mean' for a revenue, count, duration or custom metric: the mean per assigned user (see VariantResult.mean), compared with a permutation test of Welch's t statistic (statistical_test_used permutation_t_test; engines before 1.13.0 used Welch's t-test).  'proportion' for a conversion metric: the share of users who converted, compared with Fisher's exact test; and for a retention metric (beta): the share of users retained, among those whose window has closed.  A metric that is not analysed (unavailable_reason) has no variants: this is 'mean' when its type is a revenue, count, duration or custom metric, else 'proportion'.",
             "enum": [
               "proportion",
               "mean"
@@ -15720,6 +15878,18 @@
             "description": "Beta.  The metric's conversion window, in hours (1 to 8760): only events within this many hours of each user's assignment are counted, for conversions and values alike.  None when the metric has no window, and every event the metric matches is counted.",
             "title": "Conversion Window Hours"
           },
+          "delay_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The metric's delay, in hours: its window starts this long after each user's assignment.  None when it has none.",
+            "title": "Delay Hours"
+          },
           "has_significant_result": {
             "description": "True when at least one non-control variant has is_significant=True for this metric.",
             "title": "Has Significant Result",
@@ -15729,6 +15899,18 @@
             "description": "True when this is the primary (decision) metric for the experiment.",
             "title": "Is Primary",
             "type": "boolean"
+          },
+          "lookback_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The metric's lookback, in hours: only the events in this many hours before the experiment's counting stopped are counted.  None when it has none.",
+            "title": "Lookback Hours"
           },
           "lower_is_better": {
             "default": false,
@@ -15748,9 +15930,26 @@
             "type": "string"
           },
           "metric_type": {
-            "description": "Metric category: one of 'conversion', 'revenue', 'count', 'duration', or 'custom'.",
+            "description": "Metric category: one of 'conversion', 'revenue', 'count', 'duration', 'custom' or 'retention' (beta: compared as a share of users, analysis 'proportion').",
             "title": "Metric Type",
             "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "metric_kind_not_analysed",
+                  "metric_definition_lost",
+                  "metric_window_not_computed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  Why this metric is not analysed here, or null: metric_kind_not_analysed (a kind this version of the server does not analyse, such as one stored by a newer version), metric_definition_lost (an older version saved or cloned it without its definition: edit it again), or metric_window_not_computed (a lookback or retention window while the experiment is paused, or archived without an end_date).  Such a metric has no variants and is never a winner; the other metrics are answered as usual.",
+            "title": "Unavailable Reason"
           },
           "variants": {
             "description": "Per-variant statistical results, one entry per variant.",
@@ -24490,7 +24689,7 @@
                 "type": "null"
               }
             ],
-            "description": "Beta.  When the metric has a conversion window: how many of this variant's assigned users had less than the full window, counted when the experiment's counting stopped (its end_date once it is completed, or archived with an end_date no later than computed_at) or at computed_at while it is a draft or active.  Their conversions so far are counted.  None when the metric has no window, and when the experiment is paused or archived without such an end_date: events sent then are not counted, and when counting stopped is not recorded.",
+            "description": "Beta.  When the metric has a conversion window or a delay: how many of this variant's assigned users had less than the full window (its delay included; a retention metric leaves them out of its sample_size), counted when the experiment's counting stopped (its end_date once it is completed, or archived with an end_date no later than computed_at) or at computed_at while it is a draft or active.  Their conversions so far are counted.  None when the metric has no window, and when the experiment is paused or archived without such an end_date: events sent then are not counted, and when counting stopped is not recorded.",
             "title": "Open Window Users"
           },
           "p_value": {
@@ -25840,7 +26039,8 @@
           "revenue",
           "count",
           "duration",
-          "custom"
+          "custom",
+          "retention"
         ],
         "title": "MetricType",
         "type": "string"

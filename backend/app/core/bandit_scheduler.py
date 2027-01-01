@@ -69,6 +69,7 @@ from backend.app.services.event_matching import (
     count_converting_users,
     metric_events,
 )
+from backend.app.services.metric_kinds import MetricKindRefused, analysed_as_mean
 
 logger = logging.getLogger(__name__)
 
@@ -463,7 +464,9 @@ class BanditScheduler:
         and converting users describe one population, while the DynamoDB
         conversion counter counts events, not users (#581); DynamoDB is used
         only when PostgreSQL has no pulls or cannot be read, and its successes
-        are then capped at its pulls.
+        are then capped at its pulls.  A primary metric of a kind the bandit
+        does not analyse (``MetricKindRefused``) skips both counts: the
+        persisted BanditState, else zero-count priors.
 
         Parameters
         ----------
@@ -483,7 +486,22 @@ class BanditScheduler:
         # Every source returns RAW counts (successes = converting users, as
         # stored and reported); the metric's direction is applied only at the
         # algorithm input, by ``_as_rewards`` in ``update_experiment``.
-        pg_stats = self._stats_from_postgres(experiment_id, variant_ids, experiment)
+        try:
+            pg_stats = self._stats_from_postgres(experiment_id, variant_ids, experiment)
+        except MetricKindRefused as refused:
+            # A primary metric of a kind the bandit does not analyse: neither
+            # PostgreSQL's nor DynamoDB's conversion counts are its successes,
+            # so DynamoDB is skipped too and the stored state is kept.
+            logger.warning(
+                "BanditScheduler: the primary metric of experiment %s is not "
+                "analysed (%s); keeping the stored state",
+                experiment_id,
+                refused.unavailable_reason,
+            )
+            stats = self._stats_from_bandit_state(experiment_id, variant_ids)
+            if stats is not None:
+                return stats
+            return {vid: VariantStats(variant_id=vid) for vid in variant_ids}
         if _has_pulls(pg_stats):
             # PostgreSQL's pulls and converting users describe the same
             # population; DynamoDB's counter counts events, so it is not
@@ -581,6 +599,10 @@ class BanditScheduler:
             successes = self._count_conversions_by_variant(
                 experiment_id, events, variant_ids
             )
+        except MetricKindRefused:
+            # Not a reason to fall through to DynamoDB's conversion counter:
+            # the caller keeps the stored state.
+            raise
         except Exception as exc:
             logger.warning(
                 "BanditScheduler: PostgreSQL stats unavailable for experiment %s (%s); "
@@ -658,11 +680,18 @@ class BanditScheduler:
         ``metric_events``), then the legacy
         ``experiments.metrics['primary_metric']`` JSON value, which names an
         event and nothing else.  Returns ``None`` when nothing is configured.
+        The metric is classified before its events are read: a kind that is
+        neither a mean nor a proportion raises ``MetricKindRefused``, and
+        ``get_variant_stats_from_counters`` keeps the stored state (the
+        BanditState, else zero-count priors), reading neither DynamoDB's
+        counter nor PostgreSQL's.
         """
         if experiment is None:
             return None
 
-        events = metric_events(BanditScheduler._primary_metric(experiment))
+        primary = BanditScheduler._primary_metric(experiment)
+        analysed_as_mean(primary)
+        events = metric_events(primary)
         if events is not None:
             return events
 

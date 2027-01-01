@@ -67,7 +67,8 @@ class VariantExportRow(BaseModel):
 
     The result columns come from the results API's computation; they are None
     when the experiment's results cannot be computed (no control variant, or
-    no metric).
+    no metric), and when its primary metric cannot be analysed, which
+    ``unavailable_reason`` then names (#2599).
     """
 
     experiment_id: str
@@ -81,6 +82,15 @@ class VariantExportRow(BaseModel):
     p_value: Optional[float]
     is_significant: Optional[bool]
     relative_improvement_pct: Optional[float]
+    unavailable_reason: Optional[str] = Field(
+        None,
+        description=(
+            "Why the result columns are empty although the experiment's "
+            "results were computed: its primary metric's unavailable_reason "
+            "in the results (metric_kind_not_analysed, metric_definition_lost "
+            "or metric_window_not_computed). null otherwise."
+        ),
+    )
 
 
 class FeatureFlagExportRow(BaseModel):

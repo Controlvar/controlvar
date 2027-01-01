@@ -42,9 +42,9 @@ const mockFetch = jest.fn();
 // What data-export.md documents for /variants and /reports/experiments/{id}?format=csv,
 // with a quoted comma and CRLF line ends, which a re-serialisation would change.
 const CSV =
-  'experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct\r\n' +
-  'exp-1,"Checkout, new",v-1,control,True,1000,100,0.1,,False,\r\n' +
-  'exp-1,"Checkout, new",v-2,better,False,1000,120,0.12,0.03,True,20.0\r\n';
+  'experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason\r\n' +
+  'exp-1,"Checkout, new",v-1,control,True,1000,100,0.1,,False,,\r\n' +
+  'exp-1,"Checkout, new",v-2,better,False,1000,120,0.12,0.03,True,20.0,\r\n';
 
 const NOTE =
   "The file covers the primary metric only, with the experiment's saved correction and confidence level, and has no adjusted p-value.";

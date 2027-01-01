@@ -39,7 +39,7 @@ PAIR_FUNCTIONS = {
     "_pair_recommendations",
     "_keep_shared",
     "_variant_order",
-    "_metric_type",
+    "_is_proportion",
     "_rate",
     "_arm",
     "_points",

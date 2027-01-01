@@ -340,6 +340,9 @@ class ExportService:
                 else {}
             )
             is_rate = (primary or {}).get("analysis", "proportion") == "proportion"
+            # A primary metric the results could not analyse has no variants;
+            # its rows say why rather than read as "no results yet" (#2599).
+            reason = (primary or {}).get("unavailable_reason")
             for variant in getattr(exp, "variants", []):
                 result = by_variant.get(str(variant.id))
                 rows.append(
@@ -357,6 +360,7 @@ class ExportService:
                         relative_improvement_pct=(
                             result["relative_improvement_pct"] if result else None
                         ),
+                        unavailable_reason=reason,
                     )
                 )
         return rows

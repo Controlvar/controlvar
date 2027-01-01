@@ -53,6 +53,10 @@ from backend.app.middleware.security_middleware import SecurityHeadersMiddleware
 from backend.app.middleware.trusted_host_middleware import TrustedHostMiddleware
 from backend.app.middleware.unhandled_error_middleware import UnhandledErrorMiddleware
 from backend.app.modules_loader import abort_if_modules_broken, load_modules
+from backend.app.services.metric_kinds import (
+    MetricKindRefused,
+    metric_kind_refused_handler,
+)
 
 # ---------------------------------------------------------------------------
 # Structured logging — initialise before anything else so that startup
@@ -213,6 +217,9 @@ app.add_exception_handler(RequestValidationError, request_validation_error_handl
 # A visual editor session that cannot be used answers 401 with the reason as
 # well as the text (#1545), so the editor can say why it closed.
 app.add_exception_handler(EditorSessionClosed, editor_session_closed_handler)
+# A metric of a kind a view does not analyse answers 422 with its
+# unavailable_reason, never a 500 (backend/app/services/metric_kinds.py).
+app.add_exception_handler(MetricKindRefused, metric_kind_refused_handler)
 
 # ---------------------------------------------------------------------------
 # Middleware stack

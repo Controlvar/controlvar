@@ -835,7 +835,7 @@ test.describe("Journey: RBAC", () => {
       expect(download.suggestedFilename()).toBe(`results-${id}.csv`);
       const text = readFileSync(await download.path(), "utf8");
       expect(text.split(/\r?\n/)[0]).toBe(
-        "experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct",
+        "experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
       );
       await expect(page.getByTestId("results-export-csv-error")).toHaveCount(0);
       expect(exportRequests).toEqual([`GET /api/v1/export/reports/experiments/${id}?format=csv`]);

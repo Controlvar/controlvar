@@ -43,6 +43,19 @@ from backend.app.services.experiment_guardrails import (
     guardrails_of,
     stored_guardrails,
 )
+from backend.app.services.metric_definition import (
+    PUBLIC_TYPES,
+    answer_fields,
+    carried_over,
+    copy_definition,
+    definition_lost,
+    public_event,
+    public_type,
+    sent_windows,
+    store,
+    stored_as,
+    window_problem,
+)
 from backend.app.services.visual import (
     STARTED,
     design_etag,
@@ -324,16 +337,15 @@ class RequestFieldError(ValueError):
         self.type = error_type
 
 
-#: How each ``metric_type`` a request may send is stored. This is the one
-#: place the request schema's ``MetricType`` meets the model's; a value with
-#: no entry is refused, never stored as something else (#558).
-#: ``test_experiment_metric_types`` holds the keys to the schema's values.
+#: How each ``metric_type`` a request may send is stored: the label, from the
+#: one mapping (``metric_definition.PUBLIC_TYPES``, which also gives each
+#: type's kind: retention is a conversion with kind ``retention``, #2599).
+#: This is the one place the request schema's ``MetricType`` meets the
+#: model's; a value with no entry is refused, never stored as something else
+#: (#558). ``test_experiment_metric_types`` holds the keys to the schema's
+#: values.
 METRIC_TYPE_STORED_AS: Dict[str, MetricType] = {
-    "conversion": MetricType.CONVERSION,
-    "revenue": MetricType.REVENUE,
-    "count": MetricType.COUNT,
-    "duration": MetricType.DURATION,
-    "custom": MetricType.CUSTOM,
+    public: label for public, (label, _) in PUBLIC_TYPES.items()
 }
 
 #: The refusal for a metric type with no entry above. Fixed text: it lists
@@ -353,21 +365,33 @@ def stored_metric_type(value: Any) -> MetricType:
         AnalysisConfigError: *value* has no entry in ``METRIC_TYPE_STORED_AS``.
             The update route answers it with 422 on ``metrics``.
     """
-    if value is None:
-        return MetricType.CONVERSION
-    if isinstance(value, MetricType):
-        return value
-    key = str(getattr(value, "value", value)).strip().lower()
-    stored = METRIC_TYPE_STORED_AS.get(key)
+    return _stored(value)[0]
+
+
+def _stored(value: Any) -> Tuple[MetricType, Optional[str]]:
+    """``(label, kind)`` a metric sent with *value* is stored as
+    (``metric_definition.stored_as``).
+
+    Raises:
+        AnalysisConfigError: *value* has no entry in the mapping.
+    """
+    stored = stored_as(value)
     if stored is None:
         raise AnalysisConfigError("metrics", UNKNOWN_METRIC_TYPE_MESSAGE)
     return stored
 
 
+def _stored_kinds(metrics_data: List[Dict[str, Any]]) -> List[Optional[str]]:
+    """The kind each metric of *metrics_data* is stored with (#2599), in
+    order: ``retention`` for a retention metric, None for every other type."""
+    return [_stored(metric.get("metric_type"))[1] for metric in metrics_data]
+
+
 def _with_stored_metric_types(
     metrics_data: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """*metrics_data* with each ``metric_type`` resolved for storage.
+    """*metrics_data* with each ``metric_type`` resolved for storage: its
+    label (its kind is ``_stored_kinds``').
 
     Create and update call this before they add or change any row.
     """
@@ -375,6 +399,36 @@ def _with_stored_metric_types(
         {**metric, "metric_type": stored_metric_type(metric.get("metric_type"))}
         for metric in metrics_data
     ]
+
+
+def _window_refusal(
+    metrics_data: List[Dict[str, Any]], kinds: List[Optional[str]]
+) -> None:
+    """Refuse the first metric whose windows break a rule
+    (``metric_definition.window_problem``): 422 at that metric's field,
+    before anything is written. On a draft's save the windows are the ones
+    left after they were carried over."""
+    for position, (metric, kind) in enumerate(zip(metrics_data, kinds)):
+        problem = window_problem(metric, kind, metric.get("guardrail") is not None)
+        if problem is not None:
+            field, message = problem
+            raise RequestFieldError(("body", "metrics", position, field), message)
+
+
+def _new_metric(
+    metric_data: Dict[str, Any], kind: Optional[str], experiment_id: Any
+) -> Metric:
+    """A new metric row from a request's metric (its type already the stored
+    label): its definition written by ``metric_definition.store``, which
+    stores the placeholder, built from the row's own id, for a metric with a
+    kind, a delay or a lookback (#2599)."""
+    event_name = metric_data.get("event_name")
+    metric = Metric(**metric_data, experiment_id=experiment_id)
+    if metric.id is None:
+        metric.id = _new_metric_id()
+    delay, lookback = sent_windows(metric_data)
+    store(metric, kind=kind, event_name=event_name, delay=delay, lookback=lookback)
+    return metric
 
 
 def _with_known_library_metrics(
@@ -957,7 +1011,12 @@ class ExperimentService:
 
         # Extract nested objects
         variants_data = obj_data.pop("variants", [])
-        metrics_data = _with_stored_metric_types(obj_data.pop("metrics", None) or [])
+        sent_metrics = obj_data.pop("metrics", None) or []
+        kinds = _stored_kinds(sent_metrics)
+        # Each metric's windows keep their rules (#2599), before anything is
+        # written.
+        _window_refusal(sent_metrics, kinds)
+        metrics_data = _with_stored_metric_types(sent_metrics)
         # Each library metric a metric names exists, before anything is written.
         metrics_data = _with_known_library_metrics(self.db, metrics_data)
 
@@ -1011,9 +1070,9 @@ class ExperimentService:
 
         # Create metrics, then each one's guardrail (#2218), by its id
         added = []
-        for metric_data in metrics_data:
+        for metric_data, kind in zip(metrics_data, kinds):
             guardrail = metric_data.pop("guardrail", None)
-            metric = Metric(**metric_data, experiment_id=experiment.id)
+            metric = _new_metric(metric_data, kind, experiment.id)
             self.db.add(metric)
             added.append((metric, guardrail))
         add_guardrails(self.db, added)
@@ -1093,7 +1152,21 @@ class ExperimentService:
         # Extract nested objects if present
         variants_data = update_data.pop("variants", None)
         metrics_data = update_data.pop("metrics", None)
+        kinds: List[Optional[str]] = []
         if metrics_data is not None:
+            # A metric's windows that the save leaves out are kept from the
+            # stored metric of the same name, and null clears them (#2599, as
+            # #1545's rule); then their rules are checked. A single-event
+            # metric's definition is built again from the event_name sent.
+            stored_by_name = {
+                metric.name: metric for metric in experiment.metric_definitions or []
+            }
+            metrics_data = [
+                carried_over(metric, stored_by_name.get(metric.get("name")))
+                for metric in metrics_data
+            ]
+            kinds = _stored_kinds(metrics_data)
+            _window_refusal(metrics_data, kinds)
             # Resolved before any attribute or row below is changed.
             metrics_data = _with_stored_metric_types(metrics_data)
             # Each library metric a metric names exists, before anything is written.
@@ -1130,9 +1203,9 @@ class ExperimentService:
 
             # Create new metrics, then the guardrail each was sent with
             added = []
-            for metric_data in metrics_data:
+            for metric_data, kind in zip(metrics_data, kinds):
                 guardrail = metric_data.pop("guardrail", None)
-                metric = Metric(**metric_data, experiment_id=experiment.id)
+                metric = _new_metric(metric_data, kind, experiment.id)
                 self.db.add(metric)
                 added.append((metric, guardrail))
             add_guardrails(self.db, added)
@@ -1579,7 +1652,10 @@ class ExperimentService:
             self.db.add(new_variant)
 
         # Clone metrics (copy every definition column; Metric has no event_type),
-        # and each one's guardrail: its definition, with a fresh state (#2218)
+        # and each one's guardrail: its definition, with a fresh state (#2218).
+        # A metric's kind, definition and windows are copied as stored, without
+        # resolving them, and a placeholder event name is built again from the
+        # copy's own id (copy_definition, #2599).
         stored = guardrails_of(
             self.db, [metric.id for metric in experiment.metric_definitions]
         )
@@ -1589,7 +1665,6 @@ class ExperimentService:
                 name=metric.name,
                 id=copy_ids[str(metric.id)],
                 description=metric.description,
-                event_name=metric.event_name,
                 metric_type=metric.metric_type,
                 is_primary=metric.is_primary,
                 aggregation_method=metric.aggregation_method,
@@ -1601,6 +1676,7 @@ class ExperimentService:
                 library_metric_id=metric.library_metric_id,
                 experiment_id=new_experiment.id,
             )
+            copy_definition(metric, new_metric)
             self.db.add(new_metric)
             source = stored.get(metric.id)
             added.append(
@@ -1750,6 +1826,17 @@ class ExperimentService:
         if not experiment.metric_definitions or len(experiment.metric_definitions) < 1:
             logger.warning(
                 f"Experiment {experiment.id} does not have any metrics defined"
+            )
+            return False
+
+        # A metric whose definition an older release lost has no event to
+        # count (#2599): it is edited again before a start, by hand or by the
+        # scheduler.
+        if any(definition_lost(m) for m in experiment.metric_definitions):
+            logger.warning(
+                "Experiment %s is not ready to start: a metric's definition was "
+                "lost by an older version",
+                experiment.id,
             )
             return False
 
@@ -1956,10 +2043,10 @@ class ExperimentService:
                     "id": str(m.id),
                     "name": m.name,
                     "description": m.description,
-                    "event_name": m.event_name,
-                    "metric_type": m.metric_type.value
-                    if hasattr(m.metric_type, "value")
-                    else m.metric_type,
+                    # #2599: the public event and type, never a stored
+                    # placeholder or a kind's label.
+                    "event_name": public_event(m),
+                    "metric_type": public_type(m),
                     "is_primary": m.is_primary,
                     "aggregation_method": m.aggregation_method,
                     "minimum_sample_size": m.minimum_sample_size,
@@ -1967,6 +2054,7 @@ class ExperimentService:
                     "event_value_path": m.event_value_path,
                     "lower_is_better": m.lower_is_better,
                     "conversion_window_hours": m.conversion_window_hours,
+                    **answer_fields(m),
                     "guardrail": guardrail_response(guardrails.get(m.id)),
                     "library_metric_id": (
                         str(m.library_metric_id) if m.library_metric_id else None

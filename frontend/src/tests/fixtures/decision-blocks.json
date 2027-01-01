@@ -107,8 +107,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "a3842b74-d02b-531d-b130-5ec2f7158ec1",
@@ -302,8 +305,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "5a95fc76-435f-5e4a-ae75-2dce8d8ccabb",
@@ -500,8 +506,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "e0704cbd-1539-5b27-8c12-acaab87b008c",
@@ -698,8 +707,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "9241d76b-dd69-5363-b97f-a4b242392e68",
@@ -896,8 +908,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "cf6538c1-d9cc-5b58-b6e6-8d61c416e9c3",
@@ -1094,8 +1109,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "a70e631c-3246-50cd-9087-c87b6d0916f0",
@@ -1307,8 +1325,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "c95349b0-0a9f-5da1-99b1-fbf3eecff2fc",
@@ -1520,8 +1541,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "dcb023c7-4e69-595a-a5e5-d64921446ab8",
@@ -1715,8 +1739,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "47394173-eb3b-54f2-bfc3-bc322158e279",
@@ -1843,8 +1870,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "77acf5c3-2b53-5810-aac4-45f3c345e558",
@@ -2053,8 +2083,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "42d53762-90da-5edf-af73-d9fe2377c8bd",
@@ -2307,8 +2340,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "f3ab5a58-d819-510a-8bef-819ffc5e7a7d",
@@ -2528,8 +2564,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "70eb430b-6fc6-57bc-8445-6aaf1895631c",
@@ -2719,8 +2758,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "c14b636f-6647-551f-a7cc-4c1692cb69f2",

@@ -237,16 +237,94 @@ ROW_COLUMNS_NOT_COMPARED = {
 #: Columns of one of the two tables that no request can set yet, each with its
 #: reason: the change that lets a save set one compares it in
 #: ``AUDIT_NAME_ONLY_ROWS``, and the test then refuses it here. The library
-#: metric a metric was copied from (#2213) is compared since a save sets it.
-#: #2599's four metric columns are stored and set by nothing yet.
-NOT_COMPARED_YET: dict = {
-    Metric: {
-        "kind": "nothing sets a metric's kind yet (#2599)",
-        "definition": "nothing sets a metric's definition yet (#2599)",
-        "delay_hours": "nothing sets a metric's delay yet (#2599)",
-        "lookback_hours": "nothing sets a metric's lookback yet (#2599)",
-    },
+#: metric a metric was copied from (#2213) is compared since a save sets it,
+#: and #2599's kind, definition, delay and lookback since a save writes them.
+NOT_COMPARED_YET: dict = {}
+
+
+#: A library metric's columns, each audited as a value, by name only, or not
+#: at all with its reason (#2599 classifies its four). The event and the type
+#: are recorded as answered: the public event (never a placeholder) and the
+#: public type (the kind, when the metric has one).
+LIBRARY_COLUMNS_NOT_AUDITED = {
+    "id": "the entry's entity_id",
+    "created_at": "the entry's own time",
+    "updated_at": "the entry's own time",
+    "kind": "recorded through metric_type, which the entry records as the kind",
+    "definition": (
+        "recorded through event_name, which the entry records as the "
+        "definition's event; a single-event definition holds nothing else"
+    ),
 }
+
+
+@pytest.mark.regression
+def test_every_library_metric_column_is_classified():
+    columns = {c.name for c in LibraryMetric.__table__.columns}
+    value = set(AUDIT_VALUE_FIELDS[EntityType.LIBRARY_METRIC])
+    name_only = set(AUDIT_NAME_ONLY_FIELDS[EntityType.LIBRARY_METRIC])
+    unaudited = set(LIBRARY_COLUMNS_NOT_AUDITED)
+    assert not (value & name_only) and not ((value | name_only) & unaudited)
+    assert columns == value | name_only | unaudited, (
+        "unclassified library_metrics columns: "
+        f"{sorted(columns - value - name_only - unaudited)}; "
+        f"listed but not columns: {sorted((value | name_only | unaudited) - columns)}"
+    )
+    assert {"delay_hours", "lookback_hours"} <= value
+
+
+@pytest.mark.regression
+def test_a_metric_is_recorded_with_its_public_event_and_type():
+    """A library metric with a delay stores the placeholder; its entry holds
+    the event and the type as answered, and a change of its delay alone is
+    recorded as values (#2599). An experiment's metrics compare the public
+    event, so a save that re-creates them (new ids, new placeholders) is no
+    change."""
+    from backend.app.services.metric_definition import placeholder
+
+    library_id = uuid4()
+    row = SimpleNamespace(
+        id=library_id,
+        name="Day 7",
+        event_name=placeholder(library_id),
+        metric_type="conversion",
+        kind="retention",
+        definition={"event_name": "visit"},
+        lower_is_better=False,
+        conversion_window_hours=24,
+        delay_hours=168,
+        lookback_hours=None,
+        archived_at=None,
+        description=None,
+    )
+    snap = audit_snapshot(EntityType.LIBRARY_METRIC, row)
+    assert (snap["event_name"], snap["metric_type"], snap["delay_hours"]) == (
+        "visit",
+        "retention",
+        168,
+    )
+    row.delay_hours = 192
+    old, new = audit_changes(snap, audit_snapshot(EntityType.LIBRARY_METRIC, row))
+    assert (old["delay_hours"], new["delay_hours"]) == (168, 192)
+
+    def experiment(metric_id):
+        metric = SimpleNamespace(
+            **{
+                **dict.fromkeys(
+                    AUDIT_NAME_ONLY_ROWS[EntityType.EXPERIMENT]["metrics"][1]
+                ),
+                "name": "Delayed",
+                "event_name": placeholder(metric_id),
+                "metric_type": "conversion",
+                "definition": {"event_name": "purchase"},
+                "delay_hours": 24,
+            }
+        )
+        return SimpleNamespace(name="e", variants=[], metric_definitions=[metric])
+
+    before = audit_snapshot(EntityType.EXPERIMENT, experiment(uuid4()))
+    after = audit_snapshot(EntityType.EXPERIMENT, experiment(uuid4()))
+    assert audit_changes(before, after) == (None, None)
 
 
 def test_name_only_rows_read_relationships_of_the_entity():

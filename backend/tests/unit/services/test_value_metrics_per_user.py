@@ -212,11 +212,18 @@ def _per_user(events: Dict[str, List[Optional[float]]], read) -> np.ndarray:
 )
 def test_every_metric_type_is_classified(enum):
     """A new ``MetricType`` member fails here until it is classified: as the
-    proportion type (``conversion``) or in ``MEAN_METRIC_TYPES``."""
+    proportion type (``conversion``), in ``MEAN_METRIC_TYPES``, or (the API's
+    only) a type stored under one of them with a kind of its own (#2599:
+    ``metric_definition.PUBLIC_TYPES``, retention)."""
+    from backend.app.services.metric_definition import PUBLIC_TYPES
+
     values = {member.value for member in enum}
-    assert values - {"conversion"} - set(ssa.MEAN_METRIC_TYPES) == set(), (
-        "a metric type that is neither conversion nor in MEAN_METRIC_TYPES"
-    )
+    with_a_kind = {name for name, (_, kind) in PUBLIC_TYPES.items() if kind}
+    if enum is MetricType:
+        assert not values & with_a_kind, "a kind is never a stored label"
+    assert (
+        values - {"conversion"} - set(ssa.MEAN_METRIC_TYPES) - with_a_kind == set()
+    ), "a metric type that is neither conversion nor in MEAN_METRIC_TYPES"
     assert "conversion" not in ssa.MEAN_METRIC_TYPES
     assert set(ssa.MEAN_METRIC_TYPES) <= values
     assert set(ssa.EVENT_COUNT_METRIC_TYPES) <= set(ssa.MEAN_METRIC_TYPES)
@@ -458,7 +465,10 @@ _DESCRIPTIONS = {
         "who sent event_name.  count: the number of event_name events per "
         "assigned user; their value is not read.  revenue, duration and "
         "custom: the total value of a user's event_name events, per assigned "
-        "user.  In each mean a user with none counts as 0."
+        "user.  In each mean a user with none counts as 0.  retention (beta): "
+        "the share of users who sent event_name inside a window that starts "
+        "delay_hours after their assignment and lasts conversion_window_hours, "
+        "both required, among the users whose window has closed."
     ),
 }
 
@@ -563,6 +573,10 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # experiment's days to its end date once it has passed (#2627); no entry
     # here moves, so 1.25.0's entries.
     "1.26.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.27.0 (#2599): a metric's delay and lookback, and retention metrics;
+    # a metric with none of them is analysed as before, and no entry here
+    # moves, so 1.26.0's entries.
+    "1.27.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

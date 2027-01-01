@@ -13,11 +13,11 @@ from backend.app.core.scheduler_tick import run_in_worker
 from backend.app.services.analysis_service import days_run
 from backend.app.services.mean_arms import (
     prepare_mean_arms,
-    reads_values,
     welch_arms,
     winsorization_dict,
     winsorization_without_arms,
 )
+from backend.app.services.metric_kinds import MetricKindRefused, analysed_as_mean
 
 logger = logging.getLogger(__name__)
 
@@ -219,6 +219,10 @@ class ResultsStreamingService:
             from backend.app.services.analysis_service import AnalysisService
 
             primary_metric = AnalysisService.lead_metric(experiment)
+            # Classified before its events are read: a kind this snapshot
+            # compares neither as a mean nor as a proportion is refused
+            # (MetricKindRefused), and answered as the error snapshot.
+            analysed_as_mean(primary_metric)
 
             from backend.app.services.event_matching import (
                 count_converting_users,
@@ -233,13 +237,15 @@ class ResultsStreamingService:
                 for v in variants
             }
 
+        except MetricKindRefused:
+            raise
         except Exception as exc:
             logger.debug("Could not query assignments/events: %s", exc)
             assignment_map = {}
             conversion_map = {}
 
         metric_name = getattr(primary_metric, "name", None)
-        if reads_values(primary_metric):
+        if analysed_as_mean(primary_metric):
             rows, winsorization = self._mean_variant_results(
                 experiment, primary_metric, db, assignment_map, conversion_map
             )
