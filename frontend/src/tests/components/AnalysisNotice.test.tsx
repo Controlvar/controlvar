@@ -15,12 +15,12 @@ const INTERACTIONS_NOTICE =
   'https://github.com/Controlvar/controlvar/issues/219';
 
 describe('AnalysisNotice', () => {
-  it('renders a Beta label, the notice text and the issue link when beta', () => {
+  it('renders a Beta numbers label, the notice text and the issue link when beta', () => {
     render(<AnalysisNotice status="beta" notice={INTERACTIONS_NOTICE} />);
 
-    const region = screen.getByRole('region', { name: /beta/i });
+    const region = screen.getByRole('region', { name: 'Beta numbers notice' });
     // The label is text, not colour alone.
-    expect(within(region).getByTestId('analysis-notice-label')).toHaveTextContent(/^Beta$/);
+    expect(within(region).getByTestId('analysis-notice-label')).toHaveTextContent(/^Beta numbers$/);
     expect(region).toHaveTextContent(/tests whether each treatment's lift, in percentage points/i);
     // The "Beta:" prefix is not repeated after the label.
     expect(screen.getByTestId('analysis-notice-text').textContent).not.toMatch(/^Beta:/);

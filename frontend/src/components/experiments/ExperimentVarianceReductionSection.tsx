@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { isApiError } from '@/services/api';
 import { docsUrl } from '@/services/docs';
 import { ExperimentsService } from '@/services/experiments';
-import { Experiment } from '@/types/experiments';
+import { Experiment, unknownValueText } from '@/types/experiments';
 import { VarianceReductionMethod } from '@/types/results';
 import { demoRefusalMessage } from '@/utils/demoMode';
 import { percentileOrdinal } from '@/components/results/MetricComparison/MetricComparisonTable';
 import { ERROR_COPY, errorCopy } from '@/components/experiments/ExperimentManageSection';
 import {
   draftVarianceReductionBody,
+  hasUnknownMethod,
   historyNamesNoMetric,
   HISTORY_HELP,
   HISTORY_LABEL,
@@ -155,7 +156,8 @@ export function ExperimentVarianceReductionSection({
   const stored = storedVarianceReduction(experiment);
   const metrics = experiment.metrics ?? [];
   const isDraft = experiment.status === 'draft';
-  const editable = mayChange && isDraft;
+  const unknownMethod = hasUnknownMethod(experiment);
+  const editable = mayChange && isDraft && !unknownMethod;
   const storedStale = historyNamesNoMetric(stored, metrics);
 
   // A History chosen before another save replaced the metrics names none of them: it is dropped.
@@ -240,7 +242,7 @@ export function ExperimentVarianceReductionSection({
           <li>
             {VR_LABEL}:{' '}
             <span className="text-slate-800" data-testid="cuped-settings-view-method">
-              {VR_METHOD_LABELS[stored.method]}
+              {unknownMethod ? unknownValueText('method') : VR_METHOD_LABELS[stored.method]}
             </span>
           </li>
           {readsHistory(stored.method) && (

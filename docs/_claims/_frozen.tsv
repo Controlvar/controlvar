@@ -43,7 +43,6 @@ exempt:baseline	docs/api/stability.md	acc4253df532
 exempt:baseline	docs/api/stability.md	afae25b28d68
 exempt:baseline	docs/api/stability.md	ce5f1dc41e40
 exempt:baseline	docs/api/stability.md	cfee1b7c45a4
-exempt:baseline	docs/api/stability.md	dbe034fa2a88
 exempt:baseline	docs/api/stability.md	dedcf3a03140
 exempt:baseline	docs/api/stability.md	dfb153857d19
 exempt:baseline	docs/development/database/migrations.md	0de1cb7b952d

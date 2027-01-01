@@ -64,6 +64,7 @@ import {
 import { ApprovalRequest, ApprovalRequestsService } from '@/services/approvalRequests';
 import { PendingApprovalBanner } from '@/components/feature-flags/PendingApprovalBanner';
 import {
+  APP_KEEPS_ANSWER_NOTE,
   EMERGENCY_OFF_NOTE,
   ROLLOUT_REFUSED,
   cancelledText,
@@ -156,13 +157,10 @@ export const SLIDER_SCHEDULE_NOTE =
 
 /**
  * Under the switch while the flag is off (#2709): "Not serving" is the server's
- * answer, which changes at once; clients keep a cached one. The second sentence
- * is the kill-switch guide's own (docs/feature-flags/kill-switch.md), and the
- * 5 minutes are the JavaScript and Python SDKs' default cache lifetimes
- * (`cacheTtlMs` 300000, `cache_ttl_seconds` 300); the guide gives every client's.
+ * answer; an app keeps one it already has (#2747). The guide it links gives
+ * every client's time.
  */
-export const FLAG_OFF_CACHE_NOTE =
-  'The server answers off at once. Each client, though, keeps serving an answer it already has until that answer expires: 5 minutes by default in the JavaScript and Python SDKs.';
+export const FLAG_OFF_CACHE_NOTE = `The server answers off now. ${APP_KEEPS_ANSWER_NOTE}`;
 export const FLAG_OFF_DOCS_LINK = 'Read about turning a flag off';
 export const FLAG_OFF_DOCS_URL = docsUrl('feature-flags/kill-switch');
 

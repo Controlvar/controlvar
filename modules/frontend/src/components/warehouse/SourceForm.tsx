@@ -4,6 +4,7 @@
  * query is generated from this mapping. The page decides who may use it.
  */
 import React, { useRef, useState } from 'react';
+import { unknownValueText } from '@/types/experiments';
 import {
   Connection,
   FilterOperator,
@@ -103,6 +104,9 @@ export interface SourceFormProps {
   onCancel: () => void;
 }
 
+/** Why an edit of a source of a metric type this dashboard does not know is not sent. */
+export const UNKNOWN_METRIC_TYPE = `${unknownValueText('metric type')}, so this form can't be saved here.`;
+
 export function SourceForm({ mode, kind, connections, source, connectionId, onSaved, onCancel }: SourceFormProps) {
   const [connection, setConnection] = useState<string>(
     source?.connection_id ?? connectionId ?? connections[0]?.id ?? '',
@@ -180,6 +184,14 @@ export function SourceForm({ mode, kind, connections, source, connectionId, onSa
     if (firstKey) {
       setSubmitError(null);
       formRef.current?.querySelector<HTMLElement>(`[data-field="${firstKey}"]`)?.focus();
+      return null;
+    }
+
+    // The PUT replaces the whole definition: the settings this form does not
+    // know for the stored type would be lost, whichever type is picked.
+    const storedType = source?.metric_type ?? 'proportion';
+    if (kind === 'metric' && storedType !== 'mean' && storedType !== 'proportion') {
+      setSubmitError(UNKNOWN_METRIC_TYPE);
       return null;
     }
 

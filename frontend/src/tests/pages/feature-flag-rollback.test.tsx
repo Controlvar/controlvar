@@ -67,15 +67,15 @@ const FLAG_READ = `GET /api/v1/feature-flags/${FLAG_ID}`;
 
 // The words, as literal strings (never constant against constant).
 const ROLL_BACK_NOTE =
-  "To turn this flag off at once, roll it back to 0%. A rollback needs no approval and is recorded in the flag's history.";
+  "To turn this flag off in an emergency, roll it back to 0%. A rollback needs no approval and is recorded in the flag's history.";
 const ASK_A_SUPERUSER =
-  'To turn this flag off at once, ask a superuser to roll it back to 0% on this page. A rollback needs no approval.';
+  'To turn this flag off in an emergency, ask a superuser to roll it back to 0% on this page. A rollback needs no approval.';
 const EFFECT =
-  "The flag will be turned off for every user, including users matched by a targeting rule. They get the flag's off value. Its global rollout percentage goes to 0%. Any active rollout schedule of the flag is paused.";
+  "The flag will be turned off for every user, including users matched by a targeting rule. They get the flag's off value. Its global rollout percentage goes to 0%. Any active rollout schedule of the flag is paused. Once you confirm, the server answers off. An app that already has an answer can keep it, usually for up to 5 minutes, and longer on an open screen or an offline device.";
 const TURN_ON =
   'To serve it again, request turning it on. Once that is approved, the flag comes back at 0%, so at first only users matched by a targeting rule are served.';
 const PENDING_LINE = 'The change waiting for approval fails if it is approved after this rollback.';
-const ROLLED_BACK = 'Launch banner is off for every user. Turning it on again needs an approved request, and it comes back at 0%.';
+const ROLLED_BACK = 'Launch banner is off: the server answers off now. An app that already has an answer can keep it, usually for up to 5 minutes, and longer on an open screen or an offline device. Turning the flag on again needs an approved request, and it comes back at 0%.';
 const ONE_PAUSED = 'Its active rollout schedule is now paused.';
 const TWO_PAUSED = 'Its 2 active rollout schedules are now paused.';
 const PENDING_NOW = 'The change waiting for approval now fails if it is approved.';

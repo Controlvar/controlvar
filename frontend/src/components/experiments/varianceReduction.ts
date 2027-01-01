@@ -101,6 +101,16 @@ export const VR_DEFAULTS: StoredVarianceReduction = {
 
 const METHODS: VarianceReductionMethod[] = ['none', 'cuped', 'cuped_plus', 'winsorization'];
 
+/**
+ * Whether the stored method is one this dashboard does not know. The section
+ * then says so and offers no form: `storedVarianceReduction` reads it as
+ * "none", and a save would replace it.
+ */
+export function hasUnknownMethod(experiment: Pick<Experiment, 'variance_reduction_config'>): boolean {
+  const method: unknown = experiment.variance_reduction_config?.method;
+  return typeof method === 'string' && !(METHODS as string[]).includes(method);
+}
+
 const isLookback = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 90;
 

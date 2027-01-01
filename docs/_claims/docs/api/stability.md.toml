@@ -70,8 +70,12 @@ text = "Any difference fails the smoke suite."
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "A path/method marked beta may change or disappear: the test warns instead."
+text = "A path/method marked beta may change shape or disappear: the test warns instead."
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_compare_flags_changes_to_beta_operations_as_warnings_only"]
+
+[[unit]]
+text = "One the snapshot marks beta that is still served without the mark fails."
+by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_compare_flags_a_changed_stability_marker_as_an_error"]
 
 [[unit]]
 text = "A path/method that exists but is not in the snapshot yet is a warning too: run make openapi, commit the result, and decide whether it is beta."
@@ -98,7 +102,7 @@ text = "Marking a route beta"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "Stability is declared on the route, in the OpenAPI document itself, with the x-stability extension, so the snapshot carries it and the test can read it without a side table:"
+text = "Stability is declared on the route, in the OpenAPI document itself, with the x-stability extension, so the snapshot carries it and the comparison reads it there:"
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_snapshots_are_well_formed"]
 
 [[unit]]
@@ -113,8 +117,15 @@ by = [
 ]
 
 [[unit]]
-text = "Promoting a route is deleting the line and regenerating the snapshots."
-by = ["exempt:baseline"]
+text = "backend/tests/smoke/beta_items.py lists every beta route under one item, and the smoke suite fails when that list and the full snapshot disagree."
+by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_every_beta_operation_belongs_to_one_item"]
+
+[[unit]]
+text = "Promoting a route is deleting the line, taking the route out of that list and regenerating the snapshots."
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_compare_flags_a_changed_stability_marker_as_an_error",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_every_beta_operation_belongs_to_one_item",
+]
 
 [[unit]]
 text = "Use beta for a route whose request or response is still being shaped by real use — a new analysis endpoint, a first cut of a bulk operation."
@@ -2742,5 +2753,12 @@ by = [
     "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_one_tenants_configuration_is_saved_lower_cased",
     "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_switching_to_one_tenants_values_is_saved",
     "test:modules/backend/tests/integration/api/test_sso_api.py::TestDeleteSSOConfig::test_admin_can_delete_config",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "GET /api/v1/warehouse/analysis/sources, POST /api/v1/warehouse/analysis/sources, GET/PUT /api/v1/warehouse/analysis/sources/{source_id}, POST /api/v1/warehouse/analysis/sources/{source_id}/validate (all beta, full profile) | #2688 | In the response schema, a source's table can be null, which means the source is not a table or view. No answer is null yet: every request that writes a source still requires table, and every source has one. Only the full OpenAPI document changes."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_source_direction.py::test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]

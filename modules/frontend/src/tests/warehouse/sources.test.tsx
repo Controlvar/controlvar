@@ -277,6 +277,7 @@ describe('source detail', () => {
     await waitFor(() => expect(result).toHaveTextContent('Validated: the table and the mapped columns exist'));
     expect(result).toHaveAttribute('aria-live', 'polite');
     expect(result).toHaveFocus();
+    expect(screen.getByText('Columns in acme-billing.experiments.exposures (2)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run preview' })).toBeInTheDocument();
   });
 
@@ -368,6 +369,22 @@ describe('source detail', () => {
     const details = await screen.findByTestId('warehouse-source-details');
     const term = within(details).getByText('Lower is better');
     expect(term.nextElementSibling).toHaveTextContent(text);
+  });
+
+  it('shows a source with no table without the word null, and still opens its form', async () => {
+    svc.getSource.mockResolvedValue(source({ table: null }));
+    svc.validateSource.mockResolvedValue({
+      source: source({ table: null }),
+      columns: [{ name: 'user_id', type: 'STRING' }],
+    });
+    renderWith(<SourcePage />);
+    const details = await screen.findByTestId('warehouse-source-details');
+    expect(within(details).getByText('Table or view').nextElementSibling).toHaveTextContent(/^Not a table$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Validate' }));
+    expect(await screen.findByText('Columns (1)')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/null/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText(/^Table or view/)).toHaveValue('');
   });
 
   it('shows no direction for an assignment source', async () => {

@@ -20,7 +20,7 @@ import { can, refusal } from '@modules/services/warehouseRoles';
 import {
   BUTTON_DANGER,
   BUTTON_SECONDARY,
-  CREDENTIALS_STATUS_TEXT,
+  credentialsStatusText,
   ConfirmDialog,
   CopyBlock,
   DATABRICKS_TEST_COST_NOTE,
@@ -201,7 +201,7 @@ function ConnectionPage() {
               {v}
             </Row>
           ))}
-          <Row label="Credentials">{CREDENTIALS_STATUS_TEXT[c.credentials_status]}</Row>
+          <Row label="Credentials">{credentialsStatusText(c.credentials_status)}</Row>
           {c.public_key_fingerprint && (
             <Row label="Key fingerprint">
               <code className="font-mono text-xs">{c.public_key_fingerprint}</code>

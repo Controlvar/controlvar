@@ -25,8 +25,9 @@ in a fresh interpreter and compares them with the snapshots:
   operation object — parameters, request body, responses, and every component
   schema those reference, transitively — must be identical. Any difference
   **fails** the smoke suite.
-- A path/method marked **beta** may change or disappear: the test **warns**
-  instead.
+- A path/method marked **beta** may change shape or disappear: the test
+  **warns** instead. One the snapshot marks beta that is still served without
+  the mark **fails**.
 - A path/method that exists but is not in the snapshot yet is a warning too:
   run `make openapi`, commit the result, and decide whether it is beta.
 - `openapi-v1.full.json` must be a superset of `openapi-v1.stable.json`, and the
@@ -41,8 +42,8 @@ behaviour.
 ## Marking a route beta
 
 Stability is declared on the route, in the OpenAPI document itself, with the
-`x-stability` extension, so the snapshot carries it and the test can read it
-without a side table:
+`x-stability` extension, so the snapshot carries it and the comparison
+reads it there:
 
 ```python
 @router.post(
@@ -56,8 +57,11 @@ def something_new(...):
 
 `openapi_extra` is merged into the operation object by FastAPI, so the
 snapshot shows `"x-stability": "beta"` on that method. Only the value `beta`
-means anything; leave the key off a stable route. Promoting a route is deleting
-the line and regenerating the snapshots.
+means anything; leave the key off a stable route.
+`backend/tests/smoke/beta_items.py` lists every beta route under one item, and
+the smoke suite fails when that list and the full snapshot disagree. Promoting a
+route is deleting the line, taking the route out of that list and regenerating
+the snapshots.
 
 Use beta for a route whose request or response is still being shaped by real
 use — a new analysis endpoint, a first cut of a bulk operation. Beta means the
@@ -305,6 +309,7 @@ Stable operations changed this way:
 | `POST /api/v1/feature-flags/bulk-toggle` | #2504 | For a caller the route admits, a list holding an id that is not a UUID could answer 500 with nothing saved, or report the flags after that id as failed although nothing was wrong with them. Now that id is a failed result with `flag_key` "unknown" and the error "Not a valid feature flag id", and every other id gets its own result. The OpenAPI document does not change. |
 | `POST /api/v1/api-keys`, `POST /api/v1/rollout-schedules/`, `PUT /api/v1/rollout-schedules/{schedule_id}` | #2607 | A date-time sent with an offset whose moment in UTC is outside the years 1 to 9999, such as `9999-12-31T23:00:00-05:00`, answers 422 at its field with the `msg` `Value error, the date-time must be in the years 1 to 9999 once converted to UTC`, and nothing is stored. The fields are an API key's `expires_at`, which answered 500, and a rollout schedule's `start_date` and `end_date`, which answered 400. The message does not repeat the value sent. A value with no zone, and one whose moment in UTC is within those years, is answered as before. The OpenAPI document does not change. |
 | `POST /api/v1/auth/sso/configs`, `PUT /api/v1/auth/sso/configs/{config_id}` (full profile) | #2619 | An `azure_ad` configuration is saved only when `entity_id` is an application (client) ID, `sso_url` is `https://login.microsoftonline.com/<directory (tenant) ID>/v2.0` for one tenant, not a tenant of personal Microsoft accounts, and it has a `client_secret`. Any other answers 400 with `A Microsoft Entra ID configuration needs entity_id, the application (client) ID; sso_url, https://login.microsoftonline.com/<directory (tenant) ID>/v2.0; and client_secret`, where it answered 201 or 200, and nothing is saved. An update is judged on the configuration it would leave, whichever fields it sends, so one stored earlier with other values answers 400 to any update that leaves it so, turning it off included; complete it in one update, or delete it. `sso_url` and `entity_id` are stored and answered in lower case. The OpenAPI document does not change. See [Microsoft Entra ID](../auth/sso.md#microsoft-entra-id). |
+| `GET /api/v1/warehouse/analysis/sources`, `POST /api/v1/warehouse/analysis/sources`, `GET`/`PUT /api/v1/warehouse/analysis/sources/{source_id}`, `POST /api/v1/warehouse/analysis/sources/{source_id}/validate` (all beta, full profile) | #2688 | In the response schema, a source's `table` can be `null`, which means the source is not a table or view. No answer is `null` yet: every request that writes a source still requires `table`, and every source has one. Only the full OpenAPI document changes. |
 
 ## Deprecated operations
 

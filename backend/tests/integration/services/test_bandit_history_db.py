@@ -11,17 +11,25 @@ Each ``BanditScheduler.update_experiment`` tick must:
 * produce identical weights when re-run on the same day with the same
   counts (the seed is a function of experiment, day and n_samples).
 
+Two API processes write one update per interval between them (#2694).
+
 The scheduler runs with DynamoDB patched out so PostgreSQL is the stats
 source.  Every row is deleted in fixture teardown.
 """
 
+import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
-from backend.app.core.bandit_scheduler import BanditScheduler
+from backend.app.core.bandit_scheduler import (
+    SCHEDULER_NAME,
+    BanditScheduler,
+    BanditSchedulerRunner,
+)
 from backend.app.core.stats_engine import ENGINE_VERSION, as_of_bucket, derive_seed
 from backend.app.models.analysis_snapshot import AnalysisSnapshot
 from backend.app.models.assignment import Assignment
@@ -35,6 +43,7 @@ from backend.app.models.experiment import (
     MetricType,
     Variant,
 )
+from backend.app.models.scheduler_run import SchedulerRun
 from backend.app.services.bandit_service import ThompsonSampling
 
 
@@ -295,3 +304,112 @@ class TestBanditTickHistory:
             .count()
             == 0
         )
+
+
+@pytest.fixture
+def api_processes(test_db, db_session, mab_experiment, monkeypatch):
+    """Runs one pass of a new process's bandit loop; returns its next sleep.
+
+    Every connection is its own PostgreSQL session (``test_db`` does not pool),
+    as the connections of two processes are.
+    """
+    import backend.app.db.session as session_module
+
+    monkeypatch.setattr(session_module, "engine", test_db)
+    monkeypatch.setattr(session_module, "SessionLocal", sessionmaker(bind=test_db))
+    monkeypatch.setattr(BanditScheduler, "_stats_from_dynamodb", lambda *a, **k: None)
+    # Leave the bandits of other tests in this database alone.
+    update, only = BanditScheduler.update_experiment, mab_experiment.id
+    monkeypatch.setattr(
+        BanditScheduler,
+        "update_experiment",
+        lambda self, experiment: experiment.id == only and update(self, experiment),
+    )
+
+    def _forget_runs():
+        db_session.rollback()
+        db_session.query(SchedulerRun).filter(
+            SchedulerRun.scheduler_name == SCHEDULER_NAME
+        ).delete(synchronize_session=False)
+        db_session.commit()
+
+    def one_pass():
+        runner = BanditSchedulerRunner(interval_minutes=5, run_in_tests=True)
+        runner.is_running = True
+        sleeps = []
+
+        async def sleep(seconds):
+            sleeps.append(seconds)
+            runner.is_running = False
+
+        async def loop():
+            with patch.object(asyncio, "sleep", sleep):
+                await runner._run_scheduler()
+
+        asyncio.run(loop())
+        assert runner.last_error is None
+        return sleeps[0]
+
+    _forget_runs()
+    yield one_pass
+    _forget_runs()
+
+
+def _bandit_runs(db_session):
+    db_session.expire_all()
+    return (
+        db_session.query(SchedulerRun)
+        .filter(SchedulerRun.scheduler_name == SCHEDULER_NAME)
+        .order_by(SchedulerRun.started_at)
+        .all()
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.requires_db
+@pytest.mark.regression
+class TestOneUpdatePerInterval:
+    def test_the_second_process_writes_nothing(
+        self, db_session, mab_experiment, api_processes
+    ):
+        assert api_processes() == 300
+        pause = api_processes()
+
+        db_session.expire_all()
+        assert len(_history(db_session, mab_experiment.id)) == 3  # one per variant
+        (run,) = _bandit_runs(db_session)
+        # It wakes when the next update is due, so if the first process has
+        # gone by then, no interval passes without an update.
+        assert 0 < pause < 300
+
+        # The interval passes; the second process is first to wake.
+        run.started_at -= timedelta(seconds=300)
+        db_session.commit()
+        assert api_processes() == 300
+        assert api_processes() < 300
+
+        db_session.expire_all()
+        assert len(_history(db_session, mab_experiment.id)) == 6
+        assert len(_bandit_runs(db_session)) == 2
+
+    def test_a_process_waking_as_the_run_is_recorded_writes_nothing(
+        self, db_session, mab_experiment, api_processes, monkeypatch
+    ):
+        from backend.app.core import scheduler_tick
+
+        write = scheduler_tick._persist_run
+        nested = []
+
+        def while_writing(*args):
+            if not nested:
+                nested.append(True)
+                api_processes()
+            write(*args)
+
+        monkeypatch.setattr(scheduler_tick, "_persist_run", while_writing)
+        api_processes()
+
+        assert nested == [True]
+        db_session.expire_all()
+        assert len(_history(db_session, mab_experiment.id)) == 3
+        assert len(_bandit_runs(db_session)) == 1

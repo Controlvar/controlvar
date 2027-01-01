@@ -281,6 +281,7 @@ by = [
     "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
     "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
 ]
+
 [[unit]]
 text = "This turns the flag on in staging at 100%."
 by = ["docex:docs/feature-flags/environments.md#{\"environment\":\"staging\",\"status\":\"active\",\"rollout_percentage\":100,\"configured\":true}"]
@@ -357,6 +358,7 @@ by = [
     "test:frontend/src/tests/pages/feature-flag-environments.test.tsx::a Production save goes to the stable PUT, and never to an environment route",
     "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::leaves Production as it was before approvals, and refuses the values there",
 ]
+
 [[unit]]
 text = "A flag with no settings in Staging or Development shows Off, with Not configured in Staging."
 by = [
@@ -1117,12 +1119,16 @@ text = "Turning a flag off in an emergency"
 by = ["exempt:label"]
 
 [[unit]]
-text = "A superuser turns the flag off at once with Roll back to 0% on the flag's page in Production, or turns approval off."
+text = "A superuser turns the flag off with Roll back to 0% on the flag's page in Production, or turns approval off."
 by = [
     "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse",
     "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::a superuser sees Roll back to 0%, described by its note, and not the note for others",
     "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::sends exactly one POST with percentage=0, then reads the flag again, which reads Off",
 ]
+
+[[unit]]
+text = "Apps follow as for any change: see How long each client takes."
+by = ["exempt:navigation"]
 
 [[unit]]
 text = "The rollback needs no approval, is recorded in the flag's audit history and turns the flag off for every user."
@@ -1220,7 +1226,6 @@ by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py:
 [[unit]]
 text = "See the rollback runbook."
 by = ["exempt:navigation"]
-
 
 [[unit]]
 text = "Approve or reject | an approver, never the requester; no custom role or grant makes one | Only an approver for <environment> can approve or reject this change: a user with the ADMIN role, or a superuser."

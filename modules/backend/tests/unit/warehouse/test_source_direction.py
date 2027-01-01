@@ -15,7 +15,7 @@ import dataclasses
 import uuid
 
 import pytest
-from pydantic import StrictBool
+from pydantic import StrictBool, ValidationError
 from sqlalchemy import Boolean
 
 from modules.backend.app.models.warehouse_source import WarehouseSource
@@ -105,3 +105,21 @@ def test_the_direction_is_declared_on_every_type_that_carries_it():
     plan = runner.MetricPlan.__dataclass_fields__["lower_is_better"]
     assert plan.default is dataclasses.MISSING
     assert est.MetricRef.__dataclass_fields__["lower_is_better"].default is False
+
+
+def test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one():
+    """The response may say null (the source is not a table or view) before any
+    source does: ``table`` stays in every answer, and in every request (#2688)."""
+    returned = SourceOut.model_fields["table"]
+    assert returned.annotation == str | None and returned.is_required()
+
+    for model in (
+        MetricSourceCreate,
+        MetricSourceUpdate,
+        AssignmentSourceCreate,
+        AssignmentSourceUpdate,
+    ):
+        assert model.model_fields["table"].is_required(), model
+        with pytest.raises(ValidationError) as refused:
+            model.model_validate({"table": None})
+        assert ("table",) in {e["loc"] for e in refused.value.errors()}, model

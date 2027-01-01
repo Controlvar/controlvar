@@ -9,7 +9,7 @@ interface AnalysisNoticeProps {
 /** An issue link in a notice, e.g. https://github.com/<org>/<repo>/issues/231. */
 const ISSUE_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/(\d+)/g;
 
-/** The label already says "Beta", so a leading "Beta:" in the text is dropped. */
+/** The label already says "Beta numbers", so a leading "Beta:" in the text is dropped. */
 const LEADING_BETA = /^\s*beta\s*[:–—-]\s*/i;
 
 /** Split the notice into text and issue links, in order. */
@@ -40,8 +40,8 @@ function noticeParts(text: string): React.ReactNode[] {
 }
 
 /**
- * The beta notice an analysis response carries (`analysis_status` /
- * `analysis_notice`). Renders nothing unless the status is "beta" and there is
+ * The notice that an analysis's numbers are beta (`analysis_status` /
+ * `analysis_notice`). It says nothing about the route's shape. Renders nothing unless the status is "beta" and there is
  * a notice. The explanation is visible text, not a tooltip, and the region is
  * not an alert: it qualifies the numbers, it does not interrupt.
  */
@@ -52,7 +52,7 @@ export function AnalysisNotice({ status, notice }: AnalysisNoticeProps) {
 
   return (
     <section
-      aria-label="Beta analysis notice"
+      aria-label="Beta numbers notice"
       data-testid="analysis-notice"
       className="rounded-lg border border-amber-300 bg-amber-50 p-4"
     >
@@ -61,7 +61,7 @@ export function AnalysisNotice({ status, notice }: AnalysisNoticeProps) {
           data-testid="analysis-notice-label"
           className="mr-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-300"
         >
-          Beta
+          Beta numbers
         </span>
         <span data-testid="analysis-notice-text">{noticeParts(text)}</span>
       </p>

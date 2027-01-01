@@ -6,7 +6,7 @@
  * and reason are the dashboard's own, worded as the API's alerts word them;
  * nothing the server sends is shown but numbers, names it stores and times.
  */
-import type { GuardrailSettings, MetricGuardrail } from '@/types/experiments';
+import { unknownValueText, type GuardrailSettings, type MetricGuardrail } from '@/types/experiments';
 import type { RolloutGuardrail } from '@/services/featureFlags';
 import type { LibraryMetric } from '@/services/metricLibrary';
 import type { RolloutGuardrailSettings } from '@/services/rolloutSchedules';
@@ -585,17 +585,26 @@ export const ROLLOUT_ACTED_LINES: Record<string, string> = {
   failed: 'The rollback failed; it is tried again at the next check.',
 };
 
+/** What a guardrail does, in words; an action this dashboard does not know says so. */
+const ACTION_WORDS: Record<string, string> = {
+  alert: 'Alert only',
+  pause: 'Alert and pause',
+  roll_back: 'Alert and roll back',
+};
+
+function actionWords(action: string): string {
+  return ACTION_WORDS[action] ?? unknownValueText('action');
+}
+
 /** The settings line of a metric's guardrail on the experiment page. */
 export function metricGuardrailLine(g: Pick<MetricGuardrail, 'action' | 'max_harm_percent' | 'min_users'>): string {
-  const action = g.action === 'pause' ? 'Alert and pause' : 'Alert only';
-  return `Guardrail (beta): ${action} when more than ${g.max_harm_percent}% worse than control; ${users(g.min_users)} users per variant first.`;
+  return `Guardrail (beta): ${actionWords(g.action)} when more than ${g.max_harm_percent}% worse than control; ${users(g.min_users)} users per variant first.`;
 }
 
 /** The settings line of a rollout guardrail in the schedule view. */
 export function rolloutGuardrailLine(g: Pick<RolloutGuardrail, 'event_name' | 'action' | 'max_harm_percent' | 'min_users'>): string {
-  const action = g.action === 'roll_back' ? 'Alert and roll back' : 'Alert only';
   return (
-    `Event ${g.event_name ?? ''}: ${action} when more than ${g.max_harm_percent}% worse with the flag on than off; ` +
+    `Event ${g.event_name ?? ''}: ${actionWords(g.action)} when more than ${g.max_harm_percent}% worse with the flag on than off; ` +
     `${users(g.min_users)} users per group first.`
   );
 }
