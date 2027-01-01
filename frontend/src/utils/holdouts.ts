@@ -7,7 +7,8 @@ import { parseApiTimestamp } from '@/utils/apiTimestamp';
 /**
  * The global-holdout page's fixed copy and rules (#1455; UX SCREEN 3b, the
  * architect's S5, PLAN C6). Nothing the server sends is shown in its own
- * words: not an error's detail, and not a result's `message`.
+ * words: not an error's detail, and not a result's `message` or
+ * `analysis_notice`.
  */
 export const HOLDOUT_COPY = {
   scope:
@@ -39,6 +40,9 @@ export const HOLDOUT_COPY = {
   checkNotFound: 'That user id could not be checked.',
   checkInvalid: 'That user id was not accepted.',
   checkFailed: 'Could not check that user id. Try again.',
+  measures:
+    'This compares the combined effect of running experiments on users first seen while the holdout was active. ' +
+    'Feature flags ignore the holdout, so features already shipped are not part of it.',
   readAnyTimeHeading: 'Read any time',
   readAnyTimeHelp:
     'The always-valid interval stays valid however often you check, so read it as often as you like.',
@@ -229,6 +233,17 @@ export function unavailableCopy(reason: HoldoutUnavailableReason | string, metri
     default:
       return HOLDOUT_COPY.resultsFailed;
   }
+}
+
+/** Held-out users were assigned to experiments anyway (`holdout_users_with_assignments`), or null when none were. */
+export function understatedCopy(count: number | null | undefined): string | null {
+  if (typeof count !== 'number' || count <= 0) return null;
+  const users = count === 1 ? '1 user in the holdout was' : `${count} users in the holdout were`;
+  return (
+    `${users} assigned to an experiment while it was active, which happens after a rollback to a release that ` +
+    'does not record holdouts. The measured difference is then smaller than the real one. End this holdout if it is ' +
+    'still active, and create a new one.'
+  );
 }
 
 /** A rate (0 to 1) as a percent with one decimal: 0.123 is "12.3%". */
