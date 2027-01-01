@@ -916,7 +916,7 @@ GET /api/v1/interactions/scan
 GET /api/v1/interactions/{exp_a_id}/{exp_b_id}
 ```
 
-If high-risk pairs are found, add the experiments to a [Mutual Exclusion Group](../api/mutual-exclusion-groups.md) to prevent overlap in future runs. See the [Interaction Detection Guide](../api/interaction-detection.md).
+If the scan finds a high-risk pair that you did not mean to overlap (unlike a [factorial](#factorial-experiments)), add the experiments to a [Mutual Exclusion Group](../api/mutual-exclusion-groups.md) to prevent overlap in future runs. See the [Interaction Detection Guide](../api/interaction-detection.md).
 
 ### Factorial Experiments
 
@@ -950,7 +950,8 @@ With one experiment per factor:
 - The two experiments' own results and the pair test are three separate tests. At 95% confidence, when
   nothing is real, at least one gives a false alarm about 14% of the time.
 - If the pair test finds an interaction, do not choose from the averages: two changes can each win on
-  average and do worse together than one of them alone. Compare the lifts in each combination: see
+  average and do worse together than one of them alone. Compare each change's lift with and without
+  the other: see
   [When an interaction is found](../api/interaction-detection.md#when-an-interaction-is-found).
 - Send each outcome for both experiments: an event sent to `POST /api/v1/tracking/track` counts only for
   the experiment its `experiment_key` names, and with no key it counts for neither.

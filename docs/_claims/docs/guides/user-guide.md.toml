@@ -2755,7 +2755,7 @@ by = [
 ]
 
 [[unit]]
-text = "If high-risk pairs are found, add the experiments to a Mutual Exclusion Group to prevent overlap in future runs."
+text = "If the scan finds a high-risk pair that you did not mean to overlap (unlike a factorial), add the experiments to a Mutual Exclusion Group to prevent overlap in future runs."
 by = ["test:backend/tests/integration/services/test_mutual_exclusion_sticky.py::TestGroupRules::test_m9_with_both_live_from_the_start_each_user_is_in_exactly_one"]
 
 [[unit]]
@@ -3057,7 +3057,7 @@ by = [
 ]
 
 [[unit]]
-text = "Compare the lifts in each combination: see When an interaction is found."
+text = "Compare each change's lift with and without the other: see When an interaction is found."
 by = [
     "test:backend/tests/unit/services/test_interaction_page_claims.py::test_two_changes_can_win_on_average_and_do_worse_together",
 ]

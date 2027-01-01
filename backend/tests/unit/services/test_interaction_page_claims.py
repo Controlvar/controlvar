@@ -23,12 +23,18 @@ from typing import Dict, Set, Tuple
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+import numpy as np
 import pytest
 from scipy import stats
 
 from backend.app.models.experiment import MetricType
 from backend.app.services.event_matching import metric_event_name
-from backend.app.services.interaction_analysis import floor_reason, interaction_test
+from backend.app.services.interaction_analysis import (
+    fit_additive_batch,
+    floor_reason,
+    interaction_test,
+    pearson_statistic_batch,
+)
 from backend.app.services.interaction_detection_service import (
     InteractionDetectionService,
 )
@@ -262,14 +268,23 @@ def test_the_users_a_factorial_needs():
 
 
 def test_three_separate_tests_raise_a_false_alarm_14_percent_of_the_time():
-    """Each factor's own result and the pair test. Both experiments share the
-    metric, so the pair's two rows are one test: same statistic."""
-    n, x = [[900, 1000], [1100, 950]], [[90, 130], [140, 100]]
-    other_way = interaction_test([list(r) for r in zip(*n)], [list(r) for r in zip(*x)])
-    assert interaction_test(n, x).statistic == pytest.approx(
-        other_way.statistic, rel=1e-6
-    )
-    assert 1 - 0.95**3 == pytest.approx(0.14, abs=0.005)
+    """Each factor's own result and the pair test, over the same users and the
+    same metric, when nothing is real: at least one is significant at 95%."""
+    draws, users = 20_000, 1_000
+    rng = np.random.default_rng(20270101)
+    x = rng.binomial(users, 0.10, size=(draws, 2, 2))
+    n = np.full_like(x, users)
+    pair = pearson_statistic_batch(n, x, fit_additive_batch(n, x))
+    alarms = [stats.chi2.sf(pair, 1) < 0.05]
+    for other_factor in (1, 2):
+        converted = x.sum(axis=other_factor)
+        pooled = converted.sum(axis=1) / (4 * users)
+        gap = (converted[:, 1] - converted[:, 0]) / (2 * users)
+        z = gap / np.sqrt(pooled * (1 - pooled) * 2 / (2 * users))
+        alarms.append(2 * stats.norm.sf(np.abs(z)) < 0.05)
+    for alarm in alarms:
+        assert alarm.mean() == pytest.approx(0.05, abs=0.01)
+    assert np.any(alarms, axis=0).mean() == pytest.approx(0.14, abs=0.01)
 
 
 def test_two_changes_can_win_on_average_and_do_worse_together():
