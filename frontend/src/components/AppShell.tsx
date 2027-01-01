@@ -9,7 +9,7 @@ import { HomeFooter } from '@/components/homepage/HomeFooter';
 import { Wordmark } from '@/components/Wordmark';
 import { LOGIN_PATH, Role, UserMe, safeNextPath } from '@/services/api';
 import { isMarketingSite } from '@/utils/site-mode';
-import { ROLE_COLORS, USER_ROLE_LABELS } from '@/types/admin';
+import { userRoleColor, userRoleLabel } from '@/types/admin';
 import { useModules } from '@/contexts/ModulesContext';
 import { MODULES, MODULES_DOC_PATH, ModulesInfo, moduleInstalled } from '@/services/modules';
 import { AUDIT_LOG_ROLES } from '@/components/admin/audit/access';
@@ -474,9 +474,9 @@ export function AppShell({ children }: AppShellProps) {
                   </span>
                   <span
                     data-testid="user-menu-role"
-                    className={`inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${ROLE_COLORS[user.role]}`}
+                    className={`inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${userRoleColor(user.role)}`}
                   >
-                    {USER_ROLE_LABELS[user.role]}
+                    {userRoleLabel(user.role)}
                   </span>
                 </div>
                 <button

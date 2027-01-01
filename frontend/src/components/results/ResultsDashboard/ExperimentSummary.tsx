@@ -5,6 +5,7 @@ import {
   RecommendationAction,
   SampleSizeResult,
 } from '@/types/results';
+import { unknownValueText } from '@/types/experiments';
 import { WinnerIndicator } from '@/components/results/shared/WinnerIndicator';
 import { SRM_QUALIFIER } from './SrmNotice';
 import { pct, PLANNED_SAMPLE_FOR_EFFECT } from './SampleSizeMeter';
@@ -278,7 +279,10 @@ export function ExperimentSummary({
   const plannedEffect = plannedEffectSentence(plannedSample);
   const rec = segment
     ? { label: SEGMENT_PILL, className: 'bg-slate-100 text-slate-800' }
-    : RECOMMENDATION_CONFIG[summary.recommendation];
+    : (RECOMMENDATION_CONFIG[summary.recommendation] ?? {
+        label: unknownValueText('recommendation'),
+        className: 'bg-slate-100 text-slate-800',
+      });
   const impact = summaryImpact(experiment, segment);
   const impactWarning = segment ? segment.srmWarning : experiment.srm?.warning === true;
   // The primary metric's conversion window (#1934), as the impact picks the metric.

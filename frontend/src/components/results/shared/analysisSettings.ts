@@ -5,6 +5,7 @@
  * Shared by the new-experiment form, the experiment page and the results page,
  * so every place names a setting with the same words.
  */
+import { NEWER_READ_ONLY } from '@/types/experiments';
 import { CorrectionMethod, MetricResult } from '@/types/results';
 
 /** What a new experiment starts with; the API's defaults are the same. */
@@ -17,8 +18,12 @@ export const CONFIDENCE_OPTIONS = [0.9, 0.95, 0.99] as const;
 /** The order the forms list the corrections in, the recommended one first. */
 export const CORRECTION_OPTIONS: CorrectionMethod[] = ['benjamini_hochberg', 'bonferroni', 'none'];
 
-/** The full name of a correction, as the forms and the results page show it. */
+/**
+ * The full name of a correction, as the forms and the results page show it. One
+ * this dashboard does not know is never "None": the p-values are corrected.
+ */
 export function correctionName(method: CorrectionMethod): string {
+  if (method && !CORRECTION_OPTIONS.includes(method)) return `Unknown ${NEWER_READ_ONLY}`;
   switch (method) {
     case 'benjamini_hochberg':
       return 'Benjamini-Hochberg';

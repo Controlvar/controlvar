@@ -236,6 +236,15 @@ describe('AppShell', () => {
     expect(screen.getByRole('button', { name: 'Log out' })).toBeVisible();
   });
 
+  it('a role this dashboard does not know reads as unknown, never blank', async () => {
+    signInAs(makeUser({ role: 'zz_new_value' as unknown as 'ADMIN' }));
+    renderShell();
+    await waitFor(() => expect(screen.getByTestId('user-menu')).toBeInTheDocument());
+    const chip = screen.getByTestId('user-menu-role');
+    expect(chip).toHaveTextContent('Unknown role (newer than this dashboard)');
+    expect(chip.className).not.toContain('undefined');
+  });
+
   it('offers Change password to a local sign-in user, opening /account/password', async () => {
     signInAs(makeUser({ auth_provider: 'local' }));
     renderShell();

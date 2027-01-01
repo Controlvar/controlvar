@@ -4,6 +4,7 @@
  * identifier gate) so a mistake is named next to its field; the API applies
  * them again and is the one that decides. Nothing here makes a network call.
  */
+import { unknownValueText } from '@/types/experiments';
 import type { SourceKind, WarehouseType } from '@modules/services/warehouse';
 
 export type FieldErrors = Record<string, string>;
@@ -258,7 +259,15 @@ export const DIALECTS: Record<WarehouseType, Dialect> = {
   },
 };
 
+/** Why a form for a warehouse type this dashboard does not know is not sent. */
+export const UNKNOWN_WAREHOUSE_TYPE = `${unknownValueText('warehouse type')}, so this form can't be saved here.`;
+
+export function isKnownWarehouseType(type: string): type is WarehouseType {
+  return Object.prototype.hasOwnProperty.call(DIALECTS, type);
+}
+
 export function checkTable(value: string, type: WarehouseType): string | null {
+  if (!isKnownWarehouseType(type)) return UNKNOWN_WAREHOUSE_TYPE;
   const d = DIALECTS[type];
   if (!value.trim()) return 'Table or view is required.';
   const parts = value.split('.');
@@ -270,6 +279,8 @@ export function checkTable(value: string, type: WarehouseType): string | null {
 
 export function checkColumn(value: string, type: WarehouseType, what: string): string | null {
   if (!value.trim()) return `${what} is required.`;
+  // checkTable has said it, once for the form.
+  if (!isKnownWarehouseType(type)) return null;
   return DIALECTS[type].column.test(value) ? null : DIALECTS[type].columnHelp;
 }
 

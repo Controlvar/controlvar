@@ -5,6 +5,7 @@ import {
   ExperimentResultsResponse,
   RecommendationAction,
 } from '@/types/results';
+import { unknownValueText } from '@/types/experiments';
 import { WinnerIndicator } from '@/components/results/shared/WinnerIndicator';
 import { shownTime } from '@/components/guardrails/GuardrailState';
 import { criteriaSentence } from '@/components/experiments/decisionCriteria';
@@ -45,6 +46,11 @@ export const VERDICT_WORDS: Record<RecommendationAction, string> = {
   CONTINUE_TESTING: 'Continue testing',
   INCONCLUSIVE: 'Inconclusive',
 };
+
+/** The verdict's words; one this dashboard does not know says so. */
+export function verdictWord(verdict: RecommendationAction): string {
+  return VERDICT_WORDS[verdict] ?? unknownValueText('verdict');
+}
 
 /** The win sentence for a significant variant the decision does not ship. */
 export function leadingLine(name: string): string {
@@ -89,7 +95,7 @@ function variantName(results: ExperimentResultsResponse, id: string | null): str
  */
 export function verdictLine(decision: DecisionBlock, results: ExperimentResultsResponse): string {
   const shipped = decision.verdict === 'SHIP_VARIANT' ? variantName(results, decision.variant_id) : null;
-  const label = shipped ? `Ship ${shipped}` : VERDICT_WORDS[decision.verdict];
+  const label = shipped ? `Ship ${shipped}` : verdictWord(decision.verdict);
   const at = decision.deciding_reason;
   const deciding = at !== null && at >= 0 && at < decision.reasons.length ? decision.reasons[at] : null;
   const sentence = (deciding ? deciding.sentence : results.summary.recommendation_reason).replace(/\.\s*$/, '');
@@ -197,7 +203,7 @@ function ReasonRow({ reason }: { reason: DecisionReason }) {
   return (
     <li className="text-sm text-slate-700" data-testid="decision-reason" data-status={reason.status}>
       <span className="font-semibold text-slate-900" data-testid="decision-reason-state">
-        {STATE_WORDS[reason.status]}
+        {STATE_WORDS[reason.status] ?? unknownValueText('state')}
       </span>
       {': '}
       <span className="[overflow-wrap:anywhere]" data-testid="decision-reason-sentence">

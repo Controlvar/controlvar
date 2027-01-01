@@ -1,3 +1,4 @@
+import { unknownValueText } from '@/types/experiments';
 import type { SafetyCheckResponse } from '@/types/safety';
 
 export type UserRole = 'ADMIN' | 'DEVELOPER' | 'ANALYST' | 'VIEWER';
@@ -306,3 +307,12 @@ export const USER_ROLE_LABELS: Record<UserRole, string> = {
   ANALYST: 'Analyst',
   VIEWER: 'Viewer',
 };
+
+/** A role's label; one this dashboard does not know says so. */
+export function userRoleLabel(role: UserRole): string {
+  return USER_ROLE_LABELS[role] ?? unknownValueText('role');
+}
+
+export function userRoleColor(role: UserRole): string {
+  return ROLE_COLORS[role] ?? 'bg-slate-100 text-slate-700';
+}

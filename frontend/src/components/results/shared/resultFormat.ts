@@ -24,7 +24,10 @@ export function decisivePValue(v: VariantResult): number | null | undefined {
     : v.p_value;
 }
 
-/** Short display name of a correction; null when no correction applies. */
+/**
+ * Short display name of a correction; null when no correction applies. One this
+ * dashboard does not know still applies.
+ */
 export function correctionLabel(method: CorrectionMethod | undefined): string | null {
   switch (method) {
     case 'bonferroni':
@@ -32,7 +35,7 @@ export function correctionLabel(method: CorrectionMethod | undefined): string | 
     case 'benjamini_hochberg':
       return 'BH';
     default:
-      return null;
+      return method && method !== 'none' ? `Unknown ${NEWER_READ_ONLY}` : null;
   }
 }
 
