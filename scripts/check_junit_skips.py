@@ -62,11 +62,14 @@ def check(
     *reports* are the files found under *source*, or None when *source* is the
     one report."""
     problems: list[str] = []
-    cases = [
-        case
-        for report in (reports if reports is not None else [source])
-        for case in ET.parse(report).getroot().iter("testcase")
-    ]
+    cases: list[ET.Element] = []
+    for report in reports if reports is not None else [source]:
+        try:
+            cases.extend(ET.parse(report).getroot().iter("testcase"))
+        except ET.ParseError as exc:
+            if reports is None:
+                raise
+            raise ET.ParseError(f"{report.name}: {exc}") from exc
     for directory in directories:
         prefix = _prefix(directory)
         # Under --junit-prefix pytest writes a file skipped at collection with

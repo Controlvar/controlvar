@@ -244,6 +244,17 @@ def test_any_other_number_of_reports_is_an_error(tmp_path, present, expected):
     assert f"not {expected}" in result.stdout
 
 
+@pytest.mark.regression
+def test_a_part_s_unreadable_report_is_named(tmp_path):
+    root = _parts(tmp_path, _case(IN_UNIT, "a"), _case(IN_UNIT, "b"))
+    broken = sorted(root.rglob("*.xml"))[1]
+    broken.write_text("<testsuites><testcase")
+    result = _check("--reports", "2", str(root), UNIT)
+    assert result.returncode == 2, result.stdout
+    assert "cannot read JUnit report" in result.stdout
+    assert f": {broken.name}: " in result.stdout
+
+
 @pytest.mark.parametrize("count", ["0", "-1", "four", "\u0664", ""])
 def test_a_count_that_is_not_a_number_is_a_usage_error(tmp_path, count):
     root = _parts(tmp_path, _case(IN_UNIT, "a"))

@@ -87,12 +87,12 @@ jobs:
   # The unit suite, backend/tests/realistic and backend/tests/installer_sweeps
   # in four pieces, each a full job with its own Postgres (#2771): a test
   # belongs to piece `i` when sha256(its node id) % 4 == i-1
-  # (backend/tests/shard.py). As one job it took 76 to 118 minutes on six pull
-  # requests on 2027-01-01, all but about two of them in pytest. The
+  # (backend/tests/shard.py). As one job it took 73 to 139 minutes on the last
+  # 16 green runs before 2027-01-01, nearly all of it in pytest. The
   # required check `Unit Tests` is the summary below, not these.
   #
   # 75 minutes: rc-evidence.yml's four unit parts run the same three
-  # directories less the chart tests in the same pieces, and took 16.7 to 46.5
+  # directories less the chart tests in the same pieces, and took 16.7 to 46.6
   # minutes a job over eight runs; 75 is 1.6 times the slowest. A part that
   # takes over 60 means another part in the matrix, not a higher limit.
   #
@@ -194,7 +194,8 @@ jobs:
 
       # Even when the suite failed: the summary reads every shard's two
       # reports. `overwrite`, because a re-run of one shard uploads the same
-      # name again. Three days: the summary reads them minutes later.
+      # name again. Seven days: re-running only the failed shards needs the
+      # passed shards' reports too, and is red once they have expired.
       - name: Upload the shard reports
         uses: actions/upload-artifact@v7
         if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
@@ -205,7 +206,7 @@ jobs:
             ${{ runner.temp }}/unit-junit-${{ matrix.shard }}.xml
           if-no-files-found: warn
           overwrite: true
-          retention-days: 3
+          retention-days: 7
 
   # The required check `Unit Tests`: green only when the classifier and every
   # shard succeeded and, on a code change, the shards between them ran every

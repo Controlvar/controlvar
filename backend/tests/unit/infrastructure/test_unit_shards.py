@@ -1,6 +1,6 @@
 """A pull request's unit tests run in shards, and `Unit Tests` proves they ran it all (#2771).
 
-As one job, ``Unit Tests`` took 76 to 118 minutes. It now runs as
+As one job, ``Unit Tests`` took 73 to 139 minutes. It now runs as
 ``unit-shard``, a matrix of four jobs named ``Unit Tests (shard N)``, and
 ``unit-tests``, the required check ``Unit Tests``, is their summary. Each way
 this can be green over less than the single job proved is pinned here:
@@ -100,7 +100,7 @@ def test_the_shards_are_a_static_matrix_that_does_not_fail_fast():
 
 def test_a_shard_has_75_minutes():
     """1.6 times the slowest of 32 jobs running the same pieces for
-    rc-evidence.yml (46.5 minutes). A part over 60 adds a part to the matrix,
+    rc-evidence.yml (46.6 minutes). A part over 60 adds a part to the matrix,
     not minutes here."""
     assert _jobs()[SHARD_JOB].get("timeout-minutes") == 75
 
@@ -109,6 +109,23 @@ def test_no_shard_can_pass_a_failure():
     assert "continue-on-error" not in _jobs()[SHARD_JOB]
     for step in _steps(SHARD_JOB):
         assert "continue-on-error" not in step, step.get("name") or step.get("uses")
+
+
+@pytest.mark.parametrize("name", [SHARD_JOB, SUMMARY])
+def test_no_job_tests_another_commit_or_swallows_a_status(name):
+    """A checkout with a `ref` tests that commit, not the pull request; a
+    `shell` on a step, or as a default, can drop a command's exit status."""
+    workflow = wg.load(wg.WORKFLOWS / "pr-qa-gate.yml")
+    job = workflow["jobs"][name]
+    assert "defaults" not in workflow
+    assert "defaults" not in job
+    for step in _steps(name):
+        assert "shell" not in step, step.get("name")
+    checkouts = [
+        s for s in _steps(name) if s.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert len(checkouts) == 1
+    assert "with" not in checkouts[0]
 
 
 def test_a_shard_runs_the_single_job_s_session_without_x():
@@ -193,7 +210,7 @@ def test_the_upload_is_unique_overwritable_and_always():
         "name": ARTIFACT,
         "if-no-files-found": "warn",
         "overwrite": True,
-        "retention-days": 3,
+        "retention-days": 7,
     }
 
 
