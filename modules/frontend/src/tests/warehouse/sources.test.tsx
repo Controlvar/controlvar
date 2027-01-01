@@ -9,7 +9,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 // render is mounted the way Next mounts the page (#369).
 import { renderInAppRoot as render } from '@/tests/helpers/renderInAppRoot';
 import { ModulesProvider } from '@/contexts/ModulesContext';
-import type { UserMe } from '@/services/api';
+import { ApiError, type UserMe } from '@/services/api';
 import NewSourcePage from '@modules/pages/warehouse/sources/new';
 import SourcePage from '@modules/pages/warehouse/sources/[id]';
 import { warehouseService } from '@modules/services/warehouse';
@@ -290,6 +290,40 @@ describe('source detail', () => {
     await waitFor(() =>
       expect(screen.getByTestId('warehouse-validation-result')).toHaveTextContent('Not validated: columns.exposed_at must be a timestamp column.'),
     );
+  });
+
+  describe('a source changed by someone else while it was validated', () => {
+    const message = 'The source changed while it was being validated. Validate it again.';
+
+    beforeEach(() => {
+      svc.getSource.mockResolvedValueOnce(metricSource());
+      svc.validateSource.mockRejectedValue(new ApiError({ status: 409, detail: { code: 'source_changed', message } }));
+    });
+
+    it('is shown as it is now, and Edit starts from it', async () => {
+      const table = 'acme-billing.experiments.refunds';
+      svc.getSource.mockResolvedValueOnce(metricSource({ name: 'Refunds', table, validated_at: null }));
+      svc.updateSource.mockResolvedValue(metricSource());
+      renderWith(<SourcePage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Validate' }));
+      const result = screen.getByTestId('warehouse-validation-result');
+      await waitFor(() => expect(result).toHaveTextContent(`Not validated: ${message}`));
+      expect(result).toHaveFocus();
+      expect(screen.getByTestId('warehouse-source-details')).toHaveTextContent(table);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(svc.updateSource).toHaveBeenCalledTimes(1));
+      expect(svc.updateSource.mock.calls[0][1]).toMatchObject({ name: 'Refunds', table });
+    });
+
+    it('is not offered for editing when it cannot be loaded again', async () => {
+      svc.getSource.mockRejectedValueOnce(apiError(404, 'not_found', 'Warehouse source not found.'));
+      renderWith(<SourcePage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Validate' }));
+      expect(await screen.findByTestId('warehouse-load-error')).toHaveTextContent('Warehouse source not found.');
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    });
   });
 
   it('previews counts only, with the window and experiment key sent in UTC', async () => {

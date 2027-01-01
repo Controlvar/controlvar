@@ -9,6 +9,7 @@ import { useRouter } from 'next/router';
 import { withModule } from '@/components/ModuleNotice';
 import { PageTitle } from '@/components/PageTitle';
 import { useAuth } from '@/contexts/AuthContext';
+import { isApiError } from '@/services/api';
 import {
   Connection,
   PreviewResult,
@@ -245,6 +246,14 @@ function SourcePage() {
         columns: result.columns,
       });
     } catch (err) {
+      if (isApiError(err) && err.code === 'source_changed') {
+        // Show the other edit: saving the definition loaded before it would undo it.
+        try {
+          setSource(await warehouseService.getSource(source.id));
+        } catch (reloadErr) {
+          setError(errorText(reloadErr, 'The source could not be loaded.'));
+        }
+      }
       setValidation({ ok: false, message: `Not validated: ${errorText(err, 'the warehouse did not answer.')}` });
     } finally {
       setValidating(false);

@@ -71,6 +71,9 @@ INVENTORY: Dict[str, str] = {
     _A + "event_counts": RESOLVED_AT_WRITE,
     _A + "value_totals": RESOLVED_AT_WRITE,
     _A + "_assignment_count": PER_ROW,
+    # A retention metric's users: the assignment rows whose window has closed
+    # (#2599), counted as _assignment_count counts them.
+    _A + "_closed_window_count": PER_ROW,
     _A + "_experiment_totals": PER_ROW,
     _A + "_daily_entries": PER_ROW,
     _A + "_bayesian_observations": PER_ROW,
@@ -114,6 +117,9 @@ INVENTORY: Dict[str, str] = {
     "backend/app/services/segment_breakdown.py::user_values": RESOLVED_AT_WRITE,
     "backend/app/services/mean_arms.py::_value_map": RESOLVED_AT_WRITE,
     "backend/app/services/mean_arms.py::_daily_assignments": PER_ROW,
+    # A ratio's per-user totals of one side (#2599), grouped by the id its
+    # events are stored under, as value_totals groups a mean's.
+    "backend/app/services/ratio_arms.py::user_totals": RESOLVED_AT_WRITE,
     "backend/app/services/segment_results.py::experiment_users": PER_ROW,
     "backend/app/services/srm_service.py::compute_srm_for_experiment": PER_ROW,
     # BY_HAND below.
@@ -134,8 +140,10 @@ BY_HAND = {
 
 #: Per class, at this base, in both profiles (modules/backend/app has none).
 COUNTS = {
-    PER_ROW: 20,
-    RESOLVED_AT_WRITE: 10,
+    # 21 with a retention metric's closed-window count (#2599).
+    PER_ROW: 21,
+    # 11 with a ratio side's per-user totals (#2599).
+    RESOLVED_AT_WRITE: 11,
     RESOLVED_IN_CODE: 9,
     NOT_ROUTED: 3,
     STATED_LIMIT: 6,

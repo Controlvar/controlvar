@@ -27,6 +27,7 @@ import copy
 import typing
 import uuid
 from enum import Enum
+from types import SimpleNamespace
 
 import pytest
 from pydantic import BaseModel
@@ -136,9 +137,10 @@ BASE_DESIGN = {
 #: and editor_url, a page's match and url, a click goal's 5 and a page view's
 #: 4); the control's 6 (its visual_changes is null, a leaf); variant B's 5
 #: plus its visual_changes' 17 (version, and set_text 3, set_attribute 4,
-#: set_image 4, hide 2, set_style 3); and the metric's 13 (its conversion
-#: window, its guardrail and its library link are null, a leaf each).
-LEAVES = 2 + 13 + 6 + 5 + 17 + 13
+#: set_image 4, hide 2, set_style 3); and the metric's 16 (its conversion
+#: window, its guardrail, its library link, its delay, its lookback and its
+#: ratio definition are null, a leaf each).
+LEAVES = 2 + 13 + 6 + 5 + 17 + 16
 
 #: Leaves the etag deliberately does not cover: none.
 EXCLUDED: typing.FrozenSet[str] = frozenset()
@@ -460,12 +462,11 @@ def test_every_row_column_is_classified_for_the_etag(model, columns):
 
 
 #: Row columns that are part of a metric's design but that no request can set
-#: yet, so the etag does not hash them yet: #2599's kind, definition, delay and
-#: lookback. ``test_a_column_not_hashed_yet_is_no_field_a_write_sets`` fails
-#: the day ``MetricBase`` takes one; that change hashes it when set
-#: (``DESIGN_METRIC_COLUMNS_WHEN_SET``), so a design whose metrics have none
-#: keeps its etag.
-NOT_HASHED_YET = {Metric: {"kind", "definition", "delay_hours", "lookback_hours"}}
+#: yet, so the etag does not hash them yet. #2599's kind, definition, delay
+#: and lookback left it once a request could set them: they are hashed when
+#: set (``DESIGN_METRIC_COLUMNS_WHEN_SET``), so a design whose metrics have
+#: none keeps its etag.
+NOT_HASHED_YET: dict = {}
 
 
 @pytest.mark.regression
@@ -473,8 +474,63 @@ def test_a_column_not_hashed_yet_is_no_field_a_write_sets():
     for model, columns in NOT_HASHED_YET.items():
         table = {column.name for column in model.__table__.columns}
         assert columns <= table, sorted(columns - table)
-    sent = sorted(NOT_HASHED_YET[Metric] & set(MetricBase.model_fields))
-    assert sent == [], f"a write sets it now, so the etag must hash it: {sent}"
+        sent = sorted(columns & set(MetricBase.model_fields))
+        assert sent == [], f"a write sets it now, so the etag must hash it: {sent}"
+    hashed = set(visual.DESIGN_METRIC_COLUMNS_WHEN_SET)
+    assert {"kind", "definition", "delay_hours", "lookback_hours"} <= hashed
+
+
+@pytest.mark.regression
+def test_a_new_setting_moves_the_etag_and_a_new_row_id_does_not():
+    """A design hashes a metric's public event and type and its new columns
+    when set (#2599): a delay moves its etag; the same design saved again,
+    whose metric rows (and so its placeholders) are new, keeps it."""
+    from backend.app.services.metric_definition import placeholder
+
+    def experiment(metric_id, **fields):
+        metric = SimpleNamespace(
+            id=metric_id,
+            name="Purchase",
+            description=None,
+            event_name="purchase",
+            metric_type="conversion",
+            is_primary=True,
+            aggregation_method="average",
+            minimum_sample_size=100,
+            expected_effect=None,
+            event_value_path=None,
+            lower_is_better=False,
+            conversion_window_hours=None,
+            library_metric_id=None,
+            kind=None,
+            definition=None,
+            delay_hours=None,
+            lookback_hours=None,
+        )
+        for name, value in fields.items():
+            setattr(metric, name, value)
+        return SimpleNamespace(
+            name="e", variants=[], metric_definitions=[metric], visual_config=None
+        )
+
+    plain = visual.design_document(experiment(uuid.uuid4()), guardrails={})
+    first, second = uuid.uuid4(), uuid.uuid4()
+    delayed = [
+        visual.design_document(
+            experiment(
+                metric_id,
+                event_name=placeholder(metric_id),
+                definition={"event_name": "purchase"},
+                delay_hours=24,
+            ),
+            guardrails={},
+        )
+        for metric_id in (first, second)
+    ]
+    assert delayed[0] == delayed[1]
+    assert delayed[0] != plain
+    assert delayed[0]["metrics"][0]["event_name"] == "purchase"
+    assert delayed[0]["metrics"][0]["delay_hours"] == 24
 
 
 @pytest.mark.parametrize(

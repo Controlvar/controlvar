@@ -207,7 +207,7 @@ A global holdout keeps a percentage of new users out of **all** experiments plat
 
 Only one holdout can be active at a time, and the database enforces it. Activating a holdout, with `PUT /api/v1/holdout/{holdout_id}` or by creating it with `"is_active": true`, deactivates the active one. If two activations happen at the same moment, the second answers `409` and can be retried.
 
-Each holdout buckets users with its own salt, so the users one holdout keeps out are not the same users the next one keeps out. While a holdout is active, the API records each new user `POST /api/v1/tracking/assign` answers for, and whether the holdout kept them out; that record starts when the holdout is activated. A holdout that was already active when you upgraded to the release that added this record keeps holding the same users out, but nothing was recorded for it: deactivate it and create a new one to start recording.
+Each holdout buckets users with its own salt, so the users one holdout keeps out are not the same users the next one keeps out. While a holdout is active, the API records each user [first seen](#get-apiv1holdoutholdout_idresults-beta), and whether the holdout kept them out; that record starts when the holdout is activated. A holdout that was already active when you upgraded to the release that added this record keeps holding the same users out, but nothing was recorded for it: deactivate it and create a new one to start recording.
 
 ### Size
 
@@ -298,7 +298,16 @@ your holdout has its own salt. A new user in the holdout is answered by
 
 **Beta:** this measures the combined effect of running experiments' treatment arms on users first seen while the holdout was active. Feature flags ignore the holdout: once a winner ships behind a flag, users in the holdout get it too, so shipped features are not part of this comparison. `always_valid_ci_lower` and `always_valid_ci_upper` stay valid however often you check. See [#445](https://github.com/Controlvar/controlvar/issues/445).
 
-For one event name (`metric`, required), it compares the share of users who sent at least one matching event in two groups: `in_holdout`, the users the holdout kept out, and `not_in_holdout`, everyone else first seen while it was active. A user is first seen the first time `POST /api/v1/tracking/assign` answers for them while the holdout is active. Every user recorded is in their group, including users the targeting rules or a mutual exclusion group turned away. A user who already had an experiment assignment before they were first seen is in neither group; `excluded_users` counts them, in total and per group.
+For one event name (`metric`, required), it compares the share of users who sent at least one matching event in two groups: `in_holdout`, the users the holdout kept out, and `not_in_holdout`, everyone else first seen while it was active.
+
+A user is first seen the first time, while the holdout is active, that one of these routes answers for them about an experiment they are not already assigned to:
+
+- `POST /api/v1/tracking/assign`
+- `POST /api/v1/tracking/assign/batch` (beta)
+- `POST /api/v1/tracking/visual` (beta)
+- `POST /api/v1/tracking/split-url/assign` (beta, full profile)
+
+Every user recorded is in their group, including users the targeting rules or a mutual exclusion group turned away. A user who already had an assignment in another experiment when they were first seen is in neither group; `excluded_users` counts them once, in total and per group. A user asked about only the experiments they are already assigned to gets their stored variant and is counted nowhere, not in `excluded_users` either.
 
 An event counts when its own time and the time the server received it are both between the user's first-seen time and the end of the holdout. Events received after a holdout ends never change its results. `window_end` is when the holdout was deactivated, or the time of your request while it is active. Events with or without an experiment or flag key count alike, so send the metric event for every user, held out or not: an integration that sends it only for users with `"assigned": true` leaves the holdout group without events and makes the experiments look better than they are. The SDKs' key-less `track()` sends it for held-out users too.
 

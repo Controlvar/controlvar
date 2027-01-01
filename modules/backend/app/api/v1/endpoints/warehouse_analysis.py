@@ -488,6 +488,11 @@ def _own_session(bind: Any) -> Session:
     return Session(bind=bind, autoflush=False)
 
 
+#: FOR NO KEY UPDATE: edits and deletes of the row wait, but a new row that
+#: refers to it, such as a run, does not.
+_ROW_LOCK = {"key_share": True}
+
+
 def _connection(db: Session, connection_id: uuid.UUID) -> WarehouseConnection:
     found = db.get(WarehouseConnection, connection_id)
     if found is None:
@@ -495,8 +500,19 @@ def _connection(db: Session, connection_id: uuid.UUID) -> WarehouseConnection:
     return found
 
 
-def _source(db: Session, source_id: uuid.UUID) -> WarehouseSource:
-    found = db.get(WarehouseSource, source_id)
+def _source(
+    db: Session, source_id: uuid.UUID, *, for_update: bool = False
+) -> WarehouseSource:
+    """The source.  A caller that saves it passes ``for_update``: it reads the
+    row, FOR NO KEY UPDATE, so what it compares and changes is what is stored
+    until it commits.  Never wait for a warehouse between the two, and read
+    nothing of the row after the commit: a delete may have been waiting."""
+    found = db.get(
+        WarehouseSource,
+        source_id,
+        with_for_update=_ROW_LOCK if for_update else None,
+        populate_existing=for_update,
+    )
     if found is None:
         raise _not_found("Warehouse source")
     return found
@@ -1164,8 +1180,14 @@ def update_source(
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
 ) -> Dict[str, Any]:
-    source = _source(db, source_id)
-    require(current_user, _source_roles(source.kind), f"Editing {_a(source.kind)}")
+    """The body is the whole definition.  Saving it clears the source's
+    validation, also while a validation is running: that one then answers
+    409 and saves nothing."""
+    # The role depends on the kind, which never changes: a caller without the
+    # role is refused before the row is held.
+    kind = _source(db, source_id).kind
+    require(current_user, _source_roles(kind), f"Editing {_a(kind)}")
+    source = _source(db, source_id, for_update=True)
     if body.kind != source.kind:
         raise _error(
             422,
@@ -1190,9 +1212,11 @@ def update_source(
         old=before,
         new=sources.stored_definition(source),
     )
-    db.commit()
+    db.flush()
     db.refresh(source)
-    return source_out(source)
+    answer = source_out(source)
+    db.commit()
+    return answer
 
 
 @router.delete(
@@ -1246,7 +1270,8 @@ async def validate_source(
     factory: clients.ClientFactory = Depends(get_client_factory),
 ) -> Dict[str, Any]:
     """Reads the table's column names and types; no query reads data.
-    Validation is not counted by the daily limit."""
+    Validation is not counted by the daily limit.  A source changed or deleted
+    while its warehouse was being read is left as it is: 409 or 404."""
     caller = _caller(current_user)
     bind = db.get_bind()
     release_request_sessions()
@@ -1255,6 +1280,7 @@ async def validate_source(
     require_enabled(connection.warehouse_type, enabled)
     client = _client(factory, _spec(connection))
     parts = sources.table_parts(source)
+    loaded = sources.stored_definition(source)
 
     def job(deadline: Any) -> Any:
         return client.adapter.table_columns(parts, deadline)
@@ -1285,24 +1311,33 @@ async def validate_source(
         raise _refused_error(exc) from None
 
     def save() -> Dict[str, Any]:
-        # The source as loaded, attached again: the UPDATE writes the columns
-        # mark_validated changes and no other.
+        # No edit commits between this read and the commit below.  Leaving the
+        # block without a commit saves nothing.
         with _own_session(bind) as session:
-            session.add(source)
-            before = sources.stored_definition(source)
-            sources.mark_validated(source, mapping, filters)
+            row = _source(session, source_id, for_update=True)
+            before = sources.stored_definition(row)
+            if not sources.same_definition(loaded, before):
+                raise _error(
+                    409,
+                    "source_changed",
+                    "The source changed while it was being validated. "
+                    "Validate it again.",
+                )
+            sources.mark_validated(row, mapping, filters)
             _audit(
                 session,
                 caller,
                 AuditAction.UPDATE,
                 "warehouse_source",
-                source.id,
+                row.id,
                 old=before,
-                new=sources.stored_definition(source),
+                new=sources.stored_definition(row),
             )
+            session.flush()
+            session.refresh(row)
+            answer = source_out(row)
             session.commit()
-            session.refresh(source)
-            return source_out(source)
+            return answer
 
     return {
         "source": await run_in_threadpool(save),

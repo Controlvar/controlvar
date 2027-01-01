@@ -10,7 +10,7 @@ import copy
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from fastapi import (
@@ -134,6 +134,21 @@ from backend.app.services.experiment_service import (
     record_end_date,
     unarchive_refusal,
 )
+from backend.app.services.metric_definition import (
+    BANDIT_LEAD_WITH_WINDOWS,
+    WINDOW_FIELDS,
+    as_it_will_be_stored,
+    definition_lost,
+    holds_a_new_setting,
+)
+from backend.app.services.metric_definition import windows as metric_windows
+from backend.app.services.metric_kinds import (
+    MEAN,
+    PROPORTION,
+    MetricKindRefused,
+    analysed_as_share,
+    known_kind,
+)
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
     TREATMENT_RATE_CEILING_MESSAGE,
@@ -141,10 +156,6 @@ from backend.app.services.power_calculator_service import (
     sample_size_two_proportions,
 )
 from backend.app.services.segment_breakdown import NUL_IN_DIMENSION
-from backend.app.services.sufficient_stats_analysis import (
-    MEAN_METRIC_TYPES,
-    metric_type_name,
-)
 from backend.app.services.visual import (
     DATED_DRAFT_REFUSED,
     DESIGN_ETAG_MISSING,
@@ -632,6 +643,102 @@ def _refuse_guardrail_on_bandit_update(
         raise _guardrail_on_bandit(["optimization_type"])
 
 
+#: The 422 for a bandit whose lead metric the bandit does not optimise
+#: (#2599): it allocates by a conversion or a mean, never by retention or a
+#: ratio.
+BANDIT_LEAD_KIND_REFUSED = (
+    "A bandit experiment's lead metric cannot be a retention or a ratio "
+    "metric: the bandit allocates by a conversion, revenue, count, duration "
+    "or custom metric."
+)
+
+
+def _bandit_lead_refusal(loc: List[Any], message: str) -> HTTPException:
+    """The 422 for a bandit's lead metric it cannot optimise, at *loc*."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[{"loc": ["body", *loc], "msg": message, "type": "value_error"}],
+    )
+
+
+def _metrics_as_stored(
+    experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent
+) -> List[Any]:
+    """The metrics an update leaves on *experiment*, as the write will store
+    them (#2599): the metrics the request sent, each window it left out
+    carried over from the stored metric of the same name
+    (``metric_definition.as_it_will_be_stored``), or the stored metrics when
+    it sent none. A check of the lead metric reads these, never the raw
+    request, so a save that leaves a stored delay out is judged with it."""
+    stored = list(experiment.metric_definitions or [])
+    if "metrics" not in fields_sent or experiment_in.metrics is None:
+        return stored
+    by_name = {metric.name: metric for metric in stored}
+    return [
+        SimpleNamespace(**as_it_will_be_stored(metric, by_name.get(metric.name)))
+        for metric in experiment_in.metrics
+    ]
+
+
+def _bandit_lead_problem(
+    optimization_type: Any, metrics: Any
+) -> Optional[Tuple[int, str, str]]:
+    """``(position, field, sentence)`` of the lead metric in *metrics* when
+    the experiment is a bandit and the bandit cannot allocate by its lead,
+    else None: a kind that is neither a proportion nor a mean (retention,
+    #2599) at its ``metric_type``; a delay or a lookback, which an earlier
+    release counts as no conversion, at that window."""
+    if not _is_bandit(optimization_type):
+        return None
+    listed = list(metrics or [])
+    lead = AnalysisService.lead_metric(SimpleNamespace(metric_definitions=listed))
+    if lead is None:
+        return None
+    position = next(i for i, metric in enumerate(listed) if metric is lead)
+    if known_kind(lead) not in (PROPORTION, MEAN):
+        return position, "metric_type", BANDIT_LEAD_KIND_REFUSED
+    for field, value in zip(WINDOW_FIELDS, metric_windows(lead)):
+        if value is not None:
+            return position, field, BANDIT_LEAD_WITH_WINDOWS
+    return None
+
+
+def _refuse_bandit_lead_create(experiment_in: ExperimentCreate) -> None:
+    """Refuse a new bandit whose lead metric it cannot allocate by: 422 at
+    that metric's ``metric_type``, or at its delay or lookback."""
+    problem = _bandit_lead_problem(
+        experiment_in.optimization_type, experiment_in.metrics
+    )
+    if problem is not None:
+        position, field, message = problem
+        raise _bandit_lead_refusal(["metrics", position, field], message)
+
+
+def _refuse_bandit_lead_update(
+    experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent
+) -> None:
+    """Refuse an update whose result is a bandit with a lead metric it cannot
+    allocate by, the lead judged as stored (``_metrics_as_stored``): at the
+    lead's field when the request sent the metrics, else at
+    ``optimization_type``. Only a request that sends ``metrics`` or
+    ``optimization_type`` is judged (both are in ``FIXED_AFTER_DRAFT``)."""
+    if not fields_sent & {"metrics", "optimization_type"}:
+        return
+    if "optimization_type" in fields_sent:
+        optimization_type = experiment_in.optimization_type
+    else:
+        optimization_type = experiment.optimization_type
+    sent = "metrics" in fields_sent and experiment_in.metrics is not None
+    problem = _bandit_lead_problem(
+        optimization_type, _metrics_as_stored(experiment, experiment_in, fields_sent)
+    )
+    if problem is None:
+        return
+    position, field, message = problem
+    loc = ["metrics", position, field] if sent else ["optimization_type"]
+    raise _bandit_lead_refusal(loc, message)
+
+
 #: The 422 for decision criteria on a bandit experiment (#2598): the results
 #: of a bandit are not decided from criteria.
 DECISION_CRITERIA_ON_BANDIT = (
@@ -644,7 +751,28 @@ DECISION_CRITERIA_ON_BANDIT = (
 DECISION_CRITERIA_FOR_THE_LEAD = (
     "decision_criteria cannot be read with this experiment's lead metric: an "
     "absolute target_effect.value is a share of users when the lead metric is "
-    "a conversion metric, at most 1 (0.02 is 2 percentage points)."
+    "a conversion or retention metric, at most 1 (0.02 is 2 percentage points)."
+)
+#: The 422 for criteria whose lead metric the results do not decide from
+#: (#2599): a kind this version does not analyse, or a lost definition. On a
+#: create and a draft's PUT alike, at ``decision_criteria``, in the shape of
+#: every other criteria refusal.
+DECISION_CRITERIA_LEAD_NOT_DECIDED = (
+    "decision_criteria cannot be read with this experiment's lead metric: the "
+    "results do not decide from a metric of its kind, or from one whose "
+    "definition was lost."
+)
+#: The refusal that keeps an earlier release from deciding anything from a
+#: lead it reads as zero in every arm (#2599): a lead metric that holds a
+#: new setting (``metric_definition.holds_a_new_setting``) cannot carry an
+#: absolute target, which zero against zero meets (the ROPE's is
+#: ``ROPE_ON_NEW_SETTING``). The window fields are named from
+#: ``metric_definition.WINDOW_FIELDS``. It names what to send instead and
+#: promises no version.
+ABSOLUTE_TARGET_ON_NEW_SETTING = (
+    "decision_criteria cannot have an absolute target_effect when the lead "
+    f"metric has {WINDOW_FIELDS[0]} or {WINDOW_FIELDS[1]} or is a retention "
+    "metric: send a relative target_effect, or none."
 )
 
 
@@ -656,19 +784,32 @@ def _criteria_problem(
     (``DECISION_CRITERIA_ON_BANDIT``), or criteria the verdict's own reader,
     ``decision.parse_criteria``, refuses with the lead metric *metrics* give
     (``DECISION_CRITERIA_FOR_THE_LEAD``). The schema has already held them to
-    every other bound, so what is stored is what the results can read."""
+    every other bound, so what is stored is what the results can read.
+
+    The lead is a share of users (a conversion or retention metric) or a mean
+    as ``metric_kinds.analysed_as_share`` says (#2599). A lead it refuses (a
+    kind the results do not decide from, or a lost definition) is
+    ``DECISION_CRITERIA_LEAD_NOT_DECIDED``: a refusal of the criteria, 422
+    on a create, on a draft's ``PUT`` and on the visual editor's design save
+    (``PATCH /api/v1/visual-editor/sessions/current/experiment``, which
+    reaches this through ``_apply_experiment_update``) alike, rather than a
+    view's sentence about what it analyses."""
     if _is_bandit(optimization_type):
         return DECISION_CRITERIA_ON_BANDIT
     lead = AnalysisService.lead_metric(
         SimpleNamespace(metric_definitions=list(metrics or []))
     )
+    # #2599: a lead that holds a new setting reads as zero in every arm on an
+    # earlier release, where an absolute target is met by zero against zero
+    # (a keep). Relative targets and none are not.
+    target = (criteria or {}).get("target_effect")
+    absolute = isinstance(target, dict) and target.get("kind") == "absolute"
+    if absolute and lead is not None and holds_a_new_setting(lead):
+        return ABSOLUTE_TARGET_ON_NEW_SETTING
     try:
-        parse_criteria(
-            criteria,
-            proportion_lead=(
-                lead is not None and metric_type_name(lead) not in MEAN_METRIC_TYPES
-            ),
-        )
+        parse_criteria(criteria, proportion_lead=analysed_as_share(lead))
+    except MetricKindRefused:
+        return DECISION_CRITERIA_LEAD_NOT_DECIDED
     except CriteriaUnreadable:
         return DECISION_CRITERIA_FOR_THE_LEAD
     return None
@@ -724,9 +865,9 @@ def _refuse_criteria_update(
         optimization_type = experiment_in.optimization_type
     else:
         optimization_type = experiment.optimization_type
-    metrics = experiment_in.metrics if "metrics" in fields_sent else None
-    if metrics is None:
-        metrics = experiment.metric_definitions
+    # The lead as the write will store it (#2599): a stored delay that the
+    # save leaves out is kept, so it is judged with it.
+    metrics = _metrics_as_stored(experiment, experiment_in, fields_sent)
     problem = _criteria_problem(criteria, optimization_type, metrics)
     if problem is None:
         return
@@ -736,6 +877,81 @@ def _refuse_criteria_update(
     if bandit_sent and "decision_criteria" not in fields_sent:
         raise _criteria_refusal(["optimization_type"], problem)
     raise _criteria_refusal(["decision_criteria"], problem)
+
+
+#: The refusal of a Bayesian ROPE on a lead metric that holds a new setting
+#: (#2599): an earlier release reads that lead as zero in every arm, which a
+#: ROPE reads as equivalent (a stop). It names what to send instead and
+#: promises no version.
+ROPE_ON_NEW_SETTING = (
+    f"bayesian_config cannot have a rope when the lead metric has "
+    f"{WINDOW_FIELDS[0]} or {WINDOW_FIELDS[1]} or is a retention metric: send "
+    "rope: null."
+)
+
+
+def _rope_refusal(message: str) -> HTTPException:
+    """The 422 at ``bayesian_config`` for a ROPE that cannot be set."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[
+            {"loc": ["body", "bayesian_config"], "msg": message, "type": "value_error"}
+        ],
+    )
+
+
+def _rope_of(config: Any) -> Any:
+    """The ``rope`` of a Bayesian config, sent (a model) or stored (a dict)."""
+    if config is None:
+        return None
+    if isinstance(config, dict):
+        return config.get("rope")
+    return getattr(config, "rope", None)
+
+
+def _rope_problem(config: Any, metrics: Any) -> Optional[str]:
+    """``ROPE_ON_NEW_SETTING`` when *config* has a ROPE and the lead metric of
+    *metrics* holds a new setting (#2599): an earlier release reads that lead
+    as zero in every arm, which a ROPE reads as equivalent (a stop). Else
+    None."""
+    if _rope_of(config) is None:
+        return None
+    lead = AnalysisService.lead_metric(
+        SimpleNamespace(metric_definitions=list(metrics or []))
+    )
+    if lead is not None and holds_a_new_setting(lead):
+        return ROPE_ON_NEW_SETTING
+    return None
+
+
+def _refuse_rope_create(experiment_in: ExperimentCreate) -> None:
+    """Refuse a new experiment whose Bayesian ROPE its lead metric cannot
+    carry (``_rope_problem``): 422 at ``bayesian_config``."""
+    problem = _rope_problem(experiment_in.bayesian_config, experiment_in.metrics)
+    if problem is not None:
+        raise _rope_refusal(problem)
+
+
+def _refuse_rope_update(
+    experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent: set
+) -> None:
+    """Refuse an update whose result has a Bayesian ROPE its lead metric, as
+    stored (``_metrics_as_stored``), cannot carry, in either order: a ROPE
+    sent to an experiment whose lead holds a new setting, or such metrics sent
+    to one with a stored ROPE. 422 at ``bayesian_config``. Only a request
+    that sends ``bayesian_config`` or ``metrics`` is judged (both are in
+    ``FIXED_AFTER_DRAFT``)."""
+    if not fields_sent & {"bayesian_config", "metrics"}:
+        return
+    if "bayesian_config" in fields_sent:
+        config = experiment_in.bayesian_config
+    else:
+        config = experiment.bayesian_config
+    problem = _rope_problem(
+        config, _metrics_as_stored(experiment, experiment_in, fields_sent)
+    )
+    if problem is not None:
+        raise _rope_refusal(problem)
 
 
 def _end_transaction_on_refusal(db: Session) -> None:
@@ -1154,12 +1370,18 @@ async def create_experiment(
 
     _reject_unroutable_split_url(getattr(experiment_in, "experiment_type", None))
 
-    # A bandit has no metric guardrail (#2218).
+    # A bandit has no metric guardrail (#2218), and optimises a lead metric
+    # it can count (#2599).
     _refuse_guardrail_on_bandit_create(experiment_in)
+    _refuse_bandit_lead_create(experiment_in)
 
     # Nor decision criteria, and the criteria can be read with the lead
     # metric (#2598).
     _refuse_criteria_create(experiment_in)
+
+    # Nor a ROPE on a lead that holds a new setting (#2599); an absolute
+    # target on one is the criteria's refusal above.
+    _refuse_rope_create(experiment_in)
 
     # Every segment the rules name exists and is active (#440).
     refuse_unusable_segments(db, experiment_in.targeting_rules)
@@ -1743,12 +1965,17 @@ async def _apply_experiment_update(
         # `optimization_type` was refused above (FIXED_AFTER_DRAFT), so this
         # answers on a draft only.
         _refuse_guardrail_on_bandit_update(db, experiment, experiment_in, fields_sent)
+        _refuse_bandit_lead_update(experiment, experiment_in, fields_sent)
 
         # Nor decision criteria, and the criteria can be read with the lead
         # metric, on the result too (#2598). Outside draft it judges nothing:
         # a request sending any of the three fields it reads was refused
         # above (FIXED_AFTER_DRAFT).
         _refuse_criteria_update(experiment, experiment_in, fields_sent)
+
+        # Nor a ROPE on a lead that holds a new setting, the lead judged as
+        # stored (#2599); an absolute target on one is the criteria's above.
+        _refuse_rope_update(experiment, experiment_in, fields_sent)
 
         # Every segment a draft is set to balance within exists and is
         # active (#448).
@@ -1877,9 +2104,11 @@ async def _apply_experiment_update(
                     )
             else:
                 raise
-    except HTTPException:
+    except (HTTPException, MetricKindRefused):
         # Let deliberate 4xx responses through instead of wrapping them in a
         # 500, ending the transaction first (a row read for update is freed).
+        # A lead metric of a kind the decision cannot be read with is one:
+        # the app answers it 422, as on a create (``_criteria_problem``).
         _end_transaction_on_refusal(db)
         raise
     except Exception as e:
@@ -2145,6 +2374,12 @@ async def start_experiment(
                 detail="Experiment must have at least one metric defined",
             )
 
+        # A metric whose definition an older release lost has no event to
+        # count (#2599): 422 with unavailable_reason metric_definition_lost
+        # (the app's handler), until the metric is edited again.
+        if any(definition_lost(m) for m in experiment.metric_definitions):
+            raise MetricKindRefused.lost()
+
         # A split URL experiment whose configuration cannot split (#393).
         # Here, before the service: a check the service fails raises
         # ValueError, which the except below turns into a 500.
@@ -2192,8 +2427,9 @@ async def start_experiment(
         await results_endpoints.clear_cached_results(experiment_id)
 
         return ExperimentResponse.model_validate(started_experiment)
-    except HTTPException:
-        # Let deliberate 4xx responses through instead of wrapping them in a 500.
+    except (HTTPException, MetricKindRefused):
+        # Let deliberate 4xx responses through instead of wrapping them in a
+        # 500 (MetricKindRefused is the app handler's 422).
         raise
     except Exception as e:
         raise unexpected_failure(
@@ -3165,8 +3401,9 @@ async def get_daily_experiment_results(
         await _cache_set(cache_control, cache_key, results)
 
         return results
-    except HTTPException:
-        # Let deliberate 4xx responses through instead of wrapping them in a 500.
+    except (HTTPException, MetricKindRefused):
+        # Let deliberate 4xx responses through instead of wrapping them in a
+        # 500 (a metric of a kind the view does not analyse answers 422).
         raise
     except Exception as e:
         raise unexpected_failure(
@@ -3303,8 +3540,9 @@ async def get_segmented_experiment_results(
         await _cache_set(cache_control, cache_key, results)
 
         return results
-    except HTTPException:
-        # Let deliberate 4xx responses through instead of wrapping them in a 500.
+    except (HTTPException, MetricKindRefused):
+        # Let deliberate 4xx responses through instead of wrapping them in a
+        # 500 (a metric of a kind the view does not analyse answers 422).
         raise
     except Exception as e:
         raise unexpected_failure(

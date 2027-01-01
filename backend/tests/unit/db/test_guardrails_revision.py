@@ -599,8 +599,11 @@ NAMES = re.compile(
 #: Four more spell "guardrail" as a value, not the table: the rollback
 #: trigger type (models.safety), the safety_rollback webhook's ``source``
 #: (notification_service), and the decision's reason code (services.decision
-#: and its response schema, schemas.results).
+#: and its response schema, schemas.results). And one names an experiment
+#: metric's guardrail field in a refusal (#2599, metric_definition: no
+#: guardrail on a metric with a delay or a lookback); it reads no guardrail.
 ALLOWED = {
+    "backend/app/services/metric_definition.py",
     "backend/app/models/guardrail.py",
     "backend/app/models/__init__.py",
     "backend/app/services/experiment_guardrails.py",

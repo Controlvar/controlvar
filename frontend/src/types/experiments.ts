@@ -91,6 +91,11 @@ export interface ExperimentMetric {
    * record only: changing the library metric never changes this metric.
    */
   library_metric_id?: string | null;
+  /** Beta (#2599): the metric's delay and lookback in hours, or null. */
+  delay_hours?: number | null;
+  lookback_hours?: number | null;
+  /** Beta (#2599): a ratio's numerator and denominator; null for any other type. */
+  definition?: RatioDefinition | null;
   experiment_id?: string;
   created_at?: string;
   updated_at?: string;
@@ -275,6 +280,26 @@ export interface DesignMetric {
   conversion_window_hours: number | null;
   guardrail: GuardrailSettings | null;
   library_metric_id: string | null;
+  /** Beta (#2599): sent back as read; the design edit has no box for them yet. */
+  delay_hours: number | null;
+  lookback_hours: number | null;
+  /** Beta (#2599): a ratio's numerator and denominator, sent back as read. */
+  definition: RatioDefinition | null;
+}
+
+/**
+ * One side of a ratio metric (beta, #2599): the event it counts, and whether
+ * each user's side is the number of those events or the total of their values.
+ */
+export interface RatioSide {
+  event_name: string;
+  value: 'count' | 'sum';
+}
+
+/** A ratio metric's numerator and denominator (beta, #2599). */
+export interface RatioDefinition {
+  numerator: RatioSide;
+  denominator: RatioSide;
 }
 
 /**

@@ -56,21 +56,36 @@ from backend.app.services.experiment_service import (
     ExperimentService,
     RequestFieldError,
 )
+from backend.app.services.metric_definition import placeholder, public_event
 
 pytestmark = pytest.mark.unit
 
 FIELD = "conversion_window_hours"
-#: Columns of a metric row that no writer carries yet, so no list below is held
-#: to them: not written yet. The library metric a metric was copied from
-#: (#2213) left it once ``MetricBase`` took ``library_metric_id``; #2599's
-#: kind, definition, delay and lookback are stored and written by nothing yet.
-#: ``test_a_column_not_written_yet_is_no_field_a_request_sends`` fails the day
-#: ``MetricBase`` takes one; it then leaves this set and every list below must
-#: carry it.
-NOT_WRITTEN_YET: set = {"kind", "definition", "delay_hours", "lookback_hours"}
-#: A metric row's columns that are not part of its definition: a save re-creates
-#: them, or they are the experiment's; and the ones not written yet.
-NOT_A_DEFINITION = {"id", "experiment_id", "created_at", "updated_at", *NOT_WRITTEN_YET}
+#: Columns of a metric row that no request sends as they are stored (#2599):
+#: the kind is the public type's (``metric_definition.PUBLIC_TYPES``) and the
+#: definition holds the event behind a placeholder (``metric_definition.store``).
+#: ``test_the_stored_definition_is_written_copied_and_compared`` holds them
+#: through each list below instead.
+DERIVED: set = {"kind", "definition"}
+#: Of those, the one a request also sends: a ratio metric's definition, its
+#: numerator and denominator, stored as sent (#2599, held by
+#: ``test_metric_definition.py`` and ``test_ratio_metric_api.py``); for every
+#: other type it is derived as above, and refused when sent.
+SENT_BY_A_RATIO: set = {"definition"}
+#: A column that cannot go with ``_definition``'s conversion window (a lookback
+#: is refused beside one): held by
+#: ``test_a_lookback_is_written_copied_answered_and_compared``.
+APART: set = {"lookback_hours"}
+#: A metric row's columns that are not part of its definition as sent: a save
+#: re-creates them, or they are the experiment's; and the two above.
+NOT_A_DEFINITION = {
+    "id",
+    "experiment_id",
+    "created_at",
+    "updated_at",
+    *DERIVED,
+    *APART,
+}
 COLUMNS = sorted(
     c.name for c in Metric.__table__.columns if c.name not in NOT_A_DEFINITION
 )
@@ -93,6 +108,7 @@ def _definition() -> Dict[str, Any]:
         "lower_is_better": True,
         FIELD: 168,
         "library_metric_id": str(LINK),
+        "delay_hours": 24,
     }
 
 
@@ -114,6 +130,14 @@ def _missing(found: Dict[str, Any]) -> List[str]:
     """The columns whose value did not arrive in *found* as sent."""
     sent = _definition()
     return [c for c in COLUMNS if c not in found or _plain(found[c]) != sent[c]]
+
+
+def _found(row: Metric) -> Dict[str, Any]:
+    """*row*'s columns, its event as answered: a metric with a delay stores
+    the placeholder and its event in its definition (#2599)."""
+    found = {c: getattr(row, c) for c in COLUMNS}
+    found["event_name"] = public_event(row)
+    return found
 
 
 def _row(**values) -> Metric:
@@ -262,14 +286,70 @@ def test_the_definition_covers_every_column():
     assert FIELD in COLUMNS
 
 
-def test_a_column_not_written_yet_is_no_field_a_request_sends():
-    """A column is left out of the lists below only while no request can set
-    it. Once ``MetricBase`` has the field, it is written: take it out of
-    ``NOT_WRITTEN_YET``, and each list here must carry it."""
+def test_the_derived_columns_are_no_field_a_request_sends():
+    """The kind and the stored definition are derived (#2599), and only a
+    ratio sends its definition; every other column is a field of
+    ``MetricBase`` and is held as sent."""
     columns = {c.name for c in Metric.__table__.columns}
-    assert NOT_WRITTEN_YET <= columns, sorted(NOT_WRITTEN_YET - columns)
-    sent = sorted(NOT_WRITTEN_YET & set(MetricBase.model_fields))
-    assert sent == [], f"written now, so no longer exempt: {sent}"
+    assert DERIVED | APART <= columns, sorted((DERIVED | APART) - columns)
+    assert DERIVED & set(MetricBase.model_fields) == SENT_BY_A_RATIO
+    assert APART <= set(MetricBase.model_fields)
+    assert set(COLUMNS) <= set(MetricBase.model_fields)
+
+
+@pytest.mark.regression
+def test_the_stored_definition_is_written_copied_and_compared():
+    """Create and a draft's PUT write the kind and the definition (a metric
+    with a delay: the placeholder from its own id, its event in its
+    definition); a clone copies them as stored with its own placeholder; the
+    audit compares them and the design etag hashes them when set (#2599)."""
+    db = _db()
+    service = ExperimentService(db)
+    body = ExperimentCreate.model_validate(_create_body(_definition()))
+    with patch.object(service, "_experiment_to_dict", return_value={}):
+        service.create_experiment(body, uuid.uuid4())
+    (row,) = _added_metrics(db)
+    assert (row.kind, row.definition) == (None, {"event_name": "purchase"})
+    assert row.event_name == placeholder(row.id)
+    source = _source()
+    source.metric_definitions = [row]
+    clone_db = MagicMock()
+    clone = ExperimentService(clone_db)
+    with patch.object(clone, "_experiment_to_dict", return_value={}):
+        clone.clone_experiment(source, uuid.uuid4())
+    (copy,) = _added_metrics(clone_db)
+    assert (copy.kind, copy.definition) == (None, {"event_name": "purchase"})
+    assert copy.event_name == placeholder(copy.id) != row.event_name
+    _, columns = AUDIT_NAME_ONLY_ROWS[EntityType.EXPERIMENT]["metrics"]
+    assert DERIVED | APART <= set(columns)
+    assert DERIVED | APART <= set(visual.DESIGN_METRIC_COLUMNS_WHEN_SET)
+
+
+@pytest.mark.regression
+def test_a_lookback_is_written_copied_answered_and_compared():
+    """The one column ``_definition``'s window keeps out: a lookback, through
+    create, the clone and the answer."""
+    looked = {**_definition(), FIELD: None, "lookback_hours": 168}
+    db = _db()
+    service = ExperimentService(db)
+    with patch.object(service, "_experiment_to_dict", return_value={}):
+        service.create_experiment(
+            ExperimentCreate.model_validate(_create_body(looked)), uuid.uuid4()
+        )
+    (row,) = _added_metrics(db)
+    assert row.lookback_hours == 168
+    source = _source()
+    source.metric_definitions = [row]
+    clone_db = MagicMock()
+    clone = ExperimentService(clone_db)
+    with patch.object(clone, "_experiment_to_dict", return_value={}):
+        clone.clone_experiment(source, uuid.uuid4())
+    (copy,) = _added_metrics(clone_db)
+    assert copy.lookback_hours == 168
+    row.created_at = row.updated_at = datetime.now(timezone.utc)
+    (answered,) = ExperimentService(MagicMock())._experiment_to_dict(source)["metrics"]
+    assert answered["lookback_hours"] == 168
+    assert answered["event_name"] == "purchase"
 
 
 def test_create_writes_every_column():
@@ -279,7 +359,7 @@ def test_create_writes_every_column():
     with patch.object(service, "_experiment_to_dict", return_value={}):
         service.create_experiment(body, uuid.uuid4())
     (row,) = _added_metrics(db)
-    found = {c: getattr(row, c) for c in COLUMNS}
+    found = _found(row)
     assert _missing(found) == [], f"missing {_missing(found)}"
 
 
@@ -293,7 +373,7 @@ def test_put_writes_every_column():
     with patch.object(service, "_experiment_to_dict", return_value={}):
         service.update_experiment(experiment, body)
     (row,) = _added_metrics(db)
-    found = {c: getattr(row, c) for c in COLUMNS}
+    found = _found(row)
     assert _missing(found) == [], f"missing {_missing(found)}"
 
 
@@ -386,7 +466,7 @@ def test_a_clone_copies_every_column():
     with patch.object(service, "_experiment_to_dict", return_value={}):
         service.clone_experiment(_source(), uuid.uuid4())
     (row,) = _added_metrics(db)
-    found = {c: getattr(row, c) for c in COLUMNS}
+    found = _found(row)
     assert _missing(found) == [], f"missing {_missing(found)}"
 
 

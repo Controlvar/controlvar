@@ -205,6 +205,10 @@ ALLOWED: Dict[str, Pairs] = {
     _SQ + "SequentialTestingService.compare_conversion_arms": _a("_mean_msprt"),
     _BS + "_analyze_mean_sums": _a("_mean_posteriors"),
     _BS + "BayesianService.analyze_means": _a("_analyze_mean_sums"),
+    # A ratio metric's own per-user totals (#2599), its numerator's and its
+    # denominator's, which ratio_analysis takes as PreparedRatioArms: a
+    # ratio is never analysed as a mean, and no mean's values are read here.
+    _S + "ratio_arms.py::user_totals": _a("windowed_users") | {EVENT_VALUE},
     # The interval fixtures are computed from values in hand.
     "backend/scripts/generate_results_interval_fixtures.py::_mean": _a(
         "per_user_mean_metric_result", "prepared_for_tests"
@@ -232,8 +236,11 @@ CHECKED: Dict[str, Tuple[str, bool]] = {
 #: (``"forms"``: five imports, five annotations, five ``isinstance``).
 #: Rule (b)'s eighth site is the daily series' read in ``mean_arms.py``, its
 #: ninth CUPED's history (``event_matching.covariate_history``); rule (a)'s
-#: last four are ``_value_map``'s definition and its three callers.
-RAW_COUNTS = {A: 51, B: 9, C: 0, D: 0, "forms": 15}
+#: last four are ``_value_map``'s definition and its three callers. #2599
+#: added 2 to rule (a) and 2 to rule (b): ``ratio_arms``' import and call of
+#: ``windowed_users``, and the value bound and the sum of a ratio's ``sum``
+#: side in ``ratio_arms.user_totals``.
+RAW_COUNTS = {A: 53, B: 11, C: 0, D: 0, "forms": 15}
 
 
 class Site(NamedTuple):

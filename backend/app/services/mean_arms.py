@@ -74,7 +74,7 @@ import json
 import logging
 import math
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import numpy as np
@@ -99,9 +99,11 @@ from backend.app.services.event_matching import (
     _event_instant,
     metric_event_filter,
     metric_events,
+    window_rule,
     windowed,
     windowed_users,
 )
+from backend.app.services.metric_kinds import MEAN, analysed_as_mean, known_kind
 from backend.app.services.sufficient_stats_analysis import (
     EVENT_COUNT_METRIC_TYPES,
     MEAN_METRIC_TYPES,
@@ -406,13 +408,11 @@ def control_mean_and_std_dev(prepared: PreparedMeanArms) -> Tuple[int, float, fl
     return n, total / n, std_dev
 
 
-def reads_values(metric: Any) -> bool:
-    """Whether ``metric`` is analysed as its mean per user: a revenue, count,
-    duration or custom metric (``MEAN_METRIC_TYPES``).  A metric with no type
-    is not, nor is no metric (the legacy conversion events)."""
-    if getattr(metric, "metric_type", None) is None:
-        return False
-    return metric_type_name(metric) in MEAN_METRIC_TYPES
+def _a_mean_metric(metric: Any) -> bool:
+    """Whether ``metric_kinds.analysis_kind`` says ``metric`` is a mean.  A
+    type in no kind is not: each reader of a mean's values raises
+    ``TypeError`` for anything that is not one."""
+    return known_kind(metric) == MEAN
 
 
 @dataclass(frozen=True)
@@ -552,8 +552,10 @@ def prepare_mean_arms(
     counts: Sequence[Mapping[str, Any]],
     *,
     members: Optional[Mapping[str, Set[str]]] = None,
+    at: Optional[datetime] = None,
 ) -> PreparedMeanArms:
-    """Read each arm's per-user values of a mean metric.
+    """Read each arm's per-user values of a mean metric. ``at`` is the
+    instant a lookback is placed against (``metric_events``; now when None).
 
     Args:
         reader: the service whose ``event_counts`` and ``value_totals`` read
@@ -578,7 +580,7 @@ def prepare_mean_arms(
         ValueError: no row is the control's, or ``members`` is given to the
             batched export's service, whose rows carry no user ids.
     """
-    if metric_type_name(metric) not in MEAN_METRIC_TYPES:
+    if not _a_mean_metric(metric):
         raise TypeError(
             f"a {metric_type_name(metric)} metric is not analysed as a mean; "
             f"prepare_mean_arms reads {', '.join(MEAN_METRIC_TYPES)} metrics"
@@ -591,7 +593,7 @@ def prepare_mean_arms(
             "the batched export's rows carry no user ids, so they cannot be "
             "read for a segment's members"
         )
-    events = metric_events(metric)
+    events = metric_events(metric, at)
     arms: List[PerUserTotals] = []
     for row in rows:
         if members is None:
@@ -653,7 +655,7 @@ def prepare_segment_mean_arms(
         ValueError: a segment has no row for the control, or ``reader`` is the
             batched export's service, whose rows carry no user ids.
     """
-    if metric_type_name(metric) not in MEAN_METRIC_TYPES:
+    if not _a_mean_metric(metric):
         raise TypeError(
             f"a {metric_type_name(metric)} metric is not analysed as a mean; "
             "prepare_segment_mean_arms reads "
@@ -740,8 +742,9 @@ def prepare_cuped_mean_arms(
     experiment stores winsorization they are capped as there, at the cap of
     every arm given.  ``x`` is the user's history read by the covariate
     metric's type: a count metric's is the number of the history's events,
-    a revenue, duration or custom metric's their value total, and any other
-    metric's 1 (any history) or 0.  A user with no history is ``x`` 0 and is
+    a revenue, duration or custom metric's their value total, and a
+    conversion metric's 1 (any history) or 0; a covariate of any other kind
+    raises ``MetricKindRefused``.  A user with no history is ``x`` 0 and is
     still one of the arm's users.
 
     ``arms`` holds ``(variant, n, conversions, values)`` per variant, as
@@ -754,7 +757,7 @@ def prepare_cuped_mean_arms(
             export's service, whose rows carry no user ids; or ``history`` is
             given without ``covariate_metric``.
     """
-    if metric_type_name(metric) not in MEAN_METRIC_TYPES:
+    if not _a_mean_metric(metric):
         raise TypeError(
             f"a {metric_type_name(metric)} metric is not analysed as a mean; "
             "prepare_cuped_mean_arms reads "
@@ -842,16 +845,13 @@ def _covariate_values(
     (``prepare_cuped_mean_arms``); a user with no history is absent (0)."""
     if history is None:
         return {}
-    kind = (
-        metric_type_name(covariate_metric)
-        if getattr(covariate_metric, "metric_type", None) is not None
-        else None
-    )
-    if kind in EVENT_COUNT_METRIC_TYPES:
+    # A proportion's x, or no metric's, is the presence of history; any kind
+    # but a mean or a proportion is refused (MetricKindRefused).
+    if not analysed_as_mean(covariate_metric):
+        return dict.fromkeys(history, 1.0)
+    if metric_type_name(covariate_metric) in EVENT_COUNT_METRIC_TYPES:
         return {user: float(h.events) for user, h in history.items()}
-    if kind in MEAN_METRIC_TYPES:
-        return {user: float(h.value) for user, h in history.items()}
-    return dict.fromkeys(history, 1.0)
+    return {user: float(h.value) for user, h in history.items()}
 
 
 def cuped_mean_metric_result(
@@ -975,7 +975,7 @@ def prepare_daily_mean_arms(
         TypeError: the metric is not a mean metric.
         ValueError: no day is given.
     """
-    if metric_type_name(metric) not in MEAN_METRIC_TYPES:
+    if not _a_mean_metric(metric):
         raise TypeError(
             f"a {metric_type_name(metric)} metric is not analysed as a mean; "
             f"prepare_daily_mean_arms reads {', '.join(MEAN_METRIC_TYPES)} metrics"
@@ -1149,7 +1149,7 @@ def _daily_values(
     ]
     starts = _assignment_starts(db, experiment_id, senders)
     del senders
-    window = timedelta(hours=events.window_hours) if windowed(events) else None
+    rule = window_rule(events) if windowed(events) else None
     counts_events = metric_type_name(metric) in EVENT_COUNT_METRIC_TYPES
     by_day: List[Dict[str, List[float]]] = [{} for _ in range(count)]
     rows = (
@@ -1170,10 +1170,7 @@ def _daily_values(
             happened: Optional[datetime] = _event_instant(created_at)
         except (TypeError, ValueError):
             happened = None
-        if window is not None and (
-            happened is None
-            or not assigned_at.replace(microsecond=0) <= happened < assigned_at + window
-        ):
+        if rule is not None and (happened is None or not rule(assigned_at, happened)):
             continue
         if counts_events:
             amount = 1.0

@@ -107,8 +107,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "a3842b74-d02b-531d-b130-5ec2f7158ec1",
@@ -135,7 +138,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "9708d45f-1c12-5cb7-972a-67195a03b3dc",
@@ -171,7 +176,9 @@
                   53.6654467405738,
                   139.21107298595462
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -302,8 +309,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "5a95fc76-435f-5e4a-ae75-2dce8d8ccabb",
@@ -330,7 +340,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "c69d614d-d548-59d2-857d-1e369cba3d19",
@@ -366,7 +378,9 @@
                   211.6761045278473,
                   388.3991800383979
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -500,8 +514,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "e0704cbd-1539-5b27-8c12-acaab87b008c",
@@ -528,7 +545,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "d69d40d3-b058-51b0-83e7-9ac1e7d0d6cc",
@@ -564,7 +583,9 @@
                   211.6761045278473,
                   388.3991800383979
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -698,8 +719,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "9241d76b-dd69-5363-b97f-a4b242392e68",
@@ -726,7 +750,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "093340e6-bd7f-5b60-8470-262bcbdb63ad",
@@ -762,7 +788,9 @@
                   211.6761045278473,
                   388.3991800383979
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -896,8 +924,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "cf6538c1-d9cc-5b58-b6e6-8d61c416e9c3",
@@ -924,7 +955,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "02906d53-3c8d-5b85-a8fe-74276e1a716f",
@@ -960,7 +993,9 @@
                   211.6761045278473,
                   388.3991800383979
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -1094,8 +1129,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "a70e631c-3246-50cd-9087-c87b6d0916f0",
@@ -1122,7 +1160,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "22a23220-d455-51bb-abea-1a66befe6f58",
@@ -1158,7 +1198,9 @@
                   176.55538144022347,
                   333.98018015921537
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -1307,8 +1349,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "c95349b0-0a9f-5da1-99b1-fbf3eecff2fc",
@@ -1335,7 +1380,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "9c572765-0fe3-5773-a58c-9ffd2c80aab7",
@@ -1371,7 +1418,9 @@
                   211.6761045278473,
                   388.3991800383979
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -1520,8 +1569,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "dcb023c7-4e69-595a-a5e5-d64921446ab8",
@@ -1548,7 +1600,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "59f4aeda-df02-5b9d-a960-d9f4c9712976",
@@ -1584,7 +1638,9 @@
                   211.6761045278473,
                   388.3991800383979
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -1715,8 +1771,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "47394173-eb3b-54f2-bfc3-bc322158e279",
@@ -1743,7 +1802,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "bd786805-cf24-5208-ba10-44824fb7a9e1",
@@ -1779,7 +1840,9 @@
                   211.6761045278473,
                   388.3991800383979
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -1843,8 +1906,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "77acf5c3-2b53-5810-aac4-45f3c345e558",
@@ -1871,7 +1937,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "72f2dbc8-60fe-5da4-9e3c-203314036065",
@@ -1907,7 +1975,9 @@
                   211.6761045278473,
                   388.3991800383979
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -2053,8 +2123,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "42d53762-90da-5edf-af73-d9fe2377c8bd",
@@ -2081,7 +2154,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "71ace10a-1076-54f8-a765-d1bb1a2f9a83",
@@ -2117,7 +2192,9 @@
                   6.493814309388875,
                   29.306824446430696
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "9bdf10b5-2e25-5ece-aa18-89db72608bf2",
@@ -2144,7 +2221,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -2307,8 +2386,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "f3ab5a58-d819-510a-8bef-819ffc5e7a7d",
@@ -2335,7 +2417,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "9804e065-dfe7-511d-9fc2-74baaa587638",
@@ -2371,7 +2455,9 @@
                   6.493814309388875,
                   29.306824446430696
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "df90d0bf-204d-51c0-ba93-fe7548b44adb",
@@ -2398,7 +2484,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,
@@ -2528,8 +2616,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "70eb430b-6fc6-57bc-8445-6aaf1895631c",
@@ -2556,7 +2647,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "fb72c44b-52bb-5239-b7db-9634151d3e57",
@@ -2583,7 +2676,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": false,
@@ -2719,8 +2814,11 @@
             "is_primary": true,
             "lower_is_better": false,
             "analysis": "proportion",
+            "unavailable_reason": null,
             "winsorization": null,
             "conversion_window_hours": null,
+            "delay_hours": null,
+            "lookback_hours": null,
             "variants": [
               {
                 "variant_id": "c14b636f-6647-551f-a7cc-4c1692cb69f2",
@@ -2747,7 +2845,9 @@
                 "relative_improvement_pct_ci": null,
                 "incremental_impact": null,
                 "incremental_impact_ci": null,
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "6e898b57-5feb-5467-9afb-22acd7bac2d0",
@@ -2783,7 +2883,9 @@
                   64.12186281260118,
                   175.9530087023149
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               },
               {
                 "variant_id": "61163377-9b46-5640-84e2-3a2233f83bd3",
@@ -2819,7 +2921,9 @@
                   -23.499535841060563,
                   83.52738963022543
                 ],
-                "open_window_users": null
+                "open_window_users": null,
+                "numerator_total": null,
+                "denominator_total": null
               }
             ],
             "has_significant_result": true,

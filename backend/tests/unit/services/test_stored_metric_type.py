@@ -19,12 +19,22 @@ from backend.app.services.experiment_service import (
 pytestmark = pytest.mark.unit
 
 
+#: A schema value stored under another label (#2599): retention is stored as
+#: a conversion and a ratio as a count, each with its kind beside it
+#: (``metric_definition.PUBLIC_TYPES``).
+STORED_UNDER = {
+    "retention": ModelMetricType.CONVERSION,
+    "ratio": ModelMetricType.COUNT,
+}
+
+
 @pytest.mark.regression
 @pytest.mark.parametrize("member", list(SchemaMetricType))
 def test_each_schema_value_is_stored_as_the_same_model_value(member):
-    assert stored_metric_type(member) is ModelMetricType(member.value)
-    assert stored_metric_type(member.value) is ModelMetricType(member.value)
-    assert stored_metric_type(member.value.upper()) is ModelMetricType(member.value)
+    label = STORED_UNDER.get(member.value) or ModelMetricType(member.value)
+    assert stored_metric_type(member) is label
+    assert stored_metric_type(member.value) is label
+    assert stored_metric_type(member.value.upper()) is label
 
 
 def test_a_model_member_and_a_missing_value():
@@ -41,5 +51,6 @@ def test_an_unknown_value_is_refused_with_a_fixed_message(value):
     assert raised.value.field == "metrics"
     assert raised.value.message == UNKNOWN_METRIC_TYPE_MESSAGE
     assert UNKNOWN_METRIC_TYPE_MESSAGE == (
-        "metric_type must be one of: conversion, revenue, count, duration, custom"
+        "metric_type must be one of: conversion, revenue, count, duration, "
+        "custom, retention, ratio"
     )

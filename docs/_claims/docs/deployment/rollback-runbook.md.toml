@@ -2923,10 +2923,31 @@ text = "It does not refuse, and nothing restores them: an upgrade afterwards add
 by = ["test:backend/tests/integration/database/test_metric_kinds_migration.py::test_the_downgrade_drops_every_column_and_check_and_nothing_else"]
 
 [[unit]]
-text = "Nothing in the release that adds them writes them, so the downgrade loses only what was stored in them some other way."
+text = "The release that adds them writes none of them."
 by = [
-    "test:backend/tests/unit/services/test_metric_kind_columns_have_no_reader.py::test_nothing_but_the_models_and_the_revision_names_the_columns",
-    "test:backend/tests/unit/services/test_metric_kind_columns_have_no_reader.py::test_no_request_or_response_schema_has_any_of_the_fields",
+    "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_an_earlier_database_gains_the_columns_and_checks_and_no_data",
+]
+
+[[unit]]
+text = "From 0.54.0 they hold each metric's delay, lookback and retention, and the event of a metric with one of those, whose own event_name is then a reserved placeholder: the downgrade loses them."
+by = [
+    "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_the_downgrade_drops_every_column_and_check_and_nothing_else",
+    "test:backend/tests/integration/database/test_metric_kinds_previous_release.py::test_the_previous_release_shows_these_metrics_as_zero_and_loses_what_it_saves",
+]
+
+[[unit]]
+text = "For metrics set up in 0.54.0, an older release shows them as zero, never an error, and its recommendation never says to ship or keep from them."
+by = [
+    "test:backend/tests/integration/database/test_metric_kinds_previous_release.py::test_the_previous_release_shows_these_metrics_as_zero_and_loses_what_it_saves",
+    "test:backend/tests/integration/database/test_metric_kinds_previous_release.py::test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero",
+]
+
+[[unit]]
+text = "If Bayesian analysis is on, that release's Bayesian decision can still read STOP_WINNER from those zeros when the arms differ in size (with the default prior, when an arm has under 3% of the users), as it can for any experiment before its first conversion."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_zero_counts.py::test_two_arms_with_one_at_3_percent_of_the_users_continue",
+    "test:backend/tests/unit/services/test_bayesian_zero_counts.py::test_three_arms_at_3_and_48_5_percent_continue",
+    "test:backend/tests/unit/services/test_bayesian_zero_counts.py::test_equal_arms_continue_under_every_prior",
 ]
 
 [[unit]]

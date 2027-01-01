@@ -38,6 +38,7 @@ from backend.app.schemas.visual import (
     is_split_url,
     visual_write_problem,
 )
+from backend.app.services.metric_definition import COLUMNS, public_event, public_type
 
 # --- refusals on a write (422) -------------------------------------------------
 
@@ -202,7 +203,12 @@ def visual_start_problem(experiment: Any) -> Optional[str]:
         except ValidationError:
             return CHANGES_NOT_VALID.format(name=name)
     metrics = _get(experiment, "metric_definitions") or []
-    measured = {_get(metric, "event_name") for metric in metrics}
+    # The event each metric analyses; a metric with no one event (a ratio or a
+    # funnel) matches no goal. Imported here, to keep this module's own imports
+    # to models and schemas.
+    from backend.app.services.metric_kinds import single_event_name
+
+    measured = {single_event_name(metric) for metric in metrics}
     for goal in config.goals:
         if goal.event_name not in measured:
             return GOAL_HAS_NO_METRIC.format(event_name=goal.event_name)
@@ -286,10 +292,15 @@ DESIGN_METRIC_COLUMNS = (
     "lower_is_better",
 )
 #: Metric columns hashed only when set: the conversion window (#1934) and the
-#: library metric a metric was copied from (#2213). Left out when null, so a
-#: design whose metrics have neither has the etag it had before they were
-#: hashed.
-DESIGN_METRIC_COLUMNS_WHEN_SET = ("conversion_window_hours", "library_metric_id")
+#: library metric a metric was copied from (#2213), and #2599's kind,
+#: definition, delay and lookback (``metric_definition.COLUMNS``). Left out
+#: when null, so a design whose metrics have none of them has the etag it had
+#: before they were hashed.
+DESIGN_METRIC_COLUMNS_WHEN_SET = (
+    "conversion_window_hours",
+    "library_metric_id",
+    *COLUMNS,
+)
 #: A metric's guardrail (#2218): not a column of the metric's row but a row of
 #: ``guardrails`` keyed by it. Its definition (``DESIGN_GUARDRAIL_FIELDS``) is
 #: hashed under this key only when the metric has one, so a design without a
@@ -318,8 +329,12 @@ def _canonical(value: Any) -> str:
 def _metric_design(metric: Any, guardrail: Any = None) -> Dict[str, Any]:
     """One metric row's design columns, those of
     ``DESIGN_METRIC_COLUMNS_WHEN_SET`` that are not null, and its guardrail's
-    definition when it has one."""
+    definition when it has one. The event and the type are the public ones
+    (#2599): a stored placeholder changes with each save's new row id, the
+    design does not."""
     design = {column: _plain(_get(metric, column)) for column in DESIGN_METRIC_COLUMNS}
+    design["event_name"] = public_event(metric)
+    design["metric_type"] = public_type(metric)
     for column in DESIGN_METRIC_COLUMNS_WHEN_SET:
         value = _get(metric, column)
         if value is not None:

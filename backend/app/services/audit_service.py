@@ -21,6 +21,11 @@ from sqlalchemy.orm import Session
 from backend.app.core.metrics import audit_write_failures_total
 from backend.app.models.audit_log import ActionType, AuditLog, EntityType
 from backend.app.models.user import UserRole
+from backend.app.services.metric_definition import (
+    public_definition,
+    public_event,
+    public_type,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +114,8 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         "is_active",
     ),
     # A library metric (#2213): every copied field but the description, and
-    # when it was archived.
+    # when it was archived. The event and the type are the public ones, the
+    # kind included in the type (#2599, ``_read``).
     EntityType.LIBRARY_METRIC: (
         "name",
         "event_name",
@@ -117,6 +123,12 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         "lower_is_better",
         "conversion_window_hours",
         "archived_at",
+        # #2599: a whole number of hours each, as the conversion window is.
+        "delay_hours",
+        "lookback_hours",
+        # #2599: a ratio's numerator and denominator as answered, null for
+        # every other type (``_PUBLIC_VALUE_FIELDS``).
+        "definition",
     ),
 }
 
@@ -202,6 +214,12 @@ AUDIT_NAME_ONLY_ROWS: Dict[EntityType, Dict[str, Tuple[str, Tuple[str, ...]]]] =
                 "lower_is_better",
                 "conversion_window_hours",
                 "library_metric_id",
+                # #2599: the kind, the stored definition and the windows; the
+                # event and the type above are compared as answered (_read).
+                "kind",
+                "definition",
+                "delay_hours",
+                "lookback_hours",
             ),
         ),
     },
@@ -391,7 +409,34 @@ def _plain(value: Any) -> Any:
     return value
 
 
+#: The fields a metric (an experiment's, or the metric library's) answers as
+#: its public event and type (#2599): an entry records what a response shows,
+#: never a stored placeholder, which changes with each row's id.
+_PUBLIC_FIELDS = {"event_name": public_event, "metric_type": public_type}
+
+#: Value fields an entity's entry records as answered rather than as stored:
+#: a library metric's ``definition`` is a ratio's numerator and denominator,
+#: null for every other type, whose stored definition is its event alone
+#: (#2599). An experiment's metrics compare the stored definition by name
+#: only, which holds no row id.
+_PUBLIC_VALUE_FIELDS: Dict[EntityType, Dict[str, Any]] = {
+    EntityType.LIBRARY_METRIC: {"definition": public_definition},
+}
+
+
+def _read_value(entity_type: EntityType, source: Any, field: str) -> Any:
+    """A value field of ``source`` as its entry records it (``_read``, or
+    ``_PUBLIC_VALUE_FIELDS``')."""
+    public = _PUBLIC_VALUE_FIELDS.get(entity_type, {}).get(field)
+    if public is not None:
+        return public(source)
+    return _read(source, field)
+
+
 def _read(source: Any, field: str) -> Any:
+    public = _PUBLIC_FIELDS.get(field)
+    if public is not None:
+        return public(source)
     if isinstance(source, dict):
         return source.get(field)
     return getattr(source, field, None)
@@ -431,7 +476,8 @@ def audit_snapshot(entity_type: EntityType, source: Any) -> Dict[str, Any]:
     Take it before the change, while the row still holds the old values.
     """
     snap: Dict[str, Any] = {
-        field: _plain(_read(source, field)) for field in AUDIT_VALUE_FIELDS[entity_type]
+        field: _plain(_read_value(entity_type, source, field))
+        for field in AUDIT_VALUE_FIELDS[entity_type]
     }
     for field in AUDIT_NAME_ONLY_FIELDS[entity_type]:
         snap["#" + field] = _fingerprint(_read(source, field))

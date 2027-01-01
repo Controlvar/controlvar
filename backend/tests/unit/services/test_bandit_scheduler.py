@@ -519,6 +519,9 @@ def _mock_metric(event_name: str, is_primary: bool):
     # Named after its event: the metric read is the first by name (#2383).
     metric.name = event_name
     metric.event_name = event_name
+    # A stored metric has a type: the lead is classified before its events
+    # are read (metric_kinds), and a mock's own attribute is no type at all.
+    metric.metric_type = "conversion"
     metric.conversion_window_hours = None
     metric.is_primary = is_primary
     return metric
@@ -1183,6 +1186,53 @@ class TestDynamoDBCompleteness:
         assert stats[vid1].pulls == 20
         assert stats[vid1].successes == 4
         assert stats[vid2].successes == 2
+
+    def _refused_lead(self, stored):
+        """A primary metric of a kind the bandit does not analyse, with
+        PostgreSQL and DynamoDB both holding counts that must not be read.
+        ``stored(vid1, vid2)`` gives the persisted BanditState, or None."""
+        scheduler, exp, vid1, vid2 = self._setup()
+        exp.metric_definitions[0].metric_type = "ratio"
+        state = stored(vid1, vid2)
+        scheduler.db.query.return_value.filter.return_value.first.return_value = state
+        stats = self._stats(
+            scheduler,
+            exp,
+            (vid1, vid2),
+            dynamo=_fake_counter_provider({vid1: (50, 40), vid2: (50, 10)}),
+            pg_pulls={vid1: 30, vid2: 30},
+            pg_conv={vid1: 20, vid2: 5},
+        )
+        return stats, vid1, vid2
+
+    @pytest.mark.regression
+    def test_a_refused_primary_metric_keeps_the_stored_state(self):
+        """#2599: the refusal skips DynamoDB as well as PostgreSQL, so the
+        tick uses the stored BanditState, never DynamoDB's conversion
+        counter."""
+        from backend.app.models.bandit_state import BanditState
+
+        def stored(vid1, vid2):
+            state = MagicMock(spec=BanditState)
+            state.variant_weights = {
+                vid1: {"successes": 3, "failures": 1, "pulls": 4},
+                vid2: {"successes": 1, "failures": 3, "pulls": 4},
+            }
+            return state
+
+        stats, vid1, vid2 = self._refused_lead(stored)
+        assert [(stats[v].pulls, stats[v].successes) for v in (vid1, vid2)] == [
+            (4, 3),
+            (4, 1),
+        ]
+
+    @pytest.mark.regression
+    def test_a_refused_primary_metric_with_no_stored_state_gets_priors(self):
+        stats, vid1, vid2 = self._refused_lead(lambda vid1, vid2: None)
+        assert [(stats[v].pulls, stats[v].successes) for v in (vid1, vid2)] == [
+            (0, 0),
+            (0, 0),
+        ]
 
 
 # ===========================================================================

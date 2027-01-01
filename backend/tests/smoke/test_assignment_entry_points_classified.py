@@ -83,6 +83,8 @@ INVENTORY: Dict[str, str] = {
     # The count of users with less than a whole window (#1934).
     "backend/app/services/analysis_service.py::open_window_counts": READS,
     "backend/app/services/analysis_service.py::AnalysisService._assignment_count": READS,
+    # A retention metric's users, those whose window has closed (#2599).
+    "backend/app/services/analysis_service.py::AnalysisService._closed_window_count": READS,
     "backend/app/services/analysis_service.py::AnalysisService._bayesian_observations": READS,
     "backend/app/services/analysis_service.py::AnalysisService._experiment_totals": READS,
     "backend/app/services/analysis_service.py::AnalysisService._daily_entries": READS,

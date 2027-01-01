@@ -3,7 +3,12 @@ import { SequentialTestingResponse } from '@/types/sequential';
 import { EarlyStoppingBanner, sequentialArms } from './EarlyStoppingBanner';
 import { EvidenceRatioChart } from './EvidenceRatioChart';
 import { AnalysisNotice } from '@/components/results/shared/AnalysisNotice';
-import { formatAmount, formatSignedAmount } from '@/components/results/shared/resultFormat';
+import {
+  formatAmount,
+  formatSignedAmount,
+  isKnownAnalysis,
+  unknownAnalysisLine,
+} from '@/components/results/shared/resultFormat';
 
 interface SequentialMonitorProps {
   data: SequentialTestingResponse;
@@ -43,6 +48,19 @@ export function SequentialMonitor({
   variantCount,
   decisionAlsoNeeds,
 }: SequentialMonitorProps) {
+  // An analysis this dashboard does not know (a ratio, #2599): one read-only
+  // line, never its sequence and stopping banner in a share's units.
+  if (!isKnownAnalysis(data)) {
+    return (
+      <div data-testid="sequential-monitor" className="space-y-6">
+        <AnalysisNotice status={data.analysis_status} notice={data.analysis_notice} />
+        <p className="text-sm text-slate-600" data-testid="sequential-unknown-analysis">
+          {unknownAnalysisLine(data)}
+        </p>
+      </div>
+    );
+  }
+
   const boundary = data.msprt_result?.boundary ?? 1 / 0.05; // default 20
   const asMean = data.analysis === 'mean';
   const meanName = meanLabel ?? 'mean per user';

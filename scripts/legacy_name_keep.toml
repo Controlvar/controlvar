@@ -1654,6 +1654,12 @@ count = 4
 reason = "K18: CI plumbing (env-inventory.md)"
 
 [[keep]]
+path = ".github/workflows/pr-qa-gate.yml"
+literal = "EXPERIMENTLY_TEST_SHARD"
+count = 2
+reason = "K18: CI plumbing (env-inventory.md)"
+
+[[keep]]
 path = "backend/tests/shard.py"
 literal = "EXPERIMENTLY_TEST_SHARD"
 count = 6

@@ -44,12 +44,43 @@ because some SDKs send whole seconds; an event dated before the assignment does
 not count.  The rule is applied in Python on instants, never by comparing the
 stored text in SQL.  Without a window every reader runs the statements it ran
 before.
+
+**A metric's delay and lookback** (#2599): with a delay of ``D`` hours the
+window starts ``D`` hours after the assignment, ``floor_to_second(a) + D <= t
+< a + D + window`` (no upper bound without a conversion window); with a
+lookback of ``L`` hours an event also counts only when ``E - L <= t < E``,
+where ``E`` is when the experiment's counting stopped
+(``analysis_service.open_window_time``: now while it runs, its end date once
+it has ended). A **retention** metric is a delayed window counted only for
+the users whose window has closed by ``E`` (``a + D + window <= E``): the
+others are left out of its numerator here and of its denominator by the
+results. Hours are elapsed time on naive UTC instants, never calendar days in
+a time zone. ``in_window`` is the one rule; ``windowed_users`` and the daily
+mean series apply it. With no delay, lookback or retention the rule is the
+conversion window's, and with nothing set every reader runs the statements
+it ran before.
+
+**A ratio metric** (#2599) counts two events, its numerator's and its
+denominator's, which ``analysis_event_name`` refuses to name: its readers
+take ``ratio_events(metric)``, one ``MetricEvents`` for each side with the
+metric's own windows (``ratio_arms`` reads them).
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Set,
+    Tuple,
+)
 
 from sqlalchemy import String, and_, any_, bindparam, cast, func
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -58,6 +89,16 @@ from sqlalchemy.orm import Session
 from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event, EventType
 from backend.app.models.experiment import MAX_CONVERSION_WINDOW_HOURS
+from backend.app.services.metric_definition import ratio_sides
+from backend.app.services.metric_definition import windows as metric_windows
+from backend.app.services.metric_kinds import (
+    RATIO,
+    RETENTION,
+    MetricKindRefused,
+    analysis_event_name,
+    analysis_kind,
+    known_kind,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,11 +120,21 @@ class MetricEvents:
 
     ``window_hours`` is the metric's ``conversion_window_hours`` (#1934): a
     whole number of hours from 1 to ``MAX_CONVERSION_WINDOW_HOURS``, or
-    ``None`` for no window.  Anything else is refused here.
+    ``None`` for no window.  ``delay`` and ``lookback`` are the metric's
+    delay and lookback (#2599), in hours, each with the same bounds or
+    ``None``; ``retention`` says the metric counts only the users whose
+    window has closed by ``until``.  ``until`` is when the experiment's
+    counting stopped (naive UTC), which a lookback and retention place their
+    window against; it is not compared, so two reads of one metric in one
+    computation are the same key.  Anything else is refused here.
     """
 
     event_name: str
     window_hours: Optional[int]
+    delay: Optional[int] = None
+    lookback: Optional[int] = None
+    retention: bool = False
+    until: Optional[datetime] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.event_name, str) or not self.event_name:
@@ -91,17 +142,22 @@ class MetricEvents:
                 "MetricEvents needs a non-empty event name; "
                 "None stands for the legacy events"
             )
-        hours = self.window_hours
-        if hours is not None and (
-            type(hours) is not int or not 1 <= hours <= MAX_CONVERSION_WINDOW_HOURS
-        ):
-            raise ValueError(
-                "window_hours must be None or a whole number of hours from 1 to "
-                f"{MAX_CONVERSION_WINDOW_HOURS}"
-            )
+        for name in ("window_hours", "delay", "lookback"):
+            hours = getattr(self, name)
+            if hours is not None and (
+                type(hours) is not int or not 1 <= hours <= MAX_CONVERSION_WINDOW_HOURS
+            ):
+                raise ValueError(
+                    f"{name} must be None or a whole number of hours from 1 to "
+                    f"{MAX_CONVERSION_WINDOW_HOURS}"
+                )
+        if self.retention and (self.delay is None or self.window_hours is None):
+            raise ValueError("retention needs a delay and a window")
+        if (self.lookback is not None or self.retention) and self.until is None:
+            raise ValueError("a lookback and retention need until")
 
 
-def metric_events(metric: Any) -> Optional[MetricEvents]:
+def metric_events(metric: Any, at: Optional[datetime] = None) -> Optional[MetricEvents]:
     """
     The events ``metric`` counts, or ``None`` when it names no event.
 
@@ -110,16 +166,169 @@ def metric_events(metric: Any) -> Optional[MetricEvents]:
     ``conversion_event_filter("")`` both select: an experiment's results read
     it for a metric with an empty event name, and for no metric at all.  The
     legacy events have no window.
+
+    The name is read through ``metric_kinds.analysis_event_name``, which
+    raises for a ratio or a funnel (their events are not one name) and for a
+    type in no kind, rather than answer ``None`` and so the legacy events.
+
+    A metric's delay and lookback come with it (#2599), and a retention
+    metric is marked as one. A lookback and retention are placed against when
+    the experiment's counting stopped (``open_window_time`` of the metric's
+    experiment at ``at``, now when ``at`` is None): when that is not recorded
+    (paused, or archived without an end date) this raises
+    ``MetricKindRefused`` with ``WINDOW_NOT_COMPUTED`` rather than place the
+    window anywhere. A metric with none of them is read as before.
     """
-    name = getattr(metric, "event_name", None) if metric is not None else None
+    name = analysis_event_name(metric)
     if not name:
         return None
-    return MetricEvents(name, getattr(metric, "conversion_window_hours", None))
+    window = getattr(metric, "conversion_window_hours", None)
+    delay, lookback = metric_windows(metric)
+    retention = analysis_kind(metric) == RETENTION
+    until = None
+    if lookback is not None or retention:
+        until = _counting_stopped(metric, at)
+        if until is None:
+            raise MetricKindRefused.window_not_computed(
+                RETENTION if retention else None
+            )
+    return MetricEvents(name, window, delay, lookback, retention, until)
+
+
+def window_end_missing(metric: Any, at: Optional[datetime] = None) -> bool:
+    """Whether ``metric_events`` refuses *metric* with ``WINDOW_NOT_COMPUTED``
+    (#2599): it has a lookback or is a retention metric, and when its
+    experiment's counting stopped is not recorded (paused, or archived
+    without an end date). The check that answers that in place of catching
+    the refusal, for a reader with no ``try`` (the interaction pair). Never
+    raises: a kind that cannot be read is no retention here."""
+    _, lookback = metric_windows(metric)
+    if lookback is None and known_kind(metric) != RETENTION:
+        return False
+    return _counting_stopped(metric, at) is None
+
+
+class RatioEvents(NamedTuple):
+    """The events a ratio metric counts (#2599): its numerator's and its
+    denominator's, each a ``MetricEvents`` with the metric's own windows, and
+    what each side totals per user (``count``: its number of events;
+    ``sum``: the total of their values with ``abs(value) <= VALUE_BOUND``)."""
+
+    numerator: MetricEvents
+    numerator_value: str
+    denominator: MetricEvents
+    denominator_value: str
+
+
+def ratio_events(metric: Any, at: Optional[datetime] = None) -> RatioEvents:
+    """The events a ratio metric counts, from its stored definition
+    (``metric_definition.ratio_sides``): ``metric_events``' counterpart for
+    a kind whose events are two names, which ``analysis_event_name`` refuses.
+    Each side carries the metric's conversion window, delay and lookback, a
+    lookback placed as ``metric_events`` places it.
+
+    Raises:
+        MetricKindRefused: the metric is not a ratio (its kind's own
+            refusal), its definition was lost or is not a ratio's, or it has
+            a lookback with no end to place it at (``WINDOW_NOT_COMPUTED``).
+    """
+    kind = analysis_kind(metric)
+    if kind != RATIO:
+        raise MetricKindRefused(kind)
+    sides = ratio_sides(metric)
+    if sides is None:
+        raise MetricKindRefused(RATIO)
+    window = getattr(metric, "conversion_window_hours", None)
+    delay, lookback = metric_windows(metric)
+    until = None
+    if lookback is not None:
+        until = _counting_stopped(metric, at)
+        if until is None:
+            raise MetricKindRefused.window_not_computed(RATIO)
+    (num_event, num_value), (den_event, den_value) = sides
+    return RatioEvents(
+        MetricEvents(num_event, window, delay, lookback, False, until),
+        num_value,
+        MetricEvents(den_event, window, delay, lookback, False, until),
+        den_value,
+    )
+
+
+def _counting_stopped(metric: Any, at: Optional[datetime]) -> Optional[datetime]:
+    """When the metric's experiment stopped counting, at *at* (now when
+    None): ``open_window_time``, None when that is not recorded."""
+    # Imported here: analysis_service imports this module.
+    from backend.app.services.analysis_service import open_window_time
+
+    experiment = getattr(metric, "experiment", None)
+    if experiment is None:
+        return None
+    return open_window_time(experiment, at or datetime.now(timezone.utc))
 
 
 def windowed(events: Any) -> bool:
-    """Whether ``events`` is a ``MetricEvents`` with a conversion window."""
-    return isinstance(events, MetricEvents) and events.window_hours is not None
+    """Whether ``events`` is a ``MetricEvents`` with a conversion window, a
+    delay, a lookback or retention: its events are read with ``in_window``."""
+    return isinstance(events, MetricEvents) and (
+        events.window_hours is not None
+        or events.delay is not None
+        or events.lookback is not None
+        or events.retention
+    )
+
+
+def window_rule(events: MetricEvents) -> Callable[[datetime, datetime], bool]:
+    """``in_window`` for ``events``, its hours turned into spans once:
+    ``rule(assigned_at, happened)`` says whether an event at ``happened`` of a
+    user assigned at ``assigned_at`` counts (both naive UTC)."""
+    start = timedelta(hours=events.delay or 0)
+    length = (
+        None if events.window_hours is None else timedelta(hours=events.window_hours)
+    )
+    until = events.until
+    since = (
+        None if events.lookback is None else until - timedelta(hours=events.lookback)
+    )
+    retention = events.retention
+
+    def counts(assigned_at: datetime, happened: datetime) -> bool:
+        if happened < assigned_at.replace(microsecond=0) + start:
+            return False
+        if length is not None and not happened < assigned_at + start + length:
+            return False
+        if since is not None and not since <= happened < until:
+            return False
+        if retention and assigned_at + start + length > until:
+            return False
+        return True
+
+    return counts
+
+
+def in_window(events: MetricEvents, assigned_at: datetime, happened: datetime) -> bool:
+    """Whether an event at ``happened`` counts for a user assigned at
+    ``assigned_at`` (both naive UTC): ``floor_to_second(a) + delay <= t < a +
+    delay + window`` (no upper bound without a window), with a lookback also
+    ``until - lookback <= t < until``, and for retention only when the
+    user's window has closed, ``a + delay + window <= until``."""
+    return window_rule(events)(assigned_at, happened)
+
+
+def window_closed(events: MetricEvents, assigned_at: datetime) -> bool:
+    """Whether a retention metric counts the user assigned at ``assigned_at``:
+    their window has closed by ``until``."""
+    return (
+        assigned_at + timedelta(hours=(events.delay or 0) + (events.window_hours or 0))
+        <= events.until
+    )
+
+
+def retention_cutoff(events: MetricEvents) -> datetime:
+    """The latest assignment time a retention metric counts: ``until`` minus
+    its delay and window (``window_closed``)."""
+    return events.until - timedelta(
+        hours=(events.delay or 0) + (events.window_hours or 0)
+    )
 
 
 def metric_event_name(events: Optional[MetricEvents]) -> Optional[str]:
@@ -316,8 +525,10 @@ def windowed_users(
 
     ``variant_id`` None reads every variant of the experiment.  An event
     counts when it matches ``metric_event_filter(events)``, is tagged with the
-    variant its sender is assigned to, and happened at ``t`` with
-    ``floor_to_second(a) <= t < a + window_hours``: ``a`` is the sender's
+    variant its sender is assigned to, and happened at ``t`` inside the
+    metric's window (``window_rule``: ``floor_to_second(a) <= t < a +
+    window_hours`` with a conversion window alone; a delay, a lookback and
+    retention as the module docstring says): ``a`` is the sender's
     ``assignments.created_at`` (naive UTC, written by the server) and ``t``
     the event's stored ``created_at`` parsed to a UTC instant here, in Python
     (``_naive_utc``), never compared as text in SQL.  An event whose time
@@ -342,7 +553,7 @@ def windowed_users(
     ]
     starts = _assignment_starts(db, experiment_id, senders)
     del senders
-    window = timedelta(hours=events.window_hours)
+    counts = window_rule(events)
     found: Dict[Tuple[str, str], WindowedUser] = {}
     unreadable = 0
     # The tag as text: a uuid object per event row costs more than the rest of
@@ -366,7 +577,7 @@ def windowed_users(
         except (TypeError, ValueError):
             unreadable += 1
             continue
-        if not assigned_at.replace(microsecond=0) <= happened < assigned_at + window:
+        if not counts(assigned_at, happened):
             continue
         key = (assigned_variant, user)
         row = found.get(key)

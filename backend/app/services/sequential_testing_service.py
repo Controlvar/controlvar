@@ -20,7 +20,10 @@ A conversion metric is compared as a difference in proportions
 (``run_sequential_analysis``).  A revenue, count, duration or custom metric is
 compared as a difference in means per assigned user
 (``run_mean_sequential_analysis``), on the values ``mean_arms.prepare_mean_arms``
-read: see ``_mean_msprt`` for the variance and the mixing variance.
+read: see ``_mean_msprt`` for the variance and the mixing variance.  A ratio
+metric (#2599) is compared as a difference in ratios of totals
+(``run_ratio_sequential_analysis``), on the totals
+``ratio_arms.prepare_ratio_arms`` read: see ``_ratio_msprt``.
 ``compare_mean_arms`` and ``compare_conversion_arms`` compare every treatment
 arm with the control by the same statistic, a conversion's users read as 0 or
 1 (``guardrail_check`` reads them).
@@ -44,6 +47,12 @@ from backend.app.services.mean_arms import (
     PreparedMeanArms,
     mean_arm_sums,
     squared_deviations,
+)
+from backend.app.services.ratio_analysis import (
+    PreparedRatioArms,
+    RatioArmSums,
+    arm_sums,
+    residual_squares,
 )
 from backend.app.services.sufficient_stats_analysis import BinomialVariant
 
@@ -724,6 +733,64 @@ class SequentialTestingService:
             required_sample_size=config.get("required_sample_size", 10000),
         )
 
+    def run_ratio_sequential_analysis(
+        self,
+        prepared: Optional[PreparedRatioArms],
+        config: Dict[str, Any],
+    ) -> SequentialAnalysis:
+        """
+        Run the sequential analysis of a ratio metric (#2599): the
+        difference in the ratio of totals, treatment minus control.
+
+        ``prepared`` is the ``PreparedRatioArms`` that
+        ``ratio_arms.prepare_ratio_arms`` read: the control is its arm whose
+        variant ``is_control``, the treatment its first other arm, each read
+        as ``ratio_analysis.arm_sums``; ``_ratio_msprt`` computes the mSPRT
+        and its confidence sequence. With no treatment arm, or ``prepared``
+        None, an arm with no arm to read has no users, and nothing is
+        measured.
+
+        ``config`` is ``run_sequential_analysis``'s; ``tau_squared`` is a
+        multiple of the pooled per-user variance of the linearised values,
+        and the analysis uses at most ``MEAN_TAU_SQUARED_LIMIT``, as for a
+        mean (``analysed_tau_squared``).
+
+        Raises:
+            TypeError: ``prepared`` is neither a ``PreparedRatioArms`` nor
+                None.
+            ValueError: ``prepared`` has no arm that is the control.
+        """
+        if prepared is not None and not isinstance(prepared, PreparedRatioArms):
+            raise TypeError(
+                "run_ratio_sequential_analysis takes the PreparedRatioArms that "
+                "ratio_arms.prepare_ratio_arms returns, not "
+                f"{type(prepared).__name__}"
+            )
+        arms = prepared.arms if prepared is not None else ()
+        control = next((arm for arm in arms if arm.variant.is_control), None)
+        if prepared is not None and control is None:
+            raise ValueError("No variant is the control")
+        treatment = next((arm for arm in arms if not arm.variant.is_control), None)
+        no_users = RatioArmSums(0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        control_sums = arm_sums(control) if control is not None else no_users
+        treatment_sums = arm_sums(treatment) if treatment is not None else no_users
+        msprt_result, confidence_sequence = _ratio_msprt(
+            control_sums,
+            treatment_sums,
+            tau_squared=analysed_tau_squared(
+                config.get("tau_squared", 0.001), mean=True
+            ),
+            alpha=config.get("alpha", 0.05),
+        )
+        return self._analysis(
+            msprt_result,
+            confidence_sequence,
+            total_sample=control_sums.n + treatment_sums.n,
+            actual_days=config.get("actual_days", 0),
+            expected_days=config.get("expected_days", 14),
+            required_sample_size=config.get("required_sample_size", 10000),
+        )
+
     def compare_mean_arms(
         self,
         prepared: PreparedMeanArms,
@@ -979,6 +1046,95 @@ def _mean_msprt(
         return unmeasured, None
     mixing = tau_squared * pooled
     delta = sum_t / n_t - sum_c / n_c
+    z = delta / math.sqrt(variance)
+    log_lambda = 0.5 * math.log(variance / (variance + mixing)) + mixing * z**2 / (
+        2.0 * (variance + mixing)
+    )
+    lambda_ratio = math.exp(min(log_lambda, _LOG_FLOAT_MAX))
+    msprt = MSPRTResult(
+        lambda_ratio=lambda_ratio,
+        always_valid_p_value=min(1.0, 1.0 / lambda_ratio),
+        can_stop=lambda_ratio >= boundary,
+        evidence_strength=SequentialTestingService._classify_evidence(
+            lambda_ratio, boundary
+        ),
+        boundary=boundary,
+    )
+    half_width = SequentialTestingService.confidence_sequence_half_width(
+        variance, mixing, alpha
+    )
+    lower, upper = delta - half_width, delta + half_width
+    return msprt, ConfidenceSequence(
+        lower=lower,
+        upper=upper,
+        width=upper - lower,
+        sample_size=n_c + n_t,
+        point=delta,
+    )
+
+
+# ---------------------------------------------------------------------------
+# A difference in ratios (#2599)
+# ---------------------------------------------------------------------------
+
+
+def _ratio_msprt(
+    control: RatioArmSums,
+    treatment: RatioArmSums,
+    *,
+    tau_squared: float,
+    alpha: float,
+) -> Tuple[MSPRTResult, Optional[ConfidenceSequence]]:
+    """The mSPRT and its confidence sequence for a difference in ratios of
+    totals, ``R_t - R_c``, from each arm's sums alone
+    (``ratio_analysis.RatioArmSums``).
+
+    A pure function of its arguments, ``_mean_msprt``'s counterpart for a
+    ratio. Each user's linearised value is ``(x - R y) / ybar``. With each
+    arm's ratio ``R = sum x / sum y`` and residual squares ``SS = sum((x - R
+    y)**2)`` (``ratio_analysis.residual_squares``), and ``ybar`` the
+    denominator's mean per user over both arms:
+
+    * ``s2p = (SS_c + SS_t) / (n_c + n_t - 2) / ybar**2``, the per-user
+      variance of the linearised values pooled over both arms;
+    * ``V = s2p * (1 / n_c + 1 / n_t)``, the variance of the difference;
+    * the mixing variance ``tau2 = tau_squared * s2p``, so the test answers
+      the same whatever unit the totals are in;
+    * ``Lambda`` and the confidence sequence as ``_mean_msprt`` computes
+      them from ``V``, ``tau2`` and ``delta = R_t - R_c``, unclipped.
+
+    The variance is pooled, not each arm's own: at an uneven split each
+    arm's own delta-method variance stops A/A experiments far more often
+    than alpha allows (``test_ratio_false_winners.py``), as it did for a
+    mean (#2214).
+
+    When either arm has fewer than 2 users or a denominator total of 0, or
+    ``V`` is 0, nothing is measured: ``Lambda`` is 1, ``can_stop`` false,
+    and there is no confidence sequence.
+    """
+    boundary = 1.0 / alpha
+    unmeasured = MSPRTResult(
+        lambda_ratio=1.0,
+        always_valid_p_value=1.0,
+        can_stop=False,
+        evidence_strength=EvidenceStrength.INCONCLUSIVE,
+        boundary=boundary,
+    )
+    n_c, n_t = control.n, treatment.n
+    if n_c < 2 or n_t < 2 or control.sy == 0.0 or treatment.sy == 0.0:
+        return unmeasured, None
+    ratio_c = control.sx / control.sy
+    ratio_t = treatment.sx / treatment.sy
+    ybar = (control.sy + treatment.sy) / (n_c + n_t)
+    if ybar == 0.0:
+        return unmeasured, None
+    within = residual_squares(control, ratio_c) + residual_squares(treatment, ratio_t)
+    pooled = within / (n_c + n_t - 2) / (ybar * ybar)
+    variance = pooled * (1.0 / n_c + 1.0 / n_t)
+    if not variance > 0.0:
+        return unmeasured, None
+    mixing = tau_squared * pooled
+    delta = ratio_t - ratio_c
     z = delta / math.sqrt(variance)
     log_lambda = 0.5 * math.log(variance / (variance + mixing)) + mixing * z**2 / (
         2.0 * (variance + mixing)

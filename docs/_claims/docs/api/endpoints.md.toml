@@ -1651,7 +1651,7 @@ text = "Metric library (beta)"
 by = ["exempt:label"]
 
 [[unit]]
-text = "A library metric is a metric defined once, to be copied into experiments: its name, description, event_name, metric_type, lower_is_better and conversion_window_hours."
+text = "A library metric is a metric defined once, to be copied into experiments: its name, description, event_name, metric_type, lower_is_better, conversion_window_hours, delay_hours, lookback_hours and definition."
 by = [
     "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_the_copied_fields_are_the_library_s_definition_and_a_metric_s_columns",
     "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
@@ -1719,8 +1719,9 @@ by = [
 ]
 
 [[unit]]
-text = "Body: name (1 to 100 characters, with no control character and none of <, > and &, and not only spaces), event_name (1 to 100 characters), description, metric_type (default conversion), lower_is_better (default false) and conversion_window_hours (as a metric's)."
+text = "Body: name (1 to 100 characters, with no control character and none of <, > and &, and not only spaces), event_name (1 to 100 characters), description, metric_type (default conversion), lower_is_better (default false), and conversion_window_hours, delay_hours, lookback_hours and definition (as a metric's)."
 by = [
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_the_copied_fields_are_the_library_s_definition_and_a_metric_s_columns",
     "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_the_name_rule",
     "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_create_takes_the_defaults_a_metric_has",
     "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_the_window_is_answered_as_a_metric_s",
@@ -1736,11 +1737,17 @@ by = [
 ]
 
 [[unit]]
-text = "A PATCH changes only the fields it sends: null clears description and conversion_window_hours and answers 422 for the others, and an empty body changes nothing"
+text = "A PATCH changes only the fields it sends: null clears description, conversion_window_hours, delay_hours, lookback_hours and definition and answers 422 for the others, and an empty body changes nothing."
 by = [
     "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_null_is_refused_where_a_field_has_no_empty_value",
-    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_null_clears_the_description_and_the_window",
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_null_clears_a_field_that_has_an_empty_value",
     "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+]
+
+[[unit]]
+text = "A metric type that needs a field, as a ratio needs its definition, answers 422 when it is cleared"
+by = [
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_library_ratio_s_definition_cannot_be_cleared",
 ]
 
 [[unit]]

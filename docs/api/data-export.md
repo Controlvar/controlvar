@@ -33,7 +33,9 @@ the checks behind it; `summary.decision` in `/results` lists them.
 When the primary metric is a revenue, count, duration or custom metric, `conversion_rate` is
 empty: `/results` reports that metric's `mean` as a value per assigned user, not a rate. `conversions` is
 still the number of users who sent the metric's event, and `p_value` is the p-value of
-the permutation test of Welch's t that `/results` reports.
+the permutation test of Welch's t that `/results` reports. For a ratio metric (beta)
+`conversion_rate` is empty too: its `mean` in `/results` is a ratio of two totals, and its
+`p_value` there is a permutation test's.
 
 `p_value` is the unadjusted p-value, while `is_significant` is decided on the corrected
 one. With two or more treatments a row can therefore show `p_value` 0.035 and
@@ -168,13 +170,15 @@ Same as `/export/experiments` (`format`, `scope`, `start_date`, `end_date`).
 | `is_control`                | boolean | Whether this is the control variant                 |
 | `assignments`               | integer | Number of users assigned to this variant (`sample_size` in `/results`) |
 | `conversions`               | integer | Number of assigned users with at least one conversion on the primary metric (a repeat purchaser counts once), within its conversion window when it has one; no column gives the window |
-| `conversion_rate`           | float   | Conversion rate [0, 1] (`mean` in `/results`); empty when the primary metric is a revenue, count, duration or custom metric |
+| `conversion_rate`           | float   | Conversion rate [0, 1] (`mean` in `/results`); empty when the primary metric is a revenue, count, duration, custom or ratio metric |
 | `p_value`                   | float   | Unadjusted p-value against control; empty for the control |
 | `is_significant`            | boolean | Whether the result is significant after the experiment's correction, at its confidence level |
 | `relative_improvement_pct`  | float   | Relative improvement over control (%); empty for the control |
+| `unavailable_reason`        | string  | Why the result columns are empty although the experiment has results: its primary metric cannot be analysed (`metric_kind_not_analysed`, `metric_definition_lost` or `metric_window_not_computed`, as in `/results`); empty otherwise |
 
 Every result column (`assignments` to `relative_improvement_pct`) is empty for all of an
-experiment's variants when its results cannot be computed (it has no control variant).
+experiment's variants when its results cannot be computed (it has no control variant), and
+when its primary metric cannot be analysed (`unavailable_reason` then says why).
 
 #### Example curl
 
@@ -793,7 +797,8 @@ path with `format=csv` and saves the response unchanged.
       "conversion_rate": 0.10,
       "p_value": null,
       "is_significant": false,
-      "relative_improvement_pct": null
+      "relative_improvement_pct": null,
+      "unavailable_reason": null
     }
   ]
 }
@@ -813,7 +818,7 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 sed -n 1p report.csv
 cut -d, -f4,5 report.csv | sed 1d
 ```
-<!-- expect: experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct -->
+<!-- expect: experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason -->
 <!-- expect: blue_button,True -->
 <!-- expect: green_button,False -->
 

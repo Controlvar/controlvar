@@ -147,9 +147,11 @@ def test_the_documented_wait_is_the_lock_maps_one_and_a_quarter_seconds():
         "whole number of hours from 1 to 8760, a lookback likewise, and a lookback "
         "is never stored with a conversion window",
         "No existing check changes, and `metric_type` gains no value.",
-        "Nothing reads or writes any of the new columns yet: after the upgrade "
-        "every one is empty on every row, and every experiment and metric is "
-        "answered as before.",
+        "The upgrade writes none of the new columns: after it every one is "
+        "empty on every row, and every experiment and metric is answered as "
+        "before.",
+        "From 0.54.0 the API writes the metric columns (a metric's delay, "
+        "lookback and retention); nothing writes `activation_event_name` yet.",
         "The previous release, 0.52.0, runs against this schema unchanged",
         "This upgrade waits for three locks, each with its own bound: at most 0.5 s "
         "for `experiments`, then at most 0.5 s for `metrics`, then at most 0.25 s "

@@ -399,6 +399,13 @@ text = "not_a_proportion_metric | the experiment | Its primary metric is not a c
 by = ["test:backend/tests/unit/services/test_interaction_pair_analysis.py::test_experiment_level_reasons_give_one_row_and_spare_the_other"]
 
 [[unit]]
+text = "metric_window_not_computed | the experiment | Its primary metric has a lookback (lookback_hours, beta) and the experiment is paused, or archived without an end date, so the lookback has no end to be placed at."
+by = [
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_a_window_not_computed_with_its_reason",
+    "test:backend/tests/unit/services/test_interaction_pair_analysis.py::test_the_reason_order_is_published",
+]
+
+[[unit]]
 text = "no_control_variant | the experiment | It has no control variant."
 by = ["test:backend/tests/unit/services/test_interaction_pair_analysis.py::test_experiment_level_reasons_give_one_row_and_spare_the_other"]
 

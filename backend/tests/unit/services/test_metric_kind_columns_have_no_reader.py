@@ -1,16 +1,25 @@
-"""Nothing reads or writes #2599's new columns yet (#2599).
+"""Who reads and writes #2599's new columns (#2599).
 
 ``t2599_metric_kinds`` adds ``kind``, ``definition``, ``delay_hours`` and
 ``lookback_hours`` to ``metrics`` and to ``library_metrics``, and
 ``activation_event_name`` to ``experiments``; ``Metric``, ``LibraryMetric``
-and ``Experiment`` declare them. Besides the two model files and the revision,
-no file of the core application, its Lambda functions, its scripts or, in a
-full tree, the modules' application names any of them, with one allowance: the
-assignment and tracking paths leave the activation event out of every
-experiment row they load (``assignment_service.WITHOUT_DECISION_COLUMNS``, and
-the same options in ``mutual_exclusion_service``), so those two files may name
-``activation_event_name`` only inside ``defer(Experiment.activation_event_name,
-raiseload=True)``. A read of the column there raises instead of loading it.
+and ``Experiment`` declare them.
+
+**The activation event has no reader yet.** Besides the two model files and
+the revision, no file of the core application, its Lambda functions, its
+scripts or, in a full tree, the modules' application names it, with one
+allowance: the assignment and tracking paths leave it out of every experiment
+row they load (``assignment_service.WITHOUT_DECISION_COLUMNS``, and the same
+options in ``mutual_exclusion_service``), so those two files may name it only
+inside ``defer(Experiment.activation_event_name, raiseload=True)``. A read of
+the column there raises instead of loading it.
+
+**The four metric columns are read and written in one place**
+(``services/metric_definition.py``): every other file that names them is in
+``READERS``, each with its reason (a request or response field, a column list,
+the library metric's change), and a new one fails until it is classified here.
+Every analysis reads them through ``metric_definition`` (the kind, the
+placeholder's definition, the windows), never by name.
 
 How each name is matched, reading text:
 
@@ -24,9 +33,9 @@ How each name is matched, reading text:
   that says metric (``metric.kind``, ``library_metric.definition``, ``m.kind``),
   a metric dict's key (``metric["kind"]``, ``metric_data.get("definition")``),
   either name through ``getattr``, ``setattr``, ``hasattr`` or ``delattr``,
-  and the string ``"definition"`` anywhere, which nothing uses today. A
-  keyword argument of a ``Metric(...)`` or ``LibraryMetric(...)`` call naming
-  any of the five is found from the syntax tree.
+  and the string ``"definition"`` anywhere. A keyword argument of a
+  ``Metric(...)`` or ``LibraryMetric(...)`` call naming any of the five is
+  found from the syntax tree.
 
 ``KNOWN_OTHER`` holds the one line those forms match that is not a metric's:
 a warehouse source held in a variable called ``metric``.
@@ -34,9 +43,8 @@ a warehouse source held in a variable called ``metric``.
 It reads text, so it does not see a name built at run time, a generic copy of
 every column (``BaseModel.to_dict``), or SQL that names a column bare
 (``SELECT kind FROM metrics``); nothing here builds or writes those for these
-columns. ``test_no_request_or_response_schema_has_any_of_the_fields`` holds
-that no experiment or metric library schema has a field of these names, so no
-route can set or answer one; the OpenAPI snapshots, unchanged, hold the same.
+columns. ``test_the_request_and_response_fields_are_exactly_these`` holds
+which schemas carry a field of these names.
 """
 
 from __future__ import annotations
@@ -58,8 +66,12 @@ COLUMNS = (
     "lookback_hours",
     "activation_event_name",
 )
+#: The four of a metric (#2599's P1 reads and writes them).
+METRIC_COLUMNS = COLUMNS[:4]
 #: The three names nothing else uses: any mention.
 DISTINCT = re.compile(r"delay_?hours|lookback_?hours|activation_?event_?name", re.I)
+#: The activation event alone.
+ACTIVATION = re.compile(r"activation_?event_?name", re.I)
 #: How a metric's ``kind`` or ``definition`` would be read or written.
 SHARED = re.compile(
     r"\b(?:Library)?Metric\s*\.\s*(?:kind|definition)\b"
@@ -82,6 +94,33 @@ ALLOWED = {
     "backend/app/models/library_metric.py",
     "backend/app/db/migrations/versions/"
     "t2599_metric_kinds_delay_lookback_and_activation_event.py",
+}
+#: The files besides ``ALLOWED`` that name one of the four metric columns,
+#: and why. None of them names the activation event.
+READERS = {
+    "backend/app/services/metric_definition.py": (
+        "the one place that reads and writes them"
+    ),
+    "backend/app/schemas/experiment.py": (
+        "the request's and the response's delay_hours and lookback_hours"
+    ),
+    "backend/app/schemas/library_metric.py": (
+        "the library metric's request and response fields, and the copied fields"
+    ),
+    "backend/app/schemas/results.py": "a metric result's delay_hours and lookback_hours",
+    "backend/app/services/audit_service.py": (
+        "the audit lists: a library metric's windows as values, an experiment "
+        "metric's four columns compared by name"
+    ),
+    "backend/app/services/library_metric_service.py": (
+        "a library metric's change: the windows it would have (read through "
+        "metric_definition.windows), and a ratio's definition (#2599, read "
+        "through metric_definition.public_definition)"
+    ),
+    "backend/app/services/experiment_service.py": (
+        "a request's ratio definition (#2599), handed to metric_definition.store "
+        "rather than set on the row"
+    ),
 }
 #: Files that may name the activation event only to leave it out of a row
 #: they load, in exactly this form; with that taken out, the rest of the file
@@ -157,6 +196,12 @@ def _named(name: str, text: str) -> bool:
     return bool(DISTINCT.search(text) or SHARED.search(text))
 
 
+def _names_the_activation_event(name: str, text: str) -> bool:
+    if name in DEFER_ONLY:
+        text = DEFERRED.sub("", text)
+    return bool(ACTIVATION.search(text))
+
+
 def _constructs_with_a_column(text: str) -> bool:
     """Whether *text* calls ``Metric(...)``, ``LibraryMetric(...)`` or
     ``Experiment(...)`` with one of the five as a keyword."""
@@ -190,8 +235,22 @@ def naming_the_columns(roots=None) -> set[str]:
     return found
 
 
-def test_nothing_but_the_models_and_the_revision_names_the_columns():
-    assert naming_the_columns() == ALLOWED
+def test_the_columns_are_named_only_by_the_models_the_revision_and_the_readers():
+    """Every file that names one of the five is a declaration (``ALLOWED``)
+    or a classified reader of the four metric columns (``READERS``); a new
+    one fails until it is classified."""
+    assert naming_the_columns() == ALLOWED | set(READERS)
+
+
+def test_nothing_but_the_models_and_the_revision_names_the_activation_event():
+    """The activation event is P4's: nothing reads or writes it yet, the
+    readers of the metric columns included."""
+    named = {
+        name
+        for name in scanned_files()
+        if _names_the_activation_event(name, _text(name))
+    }
+    assert named == ALLOWED - {"backend/app/models/library_metric.py"}
 
 
 def test_the_hot_path_files_defer_the_activation_event_and_name_it_nowhere_else():
@@ -293,11 +352,13 @@ def test_a_constructor_keyword_is_found(write):
         "the metric's definition and its kind",
         "Metric(name='m', metric_type='count')",
         "target.kind == ABSOLUTE",
+        "metric_definition.definition_lost(row)",
     ],
 )
 def test_another_kind_is_not_a_metrics(other):
     """The ``kind`` of a segment, a visual token, a warehouse source or a
-    decision target, and the words in prose, are not a metric's column."""
+    decision target, the words in prose, and the stored definition module's
+    own names, are not a metric's column."""
     assert not _named("backend/app/services/results_batch.py", other), other
     assert not _constructs_with_a_column(other)
 
@@ -316,8 +377,8 @@ def test_the_scan_reads_the_files_it_must():
     """Without this, a scan that read nothing, or skipped the files a reader
     would be added to, would pass."""
     read = scanned_files()
-    assert ALLOWED <= naming_the_columns()
-    for name in ALLOWED | DEFER_ONLY:
+    assert ALLOWED | set(READERS) <= naming_the_columns()
+    for name in ALLOWED | DEFER_ONLY | set(READERS):
         assert (REPO_ROOT / name).is_file(), name
     must = {
         name
@@ -327,23 +388,75 @@ def test_the_scan_reads_the_files_it_must():
     assert must <= read, sorted(must - read)
 
 
-def test_no_request_or_response_schema_has_any_of_the_fields():
-    """Every experiment and metric library request and response schema, by
-    its fields: none carries any of the five, so no route can set or answer
-    one."""
-    from backend.app.schemas import experiment, library_metric
+#: Every schema field of these names, by its schema: the windows on a
+#: metric's request and response, a library metric's, and a metric result's;
+#: and a ratio's definition (#2599) on a metric's and a library metric's
+#: request and response, as its public numerator and denominator.
+WINDOW_FIELDS_OF = {
+    "backend.app.schemas.experiment.MetricBase": {
+        "delay_hours",
+        "lookback_hours",
+        "definition",
+    },
+    "backend.app.schemas.experiment.MetricResponse": {
+        "delay_hours",
+        "lookback_hours",
+        "definition",
+    },
+    "backend.app.schemas.library_metric.LibraryMetricCreate": {
+        "delay_hours",
+        "lookback_hours",
+        "definition",
+    },
+    "backend.app.schemas.library_metric.LibraryMetricUpdate": {
+        "delay_hours",
+        "lookback_hours",
+        "definition",
+    },
+    "backend.app.schemas.library_metric.LibraryMetricResponse": {
+        "delay_hours",
+        "lookback_hours",
+        "definition",
+    },
+    "backend.app.schemas.results.MetricResult": {"delay_hours", "lookback_hours"},
+    # Not a metric's: a decision target's kind (absolute or relative, #2598).
+    "backend.app.schemas.results.DecisionTargetEffect": {"kind"},
+}
 
-    models = [
-        value
-        for module in (experiment, library_metric)
+#: The schema a ``definition`` field takes: a ratio's numerator and
+#: denominator, never the stored column's own shape (a single-event
+#: metric's ``{"event_name": ...}`` is answered as ``event_name``).
+DEFINITION_SCHEMA = "backend.app.schemas.experiment.RatioDefinition"
+
+
+def test_the_request_and_response_fields_are_exactly_these():
+    """No schema carries a metric's kind or the activation event (the kind
+    is a public metric_type); a ``definition`` is a ratio's public
+    numerator and denominator (``DEFINITION_SCHEMA``), never the stored
+    column, which for a single-event metric is answered as event_name; the
+    windows are fields of exactly the schemas in ``WINDOW_FIELDS_OF``."""
+    from backend.app.schemas import experiment, library_metric, results
+
+    models = {
+        f"{module.__name__}.{value.__name__}": value
+        for module in (experiment, library_metric, results)
         for value in vars(module).values()
-        if isinstance(value, type) and hasattr(value, "model_fields")
-    ]
+        if isinstance(value, type)
+        and hasattr(value, "model_fields")
+        and value.__module__ == module.__name__
+    }
     assert len(models) > 10, len(models)
-    carrying = sorted(
-        f"{model.__module__}.{model.__name__}.{field}"
-        for model in models
-        for field in model.model_fields
-        if field in COLUMNS
-    )
-    assert carrying == [], carrying
+    carrying = {
+        name: {field for field in model.model_fields if field in COLUMNS}
+        for name, model in models.items()
+    }
+    carrying = {name: fields for name, fields in carrying.items() if fields}
+    assert carrying == WINDOW_FIELDS_OF
+    for name, fields in carrying.items():
+        if "definition" not in fields:
+            continue
+        annotation = models[name].model_fields["definition"].annotation
+        assert DEFINITION_SCHEMA.rsplit(".", 1)[1] in str(annotation), (
+            name,
+            annotation,
+        )

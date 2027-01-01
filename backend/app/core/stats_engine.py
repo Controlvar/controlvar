@@ -185,6 +185,28 @@ import numpy as np
 #: ``is_at_risk``, ``recommendation``) and ``at_risk`` of an experiment whose
 #: end date has passed stop moving at it.  The live results stream's
 #: ``days_running`` counts the same days.  Every other answer is 1.25.0's.
+#: 1.27.0 (#2599): a metric's delay and lookback windows, and retention
+#: metrics: a metric with a delay counts a user's events from that many hours
+#: after the assignment, one with a lookback only those in that many hours
+#: before the experiment's counting stopped, and a retention metric is a share
+#: of the users whose window has closed.  The results answer per metric: a
+#: metric they cannot analyse (a kind this version does not know, a lost
+#: definition, a window with no end to place it at) answers its own entry with
+#: ``unavailable_reason`` and no variants, where the whole answer was refused.
+#: Each metric result gains its delay and its lookback, in hours (null for
+#: none); a metric with neither, on an experiment holding only such metrics,
+#: is answered as 1.26.0 answered it, every number included.
+#: 1.28.0 (#2599): ratio metrics. A ratio is the total of its numerator over
+#: the total of its denominator in each variant, over every assigned user;
+#: its interval is the per-arm delta-method interval, its p-value a
+#: permutation test of the difference over its standard error
+#: (``permutation_ratio_test``), its sequential test an always-valid one with
+#: the linearised variance pooled over both arms, and its Bayesian posterior
+#: Normal(ratio, se**2). Where 1.27.0 answered a ratio as a metric it does
+#: not analyse, 1.28.0 computes it. Each variant of every metric result
+#: gains ``numerator_total`` and ``denominator_total``, null for a metric
+#: that is not a ratio, whose numbers are otherwise 1.27.0's; a decision
+#: reason on a ratio lead reads ``unit`` ``ratio``.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -196,7 +218,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.26.0"
+ENGINE_VERSION: str = "1.28.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

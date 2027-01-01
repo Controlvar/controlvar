@@ -23,6 +23,7 @@ import {
   MetricType,
   OptimizationType,
   CreateExperimentRequest,
+  RatioDefinition,
   VisualConfig,
   isKnownMetricType,
   UNKNOWN_METRIC_SAVE_REFUSAL,
@@ -207,6 +208,17 @@ export interface MetricCarried {
    * null. Sent back as read, so a save keeps the record.
    */
   library_metric_id: string | null;
+  /**
+   * The metric's delay and lookback in hours (#2599, beta), or null. This
+   * form has no box for them yet: sent back as read, so a save keeps them.
+   */
+  delay_hours?: number | null;
+  lookback_hours?: number | null;
+  /**
+   * A ratio's numerator and denominator (#2599, beta), or null. This form
+   * has no box for them: sent back as read, so a save keeps them.
+   */
+  definition?: RatioDefinition | null;
 }
 
 export interface ExperimentFormState {
@@ -1123,6 +1135,9 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
           }
         : null,
       library_metric_id: metric.library_metric_id ?? null,
+      delay_hours: metric.delay_hours ?? null,
+      lookback_hours: metric.lookback_hours ?? null,
+      definition: metric.definition ?? null,
     },
   };
 }
@@ -1204,6 +1219,11 @@ export function buildDesignPayload(state: ExperimentFormState): ExperimentDesign
       guardrail: metricGuardrailSettings(m),
       // The same for the library link (#2213): a metric added here has none.
       library_metric_id: carried?.library_metric_id ?? null,
+      // And the delay and the lookback (#2599): no box here yet, so as read.
+      delay_hours: carried?.delay_hours ?? null,
+      lookback_hours: carried?.lookback_hours ?? null,
+      // And a ratio's definition (#2599), as read; null for any other type.
+      definition: carried?.definition ?? null,
     };
     if (carried?.aggregation_method != null) metric.aggregation_method = carried.aggregation_method;
     if (carried?.minimum_sample_size != null) metric.minimum_sample_size = carried.minimum_sample_size;

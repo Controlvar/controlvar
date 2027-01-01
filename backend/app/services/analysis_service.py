@@ -49,6 +49,8 @@ from backend.app.services.event_matching import (
     first_conversion_times,
     metric_event_filter,
     metric_events,
+    ratio_events,
+    retention_cutoff,
     windowed,
     windowed_users,
 )
@@ -57,11 +59,36 @@ from backend.app.services.mean_arms import (
     prepare_daily_mean_arms,
     prepare_mean_arms,
     prepare_segment_mean_arms,
-    reads_values,
     welch_arms,
     winsorization_dict,
     winsorization_without_arms,
 )
+from backend.app.services.metric_definition import (
+    open_window_hours,
+    public_type,
+    window_keys,
+)
+from backend.app.services.metric_kinds import (
+    MEAN,
+    PROPORTION,
+    RATIO,
+    RETENTION,
+    MetricKindRefused,
+    analysed_as_mean,
+    analysed_as_share,
+    analysis_event_name,
+    analysis_kind,
+    kind_of_type,
+    known_kind,
+    results_kind,
+    single_event_name,
+)
+from backend.app.services.ratio_analysis import (
+    PreparedRatioArms,
+    arm_estimates,
+    ratio_metric_result,
+)
+from backend.app.services.ratio_arms import prepare_ratio_arms
 from backend.app.services.segment_breakdown import segment_rows
 from backend.app.services.sequential_testing_service import ConfidenceSequence
 from backend.app.services.srm_service import (
@@ -70,14 +97,12 @@ from backend.app.services.srm_service import (
     sample_ratio_check,
 )
 from backend.app.services.sufficient_stats_analysis import (
-    MEAN_METRIC_TYPES,
     BinomialVariant,
     adjusted_p_values,
     binomial_metric_result,
     binomial_variant_results,
     effect_size_label,
     metric_lower_is_better,
-    metric_type_name,
     per_user_mean_metric_result,
 )
 
@@ -113,6 +138,25 @@ DAILY_MEAN_BUSY_RESPONSE = (
     "being computed in the same API process. Retry after the Retry-After "
     "header."
 )
+
+
+#: The recommendation's reason when the primary metric's result is not
+#: analysed (#2599), by its ``unavailable_reason``: ``INCONCLUSIVE``.
+UNANALYSED_PRIMARY_REASONS: Dict[str, str] = {
+    "metric_kind_not_analysed": (
+        "{name} is a kind of metric this version of the server does not "
+        "analyse, so no recommendation is made from it."
+    ),
+    "metric_definition_lost": (
+        "{name}'s definition was lost by an older version of the server, so "
+        "no recommendation is made from it. Edit the metric again."
+    ),
+    "metric_window_not_computed": (
+        "{name}'s lookback or retention window is not computed while the "
+        "experiment is paused, or archived without an end date, so no "
+        "recommendation is made from it."
+    ),
+}
 
 
 class DailyMeanBusy(Exception):
@@ -248,14 +292,20 @@ def add_window_keys(
     computed_at: datetime,
     members: Optional[Any] = None,
 ) -> None:
-    """Add ``conversion_window_hours`` to each schema-shaped metric result,
-    and ``open_window_users`` to each of its variants (#1934): None without a
-    window, else ``open_window_counts`` at ``open_window_time`` (None when
-    that is). No statement for a metric without a window."""
+    """Add ``conversion_window_hours`` and the delay and lookback (#2599) to
+    each schema-shaped metric result, and ``open_window_users`` to each of
+    its variants (#1934): None without a window, else ``open_window_counts``
+    at ``open_window_time`` (None when that is), over the window's whole
+    span after the assignment, a delay included
+    (``metric_definition.open_window_hours``). No statement for a metric
+    without a window or a delay."""
     counted_at = open_window_time(experiment, computed_at)
     for metric, result in zip(metric_definitions, metrics):
-        hours = getattr(metric, "conversion_window_hours", None)
-        result["conversion_window_hours"] = hours
+        result["conversion_window_hours"] = getattr(
+            metric, "conversion_window_hours", None
+        )
+        result.update(window_keys(metric))
+        hours = open_window_hours(metric)
         counts = None
         if hours is not None:
             counts = open_window_counts(
@@ -328,14 +378,40 @@ class AnalysisService:
             experiment, confidence_level, correction_method
         )
 
-        # Calculate results for each metric (primary metric first)
+        # Calculate results for each metric (primary metric first).  Each is
+        # classified before any of its events is read: a revenue, count,
+        # duration or custom metric is its mean per assigned user, a
+        # conversion metric the share of users who converted, a retention
+        # metric the share of users retained among those whose window has
+        # closed (#2599).  Any other metric is refused per metric
+        # (MetricKindRefused): it answers its own entry with the refusal's
+        # unavailable_reason, never read as a proportion, and every other
+        # metric is answered.  One instant for the whole computation, which a
+        # lookback and retention place their window against.
+        computed_at = datetime.now(timezone.utc)
         metric_definitions = self._ordered_metrics(experiment)
+        plans = [
+            self._results_plan(metric, computed_at) for metric in metric_definitions
+        ]
         metrics_results = []
-        for metric in metric_definitions:
+        # A ratio's per-user totals (#2599), read once for both of its
+        # results; None for every other metric.
+        ratio_arms: List[Optional[PreparedRatioArms]] = []
+        for metric, plan in zip(metric_definitions, plans):
+            if isinstance(plan, MetricKindRefused):
+                metrics_results.append(self._unavailable_raw(metric))
+                ratio_arms.append(None)
+                continue
+            if plan == RATIO:
+                prepared = self._ratio_arms(experiment, metric, computed_at)
+                metrics_results.append(self._ratio_raw(metric, prepared))
+                ratio_arms.append(prepared)
+                continue
             metric_result = self.calculate_metric_results(
-                experiment, metric, confidence_level
+                experiment, metric, confidence_level, at=computed_at
             )
             metrics_results.append(metric_result)
+            ratio_arms.append(None)
 
         # Calculate overall summary statistics
         summary = self.calculate_experiment_summary(experiment)
@@ -349,36 +425,24 @@ class AnalysisService:
                 logger.warning("Bayesian analysis failed (non-critical): %s", exc)
 
         # Return formatted results
-        # Schema-shaped results for the analytics API (schemas/results.py).
-        # A revenue, count, duration or custom metric (MEAN_METRIC_TYPES) is
-        # its mean per assigned user; a conversion metric is the share of
-        # users who converted.
+        # Schema-shaped results for the analytics API (schemas/results.py),
+        # each metric as it was classified above.
         alpha = 1.0 - confidence_level
         metrics = [
-            (
-                self._per_user_mean_result(
-                    experiment, metric, raw, alpha, correction_method
-                )
-                if metric_type_name(metric) in MEAN_METRIC_TYPES
-                else binomial_metric_result(
-                    [
-                        (
-                            BinomialVariant(
-                                v["variant_id"], v["variant_name"], v["is_control"]
-                            ),
-                            v["sample_size"],
-                            v["conversions"],
-                        )
-                        for v in raw["variant_results"]
-                    ],
-                    alpha,
-                    correction_method,
-                    metric=metric,
-                )
+            self._metric_result(
+                experiment,
+                metric,
+                raw,
+                plan,
+                alpha,
+                correction_method,
+                computed_at,
+                ratio=prepared,
             )
-            for metric, raw in zip(metric_definitions, metrics_results)
+            for metric, raw, plan, prepared in zip(
+                metric_definitions, metrics_results, plans, ratio_arms
+            )
         ]
-        computed_at = datetime.now(timezone.utc)
         add_window_keys(self.db, experiment, metric_definitions, metrics, computed_at)
         sample_size_adequate = self._sample_size_adequate(experiment, metrics_results)
         summary.update(
@@ -512,14 +576,20 @@ class AnalysisService:
         """The recommendation, its reason and ``decision`` for an experiment
         with criteria. Fails closed: criteria that cannot be read (or criteria
         on a bandit, which allocates adaptively) and a decision that raises
-        are each ``INCONCLUSIVE`` with a fixed reason."""
+        are each ``INCONCLUSIVE`` with a fixed reason, and a lead metric the
+        results answer with an ``unavailable_reason`` (#2599) is
+        ``INCONCLUSIVE`` with that reason's sentence, as without criteria.
+        That answer comes before ``decide``'s sample-ratio and guardrail
+        rules: a breached guardrail beside an unanalysed lead is
+        ``INCONCLUSIVE``, never ``KEEP_CONTROL``, for the experiment's own
+        decision is made from its lead, which nothing here can read."""
         lead = self.lead_metric(experiment)
         try:
+            # A lead that is neither a mean nor a share of users (a
+            # proportion, or retention: #2599) is refused here
+            # (MetricKindRefused), so the decision fails closed.
             criteria = parse_criteria(
-                raw_criteria,
-                proportion_lead=(
-                    lead is not None and metric_type_name(lead) not in MEAN_METRIC_TYPES
-                ),
+                raw_criteria, proportion_lead=analysed_as_share(lead)
             )
             if not _is_fixed_allocation(getattr(experiment, "optimization_type", None)):
                 raise CriteriaUnreadable("criteria on an adaptive allocation")
@@ -535,6 +605,24 @@ class AnalysisService:
                 "recommendation": failed.verdict,
                 "recommendation_reason": failed.sentence,
                 "decision": failed.block(None, computed_at),
+            }
+        # A lead the results could not analyse (#2599: its entry carries
+        # unavailable_reason) makes the verdict INCONCLUSIVE, as without
+        # criteria: never a ship, a keep, or a "continue" read from a runtime
+        # or a sample size.
+        unavailable = (
+            self._primary_result(metrics).get("unavailable_reason") if metrics else None
+        )
+        if unavailable is not None:
+            failed = failed_decision(
+                UNANALYSED_PRIMARY_REASONS[unavailable].format(
+                    name=self._primary_result(metrics)["metric_name"]
+                )
+            )
+            return {
+                "recommendation": failed.verdict,
+                "recommendation_reason": failed.sentence,
+                "decision": failed.block(criteria, computed_at),
             }
         try:
             decision = decide(
@@ -696,6 +784,25 @@ class AnalysisService:
             or 0
         )
 
+    def _closed_window_count(
+        self, experiment_id: Any, variant_id: Any, events: MetricEvents
+    ) -> int:
+        """How many users of the variant a retention metric counts (#2599):
+        those assigned no later than ``retention_cutoff``, whose window has
+        closed when the experiment's counting stopped. A metric with
+        retention is computed alone in the export (``results_batch``), so
+        this has no batched form."""
+        return (
+            self.db.query(func.count(Assignment.id))
+            .filter(
+                Assignment.experiment_id == experiment_id,
+                Assignment.variant_id == variant_id,
+                Assignment.created_at <= retention_cutoff(events),
+            )
+            .scalar()
+            or 0
+        )
+
     def _converting_users(
         self, experiment_id: Any, variant_id: Any, events: Optional[MetricEvents]
     ) -> int:
@@ -721,11 +828,27 @@ class AnalysisService:
             or 0
         )
 
-        # Converting users across every metric (each user once)
+        # Converting users across every metric the results analyse (each user
+        # once). A metric they answer in its own entry (#2599: a kind not
+        # analysed, a lost definition, a window with no end) is left out,
+        # never read; with every metric left out the total is 0, never the
+        # legacy conversion events, which an experiment with no metric reads.
+        # A ratio's are the users who sent its numerator's event.
+        metrics = list(experiment.metric_definitions or [])
+        countable = []
+        for metric in metrics:
+            try:
+                kind = known_kind(metric)
+                if kind in (PROPORTION, MEAN, RETENTION):
+                    countable.append(metric_events(metric))
+                elif kind == RATIO:
+                    countable.append(ratio_events(metric).numerator)
+            except MetricKindRefused:
+                continue
+        if metrics and not countable:
+            return total_users, total_events, 0
         total_conversions = count_converting_users_any(
-            self.db,
-            experiment.id,
-            (metric_events(m) for m in (experiment.metric_definitions or [])),
+            self.db, experiment.id, countable
         )
         return total_users, total_events, total_conversions
 
@@ -786,6 +909,7 @@ class AnalysisService:
         raw: Dict[str, Any],
         alpha: float,
         correction_method: str,
+        at: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         """A revenue, count, duration or custom metric's result: its mean
         value per assigned user.
@@ -795,14 +919,161 @@ class AnalysisService:
         is read by ``prepare_mean_arms`` through this service.  A count
         metric's is the number of the metric's events the user sent, whatever
         their value (``event_counts``); a revenue, duration or custom metric's
-        is the total of those events' value (``value_totals``).
+        is the total of those events' value (``value_totals``).  ``at`` is
+        the computation's instant, which a lookback is placed against.
         """
         return per_user_mean_metric_result(
-            prepare_mean_arms(self, experiment, metric, raw["variant_results"]),
+            prepare_mean_arms(self, experiment, metric, raw["variant_results"], at=at),
             alpha,
             correction_method,
             metric=metric,
         )
+
+    def _results_plan(self, metric: Metric, at: datetime) -> Union[str, Any]:
+        """How the results compute ``metric`` (``results_kind``: a
+        proportion, a mean, retention or a ratio), or the
+        ``MetricKindRefused`` its entry answers with: a kind the results do
+        not compute, a lost definition, a ratio whose definition is not one,
+        or a lookback or retention with no end to place it at
+        (``metric_events`` at ``at``, ``ratio_events`` for a ratio). Decided
+        before any event is read."""
+        try:
+            kind = results_kind(metric)
+            if kind == RATIO:
+                ratio_events(metric, at)
+            else:
+                metric_events(metric, at)
+        except MetricKindRefused as refusal:
+            return refusal
+        return kind
+
+    def _ratio_arms(
+        self, experiment: Experiment, metric: Metric, at: datetime
+    ) -> PreparedRatioArms:
+        """A ratio metric's per-user totals in each variant (#2599), read
+        by ``prepare_ratio_arms`` for every user assigned to it: a user with
+        no denominator event stays one of the variant's users."""
+        return prepare_ratio_arms(
+            self.db,
+            experiment,
+            metric,
+            [
+                {
+                    "variant_id": variant.id,
+                    "variant_name": variant.name,
+                    "is_control": variant.is_control,
+                    "sample_size": self._assignment_count(experiment.id, variant.id),
+                }
+                for variant in experiment.variants
+            ],
+            at=at,
+        )
+
+    @staticmethod
+    def _ratio_raw(metric: Metric, prepared: PreparedRatioArms) -> Dict[str, Any]:
+        """The legacy per-metric dict of a ratio metric: each variant's
+        assigned users and the users who sent its numerator's event, as a
+        mean's lists them; no rate and no test of its own (the ratio's are
+        in its schema-shaped result)."""
+        rows = [
+            {
+                "variant_id": str(arm.variant.id),
+                "variant_name": arm.variant.name,
+                "is_control": arm.variant.is_control,
+                "sample_size": arm.n,
+                "conversions": arm.converted,
+            }
+            for arm in prepared.arms
+        ]
+        return {
+            "metric_id": str(metric.id),
+            "metric_name": metric.name,
+            "event_name": single_event_name(metric),
+            "variant_results": rows,
+            "total_conversions": sum(arm.converted for arm in prepared.arms),
+            "has_significant_results": False,
+            "best_variant": None,
+        }
+
+    @staticmethod
+    def _unavailable_raw(metric: Metric) -> Dict[str, Any]:
+        """The legacy per-metric dict of a metric the results refuse: no
+        variant, nothing counted."""
+        return {
+            "metric_id": str(metric.id),
+            "metric_name": metric.name,
+            "event_name": single_event_name(metric),
+            "variant_results": [],
+            "total_conversions": 0,
+            "has_significant_results": False,
+            "best_variant": None,
+        }
+
+    @staticmethod
+    def _unavailable_result(metric: Metric, refusal: Any) -> Dict[str, Any]:
+        """The schema-shaped entry of a metric the results refuse: its name,
+        its public type and ``unavailable_reason``, with no variant, so
+        nothing in it can read as a winner (#2599). ``analysis`` is set only
+        for a type that reads as a mean (a revenue metric with a lookback on a
+        paused experiment): ``mean``; any other entry carries no analysis and
+        answers the schema's default."""
+        entry = {
+            "metric_id": str(metric.id),
+            "metric_name": metric.name,
+            "metric_type": public_type(metric),
+            "is_primary": bool(getattr(metric, "is_primary", False)),
+            "lower_is_better": metric_lower_is_better(metric),
+            "variants": [],
+            "has_significant_result": False,
+            "winning_variant_id": None,
+            "unavailable_reason": refusal.unavailable_reason,
+        }
+        if known_kind(metric) == MEAN:
+            entry["analysis"] = "mean"
+        return entry
+
+    def _metric_result(
+        self,
+        experiment: Experiment,
+        metric: Metric,
+        raw: Dict[str, Any],
+        plan: Union[str, Any],
+        alpha: float,
+        correction_method: str,
+        at: datetime,
+        ratio: Optional[PreparedRatioArms] = None,
+    ) -> Dict[str, Any]:
+        """One metric's schema-shaped result, by its plan
+        (``_results_plan``): a mean's per-user result, a proportion's or a
+        retention metric's share of users (a retention metric answers
+        ``metric_type`` ``retention``), a ratio's (``ratio_metric_result`` on
+        the totals *ratio* holds), or a refused metric's entry."""
+        if isinstance(plan, MetricKindRefused):
+            return self._unavailable_result(metric, plan)
+        if plan == RATIO:
+            return ratio_metric_result(ratio, alpha, correction_method, metric=metric)
+        if plan == MEAN:
+            return self._per_user_mean_result(
+                experiment, metric, raw, alpha, correction_method, at=at
+            )
+        result = binomial_metric_result(
+            [
+                (
+                    BinomialVariant(
+                        v["variant_id"], v["variant_name"], v["is_control"]
+                    ),
+                    v["sample_size"],
+                    v["conversions"],
+                )
+                for v in raw["variant_results"]
+            ],
+            alpha,
+            correction_method,
+            metric=metric,
+        )
+        if plan == RETENTION:
+            result["metric_type"] = RETENTION
+        return result
 
     def event_counts(
         self, experiment_id: Any, variant_id: Any, events: Optional[MetricEvents]
@@ -912,7 +1183,10 @@ class AnalysisService:
             ),
             metrics_results[0],
         )
-        return all(v["sample_size"] >= minimum for v in raw["variant_results"])
+        # A lead the results could not analyse (#2599) has no variant, and is
+        # never adequate.
+        rows = raw["variant_results"]
+        return bool(rows) and all(v["sample_size"] >= minimum for v in rows)
 
     @staticmethod
     def _primary_result(metrics: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -984,6 +1258,18 @@ class AnalysisService:
                 "recommendation_reason": "No metrics are defined for this experiment yet.",
             }
         primary = AnalysisService._primary_result(metrics)
+        unavailable = primary.get("unavailable_reason")
+        if unavailable is not None:
+            # #2599: a primary metric the results cannot analyse decides
+            # nothing: never a ship or a keep, whatever the data.
+            return {
+                "has_winner": False,
+                "winning_variant_id": None,
+                "recommendation": "INCONCLUSIVE",
+                "recommendation_reason": UNANALYSED_PRIMARY_REASONS[unavailable].format(
+                    name=primary["metric_name"]
+                ),
+            }
         lower_is_better = primary.get("lower_is_better", False) is True
         winner_id = primary["winning_variant_id"]
         if winner_id:
@@ -1084,15 +1370,23 @@ class AnalysisService:
         experiment: Experiment,
         metric: Metric,
         confidence_level: float = 0.95,
+        at: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         """
         Calculate results for a specific metric in an experiment.
+
+        A retention metric (#2599) counts only the users whose window has
+        closed by when the experiment's counting stopped: its sample size is
+        those users (``_closed_window_count``), and its converters those of
+        them with an event inside their window.
 
         Args:
             experiment: Experiment model object
             metric: Metric model object
             confidence_level: level of each variant's interval; its
                 complement is the significance level
+            at: the computation's instant, which a lookback and retention
+                are placed against (now when None)
 
         Returns:
             Dictionary containing metric results
@@ -1105,16 +1399,25 @@ class AnalysisService:
         if not control_variant:
             raise ValueError(f"Experiment {experiment.id} has no control variant")
 
+        events = metric_events(metric, at)
+
         # Get assignment counts per variant
         assignments = {}
         for variant_id in variant_ids:
-            assignments[variant_id] = self._assignment_count(experiment.id, variant_id)
+            if events is not None and events.retention:
+                assignments[variant_id] = self._closed_window_count(
+                    experiment.id, variant_id, events
+                )
+            else:
+                assignments[variant_id] = self._assignment_count(
+                    experiment.id, variant_id
+                )
 
         # Get converting users per variant
         conversions = {}
         for variant_id in variant_ids:
             conversions[variant_id] = self._converting_users(
-                experiment.id, variant_id, metric_events(metric)
+                experiment.id, variant_id, events
             )
 
         # Rates, intervals and Fisher p-values from the counts
@@ -1130,7 +1433,7 @@ class AnalysisService:
         return {
             "metric_id": str(metric.id),
             "metric_name": metric.name,
-            "event_name": metric.event_name,
+            "event_name": analysis_event_name(metric),
             "variant_results": results,
             "total_conversions": sum(conversions.values()),
             "has_significant_results": any(r["is_significant"] for r in results),
@@ -1259,7 +1562,9 @@ class AnalysisService:
         if not metrics or not dates:
             return []
 
-        means = [m for m in metrics if metric_type_name(m) in MEAN_METRIC_TYPES]
+        # Every metric classified before any is read: a kind that is neither a
+        # mean nor a proportion is refused (MetricKindRefused).
+        means = [m for m in metrics if analysed_as_mean(m)]
         if not means:
             return self._daily_entries(experiment, metrics, dates, {})
         # Taken before anything is read; raised outside any failure mapping by
@@ -1530,16 +1835,25 @@ class AnalysisService:
             as_of: Analysis time used for the reproducibility bucket
                 (defaults to now, UTC).
         """
-        metrics_data = self._bayesian_observations(experiment)
+        # The lead is classified before its events are read: a ratio is read
+        # with its own statistics (#2599), and any other kind that is neither
+        # a mean nor a proportion is refused (MetricKindRefused).
         metric = self._bayesian_primary_metric(experiment)
-        if metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES:
-            bayesian_response = self._compute_bayesian_mean_results(
-                experiment, metric, metrics_data, as_of=as_of
+        if metric is not None and analysis_kind(metric) == RATIO:
+            bayesian_response = self._compute_bayesian_ratio_results(
+                experiment, metric, as_of=as_of
             )
         else:
-            bayesian_response = self._compute_bayesian_results(
-                experiment, metrics_data, as_of=as_of
-            )
+            as_mean = metric is not None and analysed_as_mean(metric)
+            metrics_data = self._bayesian_observations(experiment)
+            if as_mean:
+                bayesian_response = self._compute_bayesian_mean_results(
+                    experiment, metric, metrics_data, as_of=as_of
+                )
+            else:
+                bayesian_response = self._compute_bayesian_results(
+                    experiment, metrics_data, as_of=as_of
+                )
 
         # Persist the decision back to the experiment record
         if bayesian_response.decision is not None:
@@ -1740,6 +2054,67 @@ class AnalysisService:
             engine_version=ENGINE_VERSION,
         )
 
+    def _compute_bayesian_ratio_results(
+        self,
+        experiment: Experiment,
+        metric: Metric,
+        as_of: Optional[datetime] = None,
+        n_samples: int = BAYESIAN_N_SAMPLES,
+    ) -> BayesianResultsResponse:
+        """The Bayesian analysis of a ratio metric (#2599): each variant's
+        ratio of totals, its posterior Normal(``R``, ``se**2``) with ``se``
+        the per-arm delta-method standard error, from the totals ``/results``
+        reads (``_ratio_arms``), by ``BayesianService.analyze_ratios``. The
+        loss threshold and the ROPE are fractions of the control's ratio. The
+        seed is ``_compute_bayesian_results``' rule. With no control variant,
+        or while a variant has no standard error (fewer than 2 users, or a
+        denominator total of 0) or a standard error of 0 (no spread),
+        ``variant_results`` is empty and ``decision`` None."""
+        response = {"is_enabled": True, "metric_id": metric.id, "analysis": "ratio"}
+        if not any(v.is_control for v in experiment.variants):
+            return BayesianResultsResponse(**response)
+        prepared = self._ratio_arms(
+            experiment, metric, as_of or datetime.now(timezone.utc)
+        )
+        analysis = BayesianService(self._bayesian_config(experiment)).analyze_ratios(
+            arm_estimates(prepared),
+            [arm.variant.is_control for arm in prepared.arms],
+            n_samples=n_samples,
+            seed=derive_seed(experiment.id, as_of_bucket(as_of), n_samples),
+            lower_is_better=metric_lower_is_better(metric),
+        )
+        variant_results = [
+            BayesianVariantResult(
+                variant_key=variant.name,
+                posterior=BayesianPosteriorResult(
+                    family="normal",
+                    alpha=None,
+                    beta=None,
+                    mean=float(posterior["mu"]),
+                    credible_interval_lower=float(ci[0]),
+                    credible_interval_upper=float(ci[1]),
+                ),
+                probability_to_be_best=float(p),
+                expected_loss=float(loss),
+            )
+            for variant, posterior, ci, p, loss in zip(
+                experiment.variants,
+                analysis["posteriors"],
+                analysis["credible_intervals"],
+                analysis["probability_to_be_best"],
+                analysis["expected_loss"],
+            )
+        ]
+        return BayesianResultsResponse(
+            **response,
+            decision=analysis["decision"],
+            decision_reason=analysis["decision_reason"],
+            variant_results=variant_results,
+            seed=analysis["seed"],
+            n_samples=analysis["n_samples"],
+            engine_version=ENGINE_VERSION,
+        )
+
     # -----------------------------------------------------------------------
     # EP-016 Statistical Helper Methods
     # -----------------------------------------------------------------------
@@ -1756,11 +2131,16 @@ class AnalysisService:
 
         Returns 'fisher_exact' for small samples (n < 30), 'z_test' for
         conversion metrics with large samples, and 'welch_t_test' for
-        continuous metrics (revenue, duration, count, custom).
+        continuous metrics (revenue, duration, count, custom).  The type is
+        classified first (``metric_kinds.kind_of_type``): any kind but a
+        proportion or a mean raises ``MetricKindRefused``, whatever the size.
         """
+        kind = kind_of_type(metric_type)
+        if kind not in (PROPORTION, MEAN):
+            raise MetricKindRefused(kind)
         if min(control_size, treatment_size) < 30:
             return "fisher_exact"
-        if metric_type == "conversion":
+        if kind == PROPORTION:
             return "z_test"
         return "welch_t_test"
 
@@ -2011,7 +2391,9 @@ class AnalysisService:
         if not metrics:
             return {"segments": []}
 
-        means = [m for m in metrics if reads_values(m)]
+        # Every metric classified before any is read: a kind that is neither a
+        # mean nor a proportion is refused (MetricKindRefused).
+        means = [m for m in metrics if analysed_as_mean(m)]
         if means:
             rows = segment_rows(
                 self.db,

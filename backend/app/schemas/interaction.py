@@ -181,7 +181,9 @@ class InteractionRow(BaseModel):
         description=(
             "Null when tested; otherwise the first of these that applies: "
             "mutual_exclusion_group, no_shared_users, no_metric, "
-            "not_a_proportion_metric, no_control_variant, too_few_shared_users, "
+            "not_a_proportion_metric, metric_window_not_computed (a conversion "
+            "metric with a lookback while the experiment is paused, or archived "
+            "without an end date), no_control_variant, too_few_shared_users, "
             "too_few_conversions."
         ),
     )

@@ -79,6 +79,12 @@ text = "conversions is still the number of users who sent the metric's event, an
 by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_export_leaves_the_rate_empty_for_a_revenue_primary"]
 
 [[unit]]
+text = "For a ratio metric (beta) conversion_rate is empty too: its mean in /results is a ratio of two totals, and its p_value there is a permutation test's."
+by = [
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_or_refuses_a_stored_ratio_metric",
+]
+
+[[unit]]
 text = "p_value is the unadjusted p-value, while is_significant is decided on the corrected one."
 by = ["test:backend/tests/unit/services/test_export_columns_and_rules.py::test_p_value_is_unadjusted_and_significance_is_decided_on_the_corrected_one"]
 
@@ -89,7 +95,7 @@ by = ["test:backend/tests/unit/services/test_export_columns_and_rules.py::test_p
 [[unit]]
 text = "The export has no adjusted p-value column; /results reports it as adjusted_p_value."
 by = [
-    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct",
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
 
@@ -222,7 +228,7 @@ count = 2
 text = "experiment_name | string | Human-readable experiment name"
 by = [
     "docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation",
-    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct",
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
 ]
 count = 2
 
@@ -328,55 +334,69 @@ by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_
 
 [[unit]]
 text = "experiment_id | string | UUID of the parent experiment"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
 text = "variant_id | string | UUID of the variant"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
 text = "variant_name | string | Variant name"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
 text = "is_control | boolean | Whether this is the control variant"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
 text = "assignments | integer | Number of users assigned to this variant (sample_size in /results)"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
 text = "conversions | integer | Number of assigned users with at least one conversion on the primary metric (a repeat purchaser counts once), within its conversion window when it has one; no column gives the window"
 by = [
-    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct",
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
     "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window",
     "test:backend/tests/integration/api/test_metric_window_results.py::test_two_metrics_on_one_event_keep_their_own_windows",
     "test:backend/tests/integration/api/test_metric_window_writes.py::test_two_metrics_created_through_the_api_count_9_and_16_in_every_view",
 ]
 
 [[unit]]
-text = "conversion_rate | float | Conversion rate [0, 1] (mean in /results); empty when the primary metric is a revenue, count, duration or custom metric"
+text = "conversion_rate | float | Conversion rate [0, 1] (mean in /results); empty when the primary metric is a revenue, count, duration, custom or ratio metric"
 by = [
-    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_or_refuses_a_stored_ratio_metric",
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
     "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_export_leaves_the_rate_empty_for_a_revenue_primary",
 ]
 
 [[unit]]
 text = "p_value | float | Unadjusted p-value against control; empty for the control"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
 text = "is_significant | boolean | Whether the result is significant after the experiment's correction, at its confidence level"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
 text = "relative_improvement_pct | float | Relative improvement over control (%); empty for the control"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
-text = "Every result column (assignments to relative_improvement_pct) is empty for all of an experiment's variants when its results cannot be computed (it has no control variant)."
-by = ["test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_experiment_without_control_keeps_rows_with_empty_results"]
+text = "unavailable_reason | string | Why the result columns are empty although the experiment has results: its primary metric cannot be analysed (metric_kind_not_analysed, metric_definition_lost or metric_window_not_computed, as in /results); empty otherwise"
+by = [
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_a_lost_definition_with_its_reason",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_a_window_not_computed_with_its_reason",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_refuses_a_kind_it_does_not_analyse",
+    "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_variant_rows_equal_results",
+]
+
+[[unit]]
+text = "Every result column (assignments to relative_improvement_pct) is empty for all of an experiment's variants when its results cannot be computed (it has no control variant), and when its primary metric cannot be analysed (unavailable_reason then says why)."
+by = [
+    "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_experiment_without_control_keeps_rows_with_empty_results",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_a_lost_definition_with_its_reason",
+]
 
 [[unit]]
 text = "It prints the demo experiment's two variants, blue_button (the control) and green_button."
@@ -816,7 +836,7 @@ by = ["docex:docs/api/data-export.md#blue_button,True"]
 
 [[unit]]
 text = "It prints the header row, then each variant's name and whether it is the control."
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct"]
+by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
 text = "Error Responses"

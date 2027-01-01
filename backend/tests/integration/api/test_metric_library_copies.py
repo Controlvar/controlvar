@@ -22,7 +22,8 @@ On PostgreSQL through the real routes, with the results cache in a real Redis
            ``lower_is_better`` change.
 * Fits     on the database: each copied text column of ``library_metrics`` is
            no longer than ``metrics``' column, the type check's values are
-           ``MetricType``'s, and the two window checks print the same.
+           the labels ``MetricType``'s values are stored as (retention as a
+           conversion, #2599), and the two window checks print the same.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ from backend.app.models.experiment import Experiment, ExperimentStatus
 from backend.app.models.library_metric import LibraryMetric
 from backend.app.schemas.experiment import MetricType
 from backend.app.schemas.library_metric import COPIED_FIELDS
+from backend.app.services.metric_definition import PUBLIC_TYPES
 from backend.tests.integration.api import test_unfiltered_results_pinned as pinned
 
 # The Redis the results cache uses, database 15, emptied; a run that requires
@@ -224,12 +226,32 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         {"name": f"{TAG} Revenue per order {uuid.uuid4().hex[:6]}"},
         {"description": "changed"},
         {"event_name": "purchase"},
+        # Only a ratio has a definition, so the change to a count drops it.
+        {
+            "metric_type": "ratio",
+            "event_name": "purchase",
+            "definition": {
+                "numerator": {"event_name": "purchase", "value": "sum"},
+                "denominator": {"event_name": "purchase", "value": "count"},
+            },
+        },
         {"metric_type": "count"},
         {"lower_is_better": True},
-        {"conversion_window_hours": 24},
+        {"lookback_hours": 48},
+        # A lookback never goes with a conversion window, so it is taken off.
+        {"lookback_hours": None, "conversion_window_hours": 24},
+        {"delay_hours": 2},
         {"archived": True},
     ):
         _ok(client.patch(f"{LIBRARY}/{linked}", json=change))
+        # Each copied field is listed as differing once it is changed.
+        now = {field for field in COPIED_FIELDS if change.get(field) is not None}
+        uses = _ok(client.get(f"{LIBRARY}/uses", params={"library_metric_id": linked}))
+        assert len(uses["items"]) == 2, uses
+        assert all(now <= set(use["differing_fields"]) for use in uses["items"]), (
+            change,
+            uses,
+        )
     assert _ok(client.get(f"{LIBRARY}/{linked}"))["archived"] is True
 
     after = _answers(client, db_session, redis_server, cached_first=True)
@@ -255,9 +277,11 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         str(pinned.EXPERIMENT_ID),
         draft["id"],
     }
-    assert all(
-        use["differing_fields"] == list(COPIED_FIELDS) for use in uses["items"]
-    ), uses
+    # Every copied field was changed; the lookback and the definition were
+    # changed back.
+    back = ("lookback_hours", "definition")
+    changed = [field for field in COPIED_FIELDS if field not in back]
+    assert all(use["differing_fields"] == changed for use in uses["items"]), uses
 
 
 # --- picked equals typed ---------------------------------------------------------------
@@ -456,7 +480,12 @@ def test_every_library_value_fits_a_metric_s_column(db_session):
     for field in ("name", "event_name"):
         assert library[field] is not None and library[field] <= metrics[field], field
     type_check = _check(db_session, "library_metrics", "check_library_metric_type")
-    assert set(re.findall(r"'([a-z_]+)'", type_check)) == {m.value for m in MetricType}
+    # The labels the public types are stored as: retention is a conversion
+    # and a ratio a count, each with its kind (#2599), so the stored labels
+    # are the types but those two.
+    stored = {label.value for label, _ in PUBLIC_TYPES.values()}
+    assert stored == {m.value for m in MetricType} - {"retention", "ratio"}
+    assert set(re.findall(r"'([a-z_]+)'", type_check)) == stored
     # The labels of the enum metrics.metric_type is stored as, wherever it lives.
     labels = db_session.execute(
         text(
@@ -469,7 +498,7 @@ def test_every_library_value_fits_a_metric_s_column(db_session):
         ),
         {"s": SCHEMA},
     ).scalars()
-    assert {label.lower() for label in labels} == {m.value for m in MetricType}
+    assert {label.lower() for label in labels} == stored
     window = _check(db_session, "metrics", "check_metric_conversion_window")
     assert "8760" in window
     assert (
