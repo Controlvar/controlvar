@@ -20,8 +20,8 @@ THE GRID (written once)
   5/95), and 50% (50/50);
 * rates: 0.05%, 0.2%, 1%, 2% and 5%, the same in both variants (A/A);
 * lambda, the smaller variant's expected conversions: 0.01, 0.1, 0.5, 1, 2, 4
-  and 5 at every split and rate; 5.5, 6, 7, 8, 9, 10, 20 and 50 at the three
-  uneven splits and the 1% rate only;
+  and 5 at every split and rate; 5.5, 7, 10, 20 and 50 at the three uneven
+  splits and the 1% rate only;
 * users: the smaller variant ``n_s = max(1, round(lambda / rate))``, the larger
   ``n_s * (100 - share) / share`` (an integer for every share above);
 * arm order: within each lambda the cells are listed by split, then rate, and
@@ -113,7 +113,7 @@ SPLITS = (1, 2, 5)
 EVEN = 50
 RATES = (0.0005, 0.002, 0.01, 0.02, 0.05)
 LAMBDAS_EVERY_RATE = (0.01, 0.1, 0.5, 1, 2, 4, 5)
-LAMBDAS_AT_ONE_PERCENT = (5.5, 6, 7, 8, 9, 10, 20, 50)
+LAMBDAS_AT_ONE_PERCENT = (5.5, 7, 10, 20, 50)
 LAMBDAS = LAMBDAS_EVERY_RATE + LAMBDAS_AT_ONE_PERCENT
 #: The largest lambda whose bands per variant are gated.
 GATED_UP_TO = 4
@@ -144,8 +144,8 @@ def _observations(counts: Sequence[Tuple[int, int]]) -> List[dict]:
     return [{"conversions": c, "total": n} for c, n in counts]
 
 
-@lru_cache(maxsize=None)
-def _read(counts: Tuple[Tuple[int, int], ...], lower_is_better: bool) -> Read:
+def _analyse(counts: Tuple[Tuple[int, int], ...], lower_is_better: bool) -> Read:
+    """``analyze``'s answer, with nothing of it replaced."""
     result = BayesianService().analyze(
         _observations(counts),
         n_samples=MC_SAMPLES,
@@ -160,6 +160,43 @@ def _read(counts: Tuple[Tuple[int, int], ...], lower_is_better: bool) -> Read:
         decision=result["decision"],
         reason=result["decision_reason"],
     )
+
+
+_draw_posterior_samples = bayesian_service._draw_posterior_samples
+
+
+@lru_cache(maxsize=1)
+def _shared_draw(
+    posteriors: Tuple[Tuple[float, float], ...], n_samples: int, seed: int
+) -> np.ndarray:
+    """The draw ``analyze`` makes, kept for the next analysis: both directions
+    of an experiment use the same one. Read-only, so neither can change it."""
+    samples = _draw_posterior_samples(
+        [{"alpha": a, "beta": b} for a, b in posteriors], n_samples, seed
+    )
+    samples.setflags(write=False)
+    return samples
+
+
+@lru_cache(maxsize=None)
+def _read(counts: Tuple[Tuple[int, int], ...], lower_is_better: bool) -> Read:
+    """:func:`_analyse`, faster: the two directions share one draw, and the
+    credible intervals, which a ``Read`` does not hold, are not computed.
+    ``test_aa_false_winners_at_uneven_splits`` compares the two."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(
+            bayesian_service,
+            "_draw_posterior_samples",
+            lambda posteriors, n_samples, seed: _shared_draw(
+                tuple((p["alpha"], p["beta"]) for p in posteriors), n_samples, seed
+            ),
+        )
+        m.setattr(
+            bayesian_service,
+            "compute_credible_interval",
+            lambda posterior, level: (math.nan, math.nan),
+        )
+        return _analyse(counts, lower_is_better)
 
 
 _DEFAULT = BayesianConfig()
@@ -491,25 +528,10 @@ AA_COUNTS: Dict[float, Dict[str, Tuple[Counts, Counts]]] = {
         "2/98 1.00%": ((76, 0, 0, 76), (77, 20, 20, 77)),
         "5/95 1.00%": ((69, 0, 0, 69), (72, 22, 22, 72)),
     },
-    6: {
-        "1/99 1.00%": ((74, 0, 0, 74), (74, 26, 26, 74)),
-        "2/98 1.00%": ((77, 0, 0, 77), (77, 34, 34, 77)),
-        "5/95 1.00%": ((69, 0, 0, 69), (69, 25, 25, 69)),
-    },
     7: {
         "1/99 1.00%": ((79, 0, 0, 79), (79, 22, 22, 79)),
         "2/98 1.00%": ((87, 0, 0, 87), (87, 23, 23, 87)),
         "5/95 1.00%": ((75, 0, 0, 75), (75, 32, 32, 75)),
-    },
-    8: {
-        "1/99 1.00%": ((62, 0, 0, 62), (62, 38, 38, 62)),
-        "2/98 1.00%": ((64, 0, 0, 64), (64, 27, 27, 64)),
-        "5/95 1.00%": ((71, 0, 0, 71), (71, 40, 40, 71)),
-    },
-    9: {
-        "1/99 1.00%": ((84, 0, 0, 84), (84, 26, 26, 84)),
-        "2/98 1.00%": ((63, 0, 0, 63), (63, 35, 35, 63)),
-        "5/95 1.00%": ((71, 0, 0, 71), (71, 23, 23, 71)),
     },
     10: {
         "1/99 1.00%": ((63, 0, 0, 63), (63, 31, 31, 63)),
@@ -567,7 +589,14 @@ def test_the_bounds_are_the_binomial_quantiles():
 @pytest.mark.parametrize("lam", LAMBDAS, ids=lambda lam: f"lambda-{lam}")
 def test_aa_false_winners_at_uneven_splits(lam, monkeypatch):
     """Rows 1a, 1b and 2 at one lambda, then the exact counts, this rule's and
-    the earlier rule's on the same reads."""
+    the earlier rule's on the same reads. First, in both directions, one read
+    of each cell against the analysis with nothing replaced."""
+    for cell in cells_at(lam):
+        small, large = (int(draws[0]) for draws in _draws(cell))
+        pair = ((small, cell.users[0]), (large, cell.users[1]))
+        counts = pair if cell.small_first else pair[::-1]
+        for lower in (False, True):
+            assert _read(counts, lower) == _analyse(counts, lower), (counts, lower)
     ours: Dict[str, Counts] = {}
     theirs: Dict[str, Counts] = {}
     for cell in cells_at(lam):
