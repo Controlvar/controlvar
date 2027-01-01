@@ -49,6 +49,7 @@ from backend.app.services.metric_definition import (
     carried_over,
     copy_definition,
     definition_lost,
+    definition_problem,
     public_event,
     public_type,
     sent_windows,
@@ -404,12 +405,18 @@ def _with_stored_metric_types(
 def _window_refusal(
     metrics_data: List[Dict[str, Any]], kinds: List[Optional[str]]
 ) -> None:
-    """Refuse the first metric whose windows break a rule
-    (``metric_definition.window_problem``): 422 at that metric's field,
-    before anything is written. On a draft's save the windows are the ones
-    left after they were carried over."""
+    """Refuse the first metric whose windows or definition break a rule
+    (``metric_definition.window_problem``, then ``definition_problem``: a
+    ratio needs its definition and sends its numerator's event, #2599): 422
+    at that metric's field, before anything is written. On a draft's save
+    the windows and a ratio's definition are the ones left after they were
+    carried over."""
     for position, (metric, kind) in enumerate(zip(metrics_data, kinds)):
         problem = window_problem(metric, kind, metric.get("guardrail") is not None)
+        if problem is None:
+            # A ratio's definition and its event name (#2599), after a
+            # draft's save carried a stored one over.
+            problem = definition_problem(metric, kind)
         if problem is not None:
             field, message = problem
             raise RequestFieldError(("body", "metrics", position, field), message)
@@ -421,13 +428,22 @@ def _new_metric(
     """A new metric row from a request's metric (its type already the stored
     label): its definition written by ``metric_definition.store``, which
     stores the placeholder, built from the row's own id, for a metric with a
-    kind, a delay or a lookback (#2599)."""
+    kind, a delay or a lookback (#2599), and a ratio's numerator and
+    denominator as sent (or carried over) in its ``definition``."""
     event_name = metric_data.get("event_name")
+    definition = metric_data.pop("definition", None)
     metric = Metric(**metric_data, experiment_id=experiment_id)
     if metric.id is None:
         metric.id = _new_metric_id()
     delay, lookback = sent_windows(metric_data)
-    store(metric, kind=kind, event_name=event_name, delay=delay, lookback=lookback)
+    store(
+        metric,
+        kind=kind,
+        event_name=event_name,
+        delay=delay,
+        lookback=lookback,
+        definition=definition,
+    )
     return metric
 
 
@@ -1157,7 +1173,9 @@ class ExperimentService:
             # A metric's windows that the save leaves out are kept from the
             # stored metric of the same name, and null clears them (#2599, as
             # #1545's rule); then their rules are checked. A single-event
-            # metric's definition is built again from the event_name sent.
+            # metric's definition is built again from the event_name sent; a
+            # ratio sent without its definition keeps the stored ratio's, and
+            # an event_name that is not its numerator's is refused.
             stored_by_name = {
                 metric.name: metric for metric in experiment.metric_definitions or []
             }

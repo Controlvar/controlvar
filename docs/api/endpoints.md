@@ -1174,8 +1174,9 @@ just stored.
 ### Metric library (beta)
 
 A library metric is a metric defined once, to be copied into experiments: its
-`name`, `description`, `event_name`, `metric_type`, `lower_is_better` and
-`conversion_window_hours`. Picking one copies it: send the experiment's metric
+`name`, `description`, `event_name`, `metric_type`, `lower_is_better`,
+`conversion_window_hours`, `delay_hours`, `lookback_hours` and `definition`.
+Picking one copies it: send the experiment's metric
 with those fields and the library metric's id
 ([A metric's library link](#a-metrics-library-link-beta)). Changing or
 archiving a library metric changes no experiment: each keeps its copy.
@@ -1197,11 +1198,14 @@ archiving a library metric changes no experiment: each keeps its copy.
 - **Body**: `name` (1 to 100 characters, with no control character and none of
   `<`, `>` and `&`, and not only spaces), `event_name` (1 to 100 characters),
   `description`, `metric_type` (default `conversion`), `lower_is_better`
-  (default `false`) and `conversion_window_hours` (as a metric's). A field a
+  (default `false`), and `conversion_window_hours`, `delay_hours`,
+  `lookback_hours` and `definition` (as a metric's). A field a
   library metric does not have, such as `is_primary` or `event_value_path`,
   answers 422. A `PATCH` changes only the fields it sends: `null` clears
-  `description` and `conversion_window_hours` and answers 422 for the others,
-  and an empty body changes nothing
+  `description`, `conversion_window_hours`, `delay_hours`, `lookback_hours`
+  and `definition` and answers 422 for the others, and an empty body changes
+  nothing. A metric type that needs a field, as a ratio needs its
+  `definition`, answers 422 when it is cleared
 - **Names**: no two library metrics that are not archived have the same name,
   ignoring case and the spaces around it, so `Revenue` and ` revenue ` are one
   name. An archived library metric's name is free. A create, a rename or a

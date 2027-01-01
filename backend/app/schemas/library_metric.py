@@ -35,8 +35,10 @@ from backend.app.schemas.experiment import (
     LOOKBACK_DESCRIPTION,
     METRIC_TYPE_DESCRIPTION,
     METRIC_UNAVAILABLE_DESCRIPTION,
+    RATIO_DEFINITION_DESCRIPTION,
     ExperimentStatus,
     MetricType,
+    RatioDefinition,
     _refuse_unstorable_text,
     refuse_reserved_event_name,
 )
@@ -45,7 +47,8 @@ from backend.app.schemas.experiment import (
 #: ``differing_fields`` compares: every definition field of a library metric,
 #: each also a field of an experiment's metric. ``event_name`` and
 #: ``metric_type`` are the public event and type (#2599), never a stored
-#: placeholder or label.
+#: placeholder or label; ``definition`` is a ratio's numerator and
+#: denominator, null for every other type.
 COPIED_FIELDS = (
     "name",
     "description",
@@ -55,6 +58,7 @@ COPIED_FIELDS = (
     "conversion_window_hours",
     "delay_hours",
     "lookback_hours",
+    "definition",
 )
 
 NAME_MAX_LENGTH = 100
@@ -157,6 +161,9 @@ class LibraryMetricCreate(BaseModel):
     lookback_hours: Optional[StrictInt] = Field(
         None, ge=1, le=MAX_CONVERSION_WINDOW_HOURS, description=LOOKBACK_DESCRIPTION
     )
+    definition: Optional[RatioDefinition] = Field(
+        None, description=RATIO_DEFINITION_DESCRIPTION
+    )
 
     @field_validator("name", "description", "event_name", mode="before")
     @classmethod
@@ -179,8 +186,10 @@ class LibraryMetricCreate(BaseModel):
 class LibraryMetricUpdate(BaseModel):
     """A change to a library metric: any field of a new one, and ``archived``.
     A field left out is kept; ``null`` clears ``description``,
-    ``conversion_window_hours``, ``delay_hours`` and ``lookback_hours`` and is
-    refused for the others."""
+    ``conversion_window_hours``, ``delay_hours``, ``lookback_hours`` and
+    ``definition`` (which a ratio cannot be without) and is refused for the
+    others. A ratio changed to another type without ``definition`` drops its
+    definition (#2599)."""
 
     model_config = ConfigDict(
         extra="forbid",
@@ -206,6 +215,9 @@ class LibraryMetricUpdate(BaseModel):
     )
     lookback_hours: Optional[StrictInt] = Field(
         None, ge=1, le=MAX_CONVERSION_WINDOW_HOURS, description=LOOKBACK_DESCRIPTION
+    )
+    definition: Optional[RatioDefinition] = Field(
+        None, description=RATIO_DEFINITION_DESCRIPTION
     )
     archived: Optional[bool] = Field(None, description=ARCHIVED_DESCRIPTION)
 
@@ -254,6 +266,9 @@ class LibraryMetricResponse(BaseModel):
     unavailable_reason: Optional[Literal["metric_definition_lost"]] = Field(
         None, description=METRIC_UNAVAILABLE_DESCRIPTION
     )
+    definition: Optional[RatioDefinition] = Field(
+        None, description=RATIO_DEFINITION_DESCRIPTION
+    )
     archived: bool = Field(..., description="Whether it is archived.")
     archived_at: Optional[datetime] = Field(
         None, description="When it was archived, or null."
@@ -290,7 +305,8 @@ class LibraryMetricUse(BaseModel):
             "The copied fields whose value the metric no longer shares with "
             "the library metric (name, description, event_name, metric_type, "
             "lower_is_better, conversion_window_hours, delay_hours, "
-            "lookback_hours), in that order; empty when it is the same."
+            "lookback_hours, definition), in that order; empty when it is "
+            "the same."
         ),
     )
 

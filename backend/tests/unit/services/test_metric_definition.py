@@ -48,16 +48,19 @@ def _row(**fields):
 
 @pytest.mark.regression
 def test_the_mapping_is_the_api_s_types():
-    """Every public type has one entry, and retention is the only one with a
-    kind: stored as a conversion, so no enum label is added."""
+    """Every public type has one entry, and retention and a ratio (#2599)
+    are the only ones with a kind: stored as a conversion and a count, so no
+    enum label is added."""
     assert set(md.PUBLIC_TYPES) == {member.value for member in ApiMetricType}
     kinds = {name: kind for name, (_, kind) in md.PUBLIC_TYPES.items() if kind}
-    assert kinds == {"retention": "retention"}
+    assert kinds == {"retention": "retention", "ratio": "ratio"}
     assert md.stored_as("retention") == (MetricType.CONVERSION, "retention")
     assert md.stored_as(ApiMetricType.RETENTION) == (MetricType.CONVERSION, "retention")
+    assert md.stored_as("ratio") == (MetricType.COUNT, "ratio")
+    assert md.stored_as(ApiMetricType.RATIO) == (MetricType.COUNT, "ratio")
     assert md.stored_as("REVENUE") == (MetricType.REVENUE, None)
     assert md.stored_as(None) == (MetricType.CONVERSION, None)
-    assert md.stored_as("ratio") is None
+    assert md.stored_as("funnel") is None
     for label, _ in md.PUBLIC_TYPES.values():
         assert label in MetricType
 
@@ -207,3 +210,187 @@ def test_the_open_window_span():
     assert md.open_window_hours(_row(delay_hours=48)) == 48
     assert md.open_window_hours(_row(delay_hours=48, conversion_window_hours=24)) == 72
     assert md.open_window_hours(_row(lookback_hours=24)) is None
+
+
+# ---------------------------------------------------------------------------
+# A ratio's definition (#2599)
+# ---------------------------------------------------------------------------
+
+REVENUE_PER_ORDER = {
+    "numerator": {"event_name": "purchase", "value": "sum"},
+    "denominator": {"event_name": "purchase", "value": "count"},
+}
+
+
+@pytest.mark.regression
+def test_a_ratio_stores_its_sides_and_the_placeholder_and_answers_its_numerator():
+    """A ratio is stored as a count with its kind, its numerator and
+    denominator as its definition, and the placeholder from its own id; it
+    answers the numerator's event, its public type and its definition, never
+    the placeholder (the response function, C2)."""
+    row = _row(id=None, event_name=None, metric_type=MetricType.COUNT)
+    md.store(
+        row,
+        kind="ratio",
+        event_name="purchase",
+        delay=None,
+        lookback=None,
+        definition=REVENUE_PER_ORDER,
+    )
+    assert row.event_name == md.placeholder(row.id)
+    assert row.definition == REVENUE_PER_ORDER
+    assert row.definition is not REVENUE_PER_ORDER
+    assert md.public_event(row) == "purchase"
+    assert md.public_type(row) == "ratio"
+    assert md.public_definition(row) == REVENUE_PER_ORDER
+    assert md.ratio_sides(row) == (("purchase", "sum"), ("purchase", "count"))
+    assert md.answer_fields(row)["definition"] == REVENUE_PER_ORDER
+    # Every other type answers no definition, its stored one included.
+    delayed = _row(
+        event_name=md.placeholder(uuid.uuid4()),
+        definition={"event_name": "visit"},
+        delay_hours=24,
+    )
+    assert md.public_definition(delayed) is None
+    assert md.answer_fields(delayed)["definition"] is None
+
+
+def test_a_copy_carries_a_ratio_s_definition_unresolved():
+    source = _row(
+        event_name=md.placeholder(uuid.uuid4()),
+        metric_type=MetricType.COUNT,
+        kind="ratio",
+        definition=REVENUE_PER_ORDER,
+    )
+    target = _row(event_name=None)
+    md.copy_definition(source, target)
+    assert target.kind == "ratio"
+    assert target.definition == REVENUE_PER_ORDER
+    assert target.definition is not source.definition
+    assert target.event_name == md.placeholder(target.id)
+
+
+@pytest.mark.regression
+def test_a_draft_save_carries_a_ratio_s_definition_only_while_it_stays_a_ratio():
+    """A ratio sent without its definition keeps the stored ratio's (the
+    type unchanged); a definition sent wins; a type change carries nothing,
+    and a single-event metric never takes one over (#2599, C3)."""
+    stored = _row(
+        event_name=md.placeholder(uuid.uuid4()),
+        metric_type=MetricType.COUNT,
+        kind="ratio",
+        definition=REVENUE_PER_ORDER,
+    )
+    sent = {"name": "RPO", "metric_type": "ratio", "event_name": "purchase"}
+    assert md.carried_over(sent, stored)["definition"] == REVENUE_PER_ORDER
+    other = {
+        "numerator": {"event_name": "refund", "value": "sum"},
+        "denominator": {"event_name": "purchase", "value": "count"},
+    }
+    assert md.carried_over({**sent, "definition": other}, stored)["definition"] == (
+        other
+    )
+    assert "definition" not in md.carried_over({**sent, "metric_type": "count"}, stored)
+    assert "definition" not in md.carried_over(sent, _row())
+    assert md.carried_over({**sent, "definition": None}, stored)["definition"] is None
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "data,kind,expected",
+    [
+        (
+            {"event_name": "purchase", "definition": REVENUE_PER_ORDER},
+            "ratio",
+            None,
+        ),
+        ({"event_name": "purchase"}, "ratio", ("definition", None)),
+        (
+            {"event_name": "purchase", "definition": None},
+            "ratio",
+            ("definition", None),
+        ),
+        (
+            {
+                "event_name": "purchase",
+                "definition": {
+                    "numerator": {"event_name": "purchase", "value": "sum"},
+                    "denominator": {"event_name": "purchase", "value": "sum"},
+                },
+            },
+            "ratio",
+            ("definition", md.RATIO_SIDES_EQUAL),
+        ),
+        (
+            {"event_name": "order", "definition": REVENUE_PER_ORDER},
+            "ratio",
+            ("event_name", md.RATIO_EVENT_MISMATCH),
+        ),
+        (
+            {"event_name": "purchase", "definition": REVENUE_PER_ORDER},
+            None,
+            ("definition", md.DEFINITION_ONLY_FOR_RATIO),
+        ),
+        (
+            {"event_name": "purchase", "definition": REVENUE_PER_ORDER},
+            "retention",
+            ("definition", md.DEFINITION_ONLY_FOR_RATIO),
+        ),
+        ({"event_name": "purchase"}, None, None),
+        ({"event_name": "purchase", "definition": None}, "retention", None),
+    ],
+)
+def test_the_definition_rules(data, kind, expected):
+    """A ratio needs two sides that differ and sends its numerator's event;
+    no other type sends a definition."""
+    if expected is not None and expected[1] is None:
+        expected = (expected[0], md.RATIO_NEEDS_DEFINITION)
+    assert md.definition_problem(data, kind) == expected
+
+
+def test_a_ratio_side_with_a_placeholder_or_an_unknown_value_is_no_side():
+    for side in (
+        {"event_name": md.placeholder(uuid.uuid4()), "value": "count"},
+        {"event_name": "purchase", "value": "mean"},
+        {"event_name": "", "value": "count"},
+        "purchase",
+    ):
+        row = _row(
+            kind="ratio",
+            definition={
+                "numerator": side,
+                "denominator": REVENUE_PER_ORDER["numerator"],
+            },
+        )
+        assert md.ratio_sides(row) is None, side
+        assert md.public_definition(row) is None, side
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "lead, expected",
+    [
+        # As a request sends the lead.
+        ({"metric_type": "conversion"}, False),
+        ({"metric_type": "conversion", "delay_hours": 24}, True),
+        ({"metric_type": "conversion", "lookback_hours": 24}, True),
+        ({"metric_type": "retention", "delay_hours": 168}, True),
+        ({"metric_type": "ratio", "definition": REVENUE_PER_ORDER}, False),
+        ({"metric_type": "ratio", "delay_hours": 24}, True),
+        ({"metric_type": "ratio", "lookback_hours": 24}, True),
+        # As a row stores it.
+        (_row(metric_type=MetricType.COUNT, kind="ratio"), False),
+        (_row(metric_type=MetricType.COUNT, kind="ratio", delay_hours=24), True),
+        (_row(metric_type=MetricType.COUNT, kind="ratio", lookback_hours=24), True),
+        (_row(kind="retention", delay_hours=168), True),
+        (_row(delay_hours=24), True),
+        (_row(), False),
+    ],
+)
+def test_a_ratio_s_kind_alone_does_not_hold_a_new_setting(lead, expected):
+    """The predicate behind the absolute target's and the ROPE's refusals:
+    a ratio's kind alone is not a new setting (an earlier release reads a
+    ratio as a count, zero with no spread, which neither meets), but its
+    delay or lookback is, as a retention metric and any delay or lookback
+    are (#2599)."""
+    assert md.holds_a_new_setting(lead) is expected

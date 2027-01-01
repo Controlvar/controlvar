@@ -43,7 +43,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "09315ec5-0177-5fa8-9483-75544985b34a",
@@ -79,7 +81,9 @@
               15.631011021934686,
               46.31189099853894
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -128,7 +132,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "bf64247c-4ca5-5279-8f9a-eb08cd6fde62",
@@ -164,7 +170,9 @@
               459.39693561385695,
               540.5829957474068
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -213,7 +221,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "59bce2b4-e646-5c25-baae-de3123819242",
@@ -249,7 +259,9 @@
               -571.8207441841987,
               -428.27965581580133
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -298,7 +310,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "26007630-568d-55ec-9a48-dab8c00dea18",
@@ -331,7 +345,9 @@
               -121.3296716481465,
               161.32967164814653
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -380,7 +396,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "c89a47e4-061d-5ccf-8f23-02bca02d7612",
@@ -413,7 +431,9 @@
               -169.30532841982966,
               209.30532841982966
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -462,7 +482,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "803f1e1b-658f-57ef-bcff-5b8c88b600f4",
@@ -495,7 +517,9 @@
               0.27166009983837847,
               11.435668081328396
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -544,7 +568,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "22b8f020-f674-5932-8f08-3904dcd2e9dd",
@@ -580,7 +606,9 @@
               -16.518552966112708,
               -4.352506909982861
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -629,7 +657,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "fd01b5d4-4601-564b-8679-e8c8c1503978",
@@ -665,7 +695,9 @@
               -2.077470703628559,
               10.932341680050566
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -714,7 +746,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "6a6eb4d4-2eb1-5dd9-8444-45609df37801",
@@ -741,7 +775,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -790,7 +826,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "e6b22e7a-794a-5265-bb7a-e0b7151c24d8",
@@ -817,7 +855,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -866,7 +906,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "b4ef2cad-8f2f-5703-8fbd-894118bc69fe",
@@ -902,7 +944,9 @@
               2.9528266146954736,
               59.12097674471261
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "ce63fcac-33c0-5862-936a-4ee7930005e9",
@@ -938,7 +982,9 @@
               -22.64339847275565,
               30.658752534527018
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -987,7 +1033,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "331778bb-e8c8-5628-94f7-a64c34ec6f3f",
@@ -1023,7 +1071,9 @@
               -10.760118354691919,
               0.0015856517726182962
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -1072,7 +1122,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "ad449dfc-c3de-57ed-a9a4-e3faf47ed573",
@@ -1108,7 +1160,9 @@
               0.1019477074572124,
               55.9687038169744
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -1157,7 +1211,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "f0263779-95c3-5b27-9667-6d9fcfa511e7",
@@ -1193,7 +1249,9 @@
               -0.01900312278781402,
               41.88958423130711
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -1242,7 +1300,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "33342983-b645-5a84-ae91-1a749a0523e5",
@@ -1278,7 +1338,9 @@
               -0.2499172594046667,
               25.070657582475285
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -1327,7 +1389,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "9a0a4af2-f7dc-51d0-afe4-86cd2e8b8525",
@@ -1363,7 +1427,9 @@
               0.7803044778513485,
               42.86874229436782
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -1412,7 +1478,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "ae9d9c0a-fa81-5f97-955a-3177f48345bb",
@@ -1448,7 +1516,9 @@
               2.9528266146954736,
               59.12097674471261
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "3f043c79-433e-5b5c-956d-1b84fcfd31d0",
@@ -1484,7 +1554,9 @@
               -22.64339847275565,
               30.658752534527018
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -1533,7 +1605,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "98dabb5c-50dd-5b7d-a17b-d939de6f6b04",
@@ -1569,7 +1643,9 @@
               0.1019477074572124,
               55.9687038169744
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -1618,7 +1694,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "d50c1b8e-c4c0-5792-8b74-7cbf6aa29591",
@@ -1654,7 +1732,9 @@
               2506.0408320721044,
               2893.959167927896
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -1703,7 +1783,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "df3286e7-0994-5d06-ad72-0755cba62b8b",
@@ -1739,7 +1821,9 @@
               4463.7343922105565,
               10736.265607789443
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -1788,7 +1872,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "26cc3e51-b031-53b9-9f25-4ebf0bf9ad47",
@@ -1824,7 +1910,9 @@
               -8.680254477488077,
               8.680254477488077
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -1873,7 +1961,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "e711a76d-957b-52b9-9e8f-12cc6f43c697",
@@ -1906,7 +1996,9 @@
               4.017360789931882,
               15.98263921006812
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,
@@ -1955,7 +2047,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "5940c5c8-6e09-5c85-8efe-8bc954b28d66",
@@ -1982,7 +2076,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": 0.0,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": false,
@@ -2031,7 +2127,9 @@
             "relative_improvement_pct_ci": null,
             "incremental_impact": null,
             "incremental_impact_ci": null,
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           },
           {
             "variant_id": "8ec79c79-bdb4-578c-9642-ff1aa21acb9a",
@@ -2067,7 +2165,9 @@
               296.89516408565987,
               3903.104835914341
             ],
-            "open_window_users": null
+            "open_window_users": null,
+            "numerator_total": null,
+            "denominator_total": null
           }
         ],
         "has_significant_result": true,

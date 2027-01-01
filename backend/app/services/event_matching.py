@@ -59,12 +59,28 @@ a time zone. ``in_window`` is the one rule; ``windowed_users`` and the daily
 mean series apply it. With no delay, lookback or retention the rule is the
 conversion window's, and with nothing set every reader runs the statements
 it ran before.
+
+**A ratio metric** (#2599) counts two events, its numerator's and its
+denominator's, which ``analysis_event_name`` refuses to name: its readers
+take ``ratio_events(metric)``, one ``MetricEvents`` for each side with the
+metric's own windows (``ratio_arms`` reads them).
 """
 
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Set,
+    Tuple,
+)
 
 from sqlalchemy import String, and_, any_, bindparam, cast, func
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -73,8 +89,10 @@ from sqlalchemy.orm import Session
 from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event, EventType
 from backend.app.models.experiment import MAX_CONVERSION_WINDOW_HOURS
+from backend.app.services.metric_definition import ratio_sides
 from backend.app.services.metric_definition import windows as metric_windows
 from backend.app.services.metric_kinds import (
+    RATIO,
     RETENTION,
     MetricKindRefused,
     analysis_event_name,
@@ -188,6 +206,52 @@ def window_end_missing(metric: Any, at: Optional[datetime] = None) -> bool:
     if lookback is None and known_kind(metric) != RETENTION:
         return False
     return _counting_stopped(metric, at) is None
+
+
+class RatioEvents(NamedTuple):
+    """The events a ratio metric counts (#2599): its numerator's and its
+    denominator's, each a ``MetricEvents`` with the metric's own windows, and
+    what each side totals per user (``count``: its number of events;
+    ``sum``: the total of their values with ``abs(value) <= VALUE_BOUND``)."""
+
+    numerator: MetricEvents
+    numerator_value: str
+    denominator: MetricEvents
+    denominator_value: str
+
+
+def ratio_events(metric: Any, at: Optional[datetime] = None) -> RatioEvents:
+    """The events a ratio metric counts, from its stored definition
+    (``metric_definition.ratio_sides``): ``metric_events``' counterpart for
+    a kind whose events are two names, which ``analysis_event_name`` refuses.
+    Each side carries the metric's conversion window, delay and lookback, a
+    lookback placed as ``metric_events`` places it.
+
+    Raises:
+        MetricKindRefused: the metric is not a ratio (its kind's own
+            refusal), its definition was lost or is not a ratio's, or it has
+            a lookback with no end to place it at (``WINDOW_NOT_COMPUTED``).
+    """
+    kind = analysis_kind(metric)
+    if kind != RATIO:
+        raise MetricKindRefused(kind)
+    sides = ratio_sides(metric)
+    if sides is None:
+        raise MetricKindRefused(RATIO)
+    window = getattr(metric, "conversion_window_hours", None)
+    delay, lookback = metric_windows(metric)
+    until = None
+    if lookback is not None:
+        until = _counting_stopped(metric, at)
+        if until is None:
+            raise MetricKindRefused.window_not_computed(RATIO)
+    (num_event, num_value), (den_event, den_value) = sides
+    return RatioEvents(
+        MetricEvents(num_event, window, delay, lookback, False, until),
+        num_value,
+        MetricEvents(den_event, window, delay, lookback, False, until),
+        den_value,
+    )
 
 
 def _counting_stopped(metric: Any, at: Optional[datetime]) -> Optional[datetime]:

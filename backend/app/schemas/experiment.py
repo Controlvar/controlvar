@@ -110,6 +110,8 @@ class MetricType(str, Enum):
     CUSTOM = "custom"  # Custom metric
     # #2599: stored as a conversion with kind "retention" (metric_definition)
     RETENTION = "retention"
+    # #2599: stored as a count with kind "ratio" and its definition
+    RATIO = "ratio"
 
 
 #: The largest value a 32-bit ``INTEGER`` column holds. An integer field stored
@@ -127,7 +129,28 @@ METRIC_TYPE_DESCRIPTION = (
     "user with none counts as 0.  retention (beta): the share of users who "
     "sent event_name inside a window that starts delay_hours after their "
     "assignment and lasts conversion_window_hours, both required, among the "
-    "users whose window has closed."
+    "users whose window has closed.  ratio (beta): the total of definition's "
+    "numerator over the total of its denominator, per variant (revenue per "
+    "order, say); event_name is the numerator's event."
+)
+#: A ratio's definition (#2599, beta), on the request and the response.
+RATIO_DEFINITION_DESCRIPTION = (
+    "Beta.  A ratio metric's numerator and denominator, required with "
+    "metric_type ratio and refused with any other type: each an event_name "
+    "and a value, count (the number of the user's events) or sum (the total "
+    "of their values within the event value bound).  The two must differ, "
+    "and event_name must be the numerator's.  The ratio is the total of the "
+    "numerator over the total of the denominator across a variant's users; "
+    "a user with no denominator event still counts as one of its users.  On "
+    "a draft's PUT a ratio sent without it keeps the stored ratio's of the "
+    "same name.  null for every other type in a response."
+)
+RATIO_SIDE_DESCRIPTION = (
+    "One side of a ratio: the event it counts and what it totals per user."
+)
+RATIO_VALUE_DESCRIPTION = (
+    "count: the number of the user's events; sum: the total of their values, "
+    "each with an absolute value within the event value bound."
 )
 #: A metric's delay and lookback (#2599, beta), on the request
 #: (``MetricBase``) and the response (``MetricResponse``).
@@ -181,6 +204,7 @@ def refuse_reserved_event_name(value: Any) -> Any:
 
 
 GUARDRAIL_RETENTION_REFUSED = "A retention metric cannot have a guardrail for now."
+GUARDRAIL_RATIO_REFUSED = "A ratio metric cannot have a guardrail for now."
 
 #: ``aggregation_method`` and ``event_value_path`` are accepted, stored and
 #: returned, and no analysis reads them (#439).  Their descriptions say so.
@@ -410,6 +434,43 @@ def _refuse_unstorable_text(value: Any, info: ValidationInfo) -> Any:
     return value
 
 
+class RatioSide(BaseModel):
+    """One side of a ratio metric's definition (#2599, beta): the event it
+    counts and what it totals per user. Any other key answers 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_name: str = Field(
+        ..., min_length=1, max_length=100, description="The event this side counts."
+    )
+    value: Literal["count", "sum"] = Field(..., description=RATIO_VALUE_DESCRIPTION)
+
+    @field_validator("event_name", mode="before")
+    @classmethod
+    def refuse_unstorable_text(cls, value: Any, info: ValidationInfo) -> Any:
+        """Text the database cannot store answers 422 at the field."""
+        return _refuse_unstorable_text(value, info)
+
+    @field_validator("event_name")
+    @classmethod
+    def refuse_a_reserved_side_name(cls, value: str) -> str:
+        """No event name with the tracking API's reserved prefix, as a
+        metric's ``event_name``."""
+        return refuse_reserved_event_name(value)
+
+
+class RatioDefinition(BaseModel):
+    """A ratio metric's numerator and denominator (#2599, beta). Any other
+    key answers 422; whether it goes with the metric's type and its
+    ``event_name`` is the service's (``metric_definition.definition_problem``),
+    after a draft's PUT carries a stored one over."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    numerator: RatioSide = Field(..., description=RATIO_SIDE_DESCRIPTION)
+    denominator: RatioSide = Field(..., description=RATIO_SIDE_DESCRIPTION)
+
+
 class ScheduleConfig(BaseModel):
     """Configuration for experiment scheduling.
 
@@ -557,6 +618,12 @@ class MetricBase(BaseModel):
     lookback_hours: Optional[StrictInt] = Field(
         None, ge=1, le=MAX_CONVERSION_WINDOW_HOURS, description=LOOKBACK_DESCRIPTION
     )
+    # #2599: a ratio's numerator and denominator. Its rules with the type and
+    # the event name are the service's (metric_definition), after a draft's
+    # PUT carries a stored one over.
+    definition: Optional[RatioDefinition] = Field(
+        None, description=RATIO_DEFINITION_DESCRIPTION
+    )
     # Declared after metric_type, which its check reads.
     guardrail: Optional[GuardrailSettings] = Field(
         None, description=GUARDRAIL_DESCRIPTION
@@ -607,10 +674,15 @@ class MetricBase(BaseModel):
         cls, value: Optional[GuardrailSettings], info: ValidationInfo
     ) -> Optional[GuardrailSettings]:
         """A guardrail on a revenue, count, duration or custom metric is
-        ``alert`` only, and a retention metric has none (#2599): anything else
-        answers 422 at the guardrail. The type has passed ``MetricType``, so
-        ``kind_of_type`` knows it."""
-        from backend.app.services.metric_kinds import MEAN, RETENTION, kind_of_type
+        ``alert`` only, and a retention or a ratio metric has none (#2599):
+        anything else answers 422 at the guardrail. The type has passed
+        ``MetricType``, so ``kind_of_type`` knows it."""
+        from backend.app.services.metric_kinds import (
+            MEAN,
+            RATIO,
+            RETENTION,
+            kind_of_type,
+        )
 
         metric_type = info.data.get("metric_type")
         kind = (
@@ -620,6 +692,8 @@ class MetricBase(BaseModel):
         )
         if value is not None and kind == RETENTION:
             raise ValueError(GUARDRAIL_RETENTION_REFUSED)
+        if value is not None and kind == RATIO:
+            raise ValueError(GUARDRAIL_RATIO_REFUSED)
         if value is not None and kind == MEAN and value.action != "alert":
             raise ValueError(GUARDRAIL_MEAN_METRIC_ALERT_ONLY)
         return value
@@ -1530,6 +1604,9 @@ class MetricResponse(BaseModel):
     lookback_hours: Optional[int] = Field(None, description=LOOKBACK_DESCRIPTION)
     unavailable_reason: Optional[Literal["metric_definition_lost"]] = Field(
         None, description=METRIC_UNAVAILABLE_DESCRIPTION
+    )
+    definition: Optional[RatioDefinition] = Field(
+        None, description=RATIO_DEFINITION_DESCRIPTION
     )
     guardrail: Optional[GuardrailResponse] = Field(
         None, description=GUARDRAIL_STATE_DESCRIPTION

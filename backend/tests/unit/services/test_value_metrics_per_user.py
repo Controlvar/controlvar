@@ -468,7 +468,10 @@ _DESCRIPTIONS = {
         "user.  In each mean a user with none counts as 0.  retention (beta): "
         "the share of users who sent event_name inside a window that starts "
         "delay_hours after their assignment and lasts conversion_window_hours, "
-        "both required, among the users whose window has closed."
+        "both required, among the users whose window has closed.  ratio "
+        "(beta): the total of definition's numerator over the total of its "
+        "denominator, per variant (revenue per order, say); event_name is the "
+        "numerator's event."
     ),
 }
 
@@ -577,6 +580,9 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # a metric with none of them is analysed as before, and no entry here
     # moves, so 1.26.0's entries.
     "1.27.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.28.0 (#2599): ratio metrics; a metric that is not a ratio is analysed
+    # as before, and no entry here moves, so 1.27.0's entries.
+    "1.28.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

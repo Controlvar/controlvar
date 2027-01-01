@@ -20,7 +20,11 @@ fields (a metric's, a library metric's and a metric result's
 the audit lists' entries, the request schema's ``retention`` type and the
 sentence of the type's description that names it, and the refusal of an
 event name with the reserved prefix (the release before took one, which is
-how its draft save writes back the placeholder it read). Without them no request
+how its draft save writes back the placeholder it read). And #2599's P2b:
+the ratio type and its sentence, a ratio's ``definition`` on the request and
+the response (an experiment's metric's and a library metric's), the copied
+field, the audit's library value and the request's definition the
+experiment service hands to ``metric_definition.store``. Without them no request
 can set a column and no answer carries one. Two files keep naming them:
 ``LEFT``, ``services/metric_definition.py``, which reads and writes them only
 with a default (``getattr(row, name, None)``, and assigning attributes on a
@@ -113,16 +117,31 @@ ADDED = {
         ),
     ),
     # #2599's P1: the request and response fields, the copied fields, the
-    # audit lists, the retention type.
+    # audit lists, the retention type. #2599's P2b: the ratio type and its
+    # definition, on the request and the response.
     ("schemas", "experiment.py"): (
         re.compile(
             r'(?m)^    # #2599: stored as a conversion with kind "retention" '
             r"\(metric_definition\)\n"
             r'    RETENTION = "retention"\n'
+            r'    # #2599: stored as a count with kind "ratio" and its definition\n'
+            r'    RATIO = "ratio"\n'
         ),
         re.compile(
             r'(?m)^    "user with none counts as 0\.  retention \(beta\): the share '
-            r'of users who "\n(?:    "[^\n]*"\n){3}'
+            r'of users who "\n(?:    "[^\n]*"\n){5}'
+        ),
+        re.compile(
+            r"(?m)^    # #2599: a ratio's numerator and denominator\. Its rules with "
+            r"the type and\n"
+            r"(?:    # [^\n]*\n){2}"
+            r"    definition: Optional\[RatioDefinition\] = Field\(\n"
+            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+        ),
+        re.compile(
+            r"(?m)^    definition: Optional\[RatioDefinition\] = Field\(\n"
+            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"(?=    guardrail: Optional\[GuardrailResponse\])"
         ),
         re.compile(
             r"(?ms)^    # #2599, strict as the window is\..*?"
@@ -144,7 +163,26 @@ ADDED = {
         ),
     ),
     ("schemas", "library_metric.py"): (
-        re.compile(r'(?m)^    "delay_hours",\n    "lookback_hours",\n\)\n'),
+        # #2599's P2b: a ratio's definition on the create, the change and the
+        # answer, each removed before the windows beside it.
+        re.compile(
+            r"(?m)^    definition: Optional\[RatioDefinition\] = Field\(\n"
+            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"(?=\n    @field_validator\()"
+        ),
+        re.compile(
+            r"(?m)^    definition: Optional\[RatioDefinition\] = Field\(\n"
+            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"(?=    archived: Optional\[bool\])"
+        ),
+        re.compile(
+            r"(?m)^    definition: Optional\[RatioDefinition\] = Field\(\n"
+            r"        None, description=RATIO_DEFINITION_DESCRIPTION\n    \)\n"
+            r"(?=    archived: bool = Field\()"
+        ),
+        re.compile(
+            r'(?m)^    "delay_hours",\n    "lookback_hours",\n    "definition",\n\)\n'
+        ),
         re.compile(
             r"(?ms)^    # #2599: as MetricBase's; their rules are the service's\.\n"
             r"    delay_hours: Optional\[StrictInt\] = Field\(\n.*?"
@@ -163,12 +201,15 @@ ADDED = {
         ),
         re.compile(
             r'(?m)^            "lower_is_better, conversion_window_hours, delay_hours, "\n'
-            r'            "lookback_hours\), in that order; empty when it is the same\."\n'
+            r'            "lookback_hours, definition\), in that order; empty when it '
+            r'is "\n            "the same\."\n'
         ),
         re.compile(
             r"(?m)^    A field left out is kept; ``null`` clears ``description``,\n"
-            r"    ``conversion_window_hours``, ``delay_hours`` and ``lookback_hours`` "
-            r"and is\n    refused for the others\.\"\"\"\n"
+            r"    ``conversion_window_hours``, ``delay_hours``, ``lookback_hours`` "
+            r"and\n    ``definition`` \(which a ratio cannot be without\) and is "
+            r"refused for the\n    others\. A ratio changed to another type "
+            r"without ``definition`` drops its\n    definition \(#2599\)\.\"\"\"\n"
         ),
         re.compile(
             r'(?ms)^    @field_validator\("event_name"\)\n    @classmethod\n'
@@ -203,6 +244,20 @@ ADDED = {
             r'                "kind",\n                "definition",\n'
             r'                "delay_hours",\n                "lookback_hours",\n'
         ),
+        # #2599's P2b: a library metric's definition as answered.
+        re.compile(
+            r"(?m)^        # #2599: a ratio's numerator and denominator as answered, "
+            r"null for\n        # every other type \(``_PUBLIC_VALUE_FIELDS``\)\.\n"
+            r'        "definition",\n'
+        ),
+        re.compile(
+            r'(?m)^    EntityType\.LIBRARY_METRIC: \{"definition": public_definition\},\n'
+        ),
+    ),
+    # #2599's P2b: a request's ratio definition, handed to store.
+    ("services", "experiment_service.py"): (
+        re.compile(r'(?m)^    definition = metric_data\.pop\("definition", None\)\n'),
+        re.compile(r"(?m)^        definition=definition,\n"),
     ),
     # The placeholder test: the release before has none, so it reads a
     # stored placeholder as the plain event name it is (REPLACEMENTS).
@@ -236,8 +291,13 @@ REPLACEMENTS = {
         "",
         "",
         "",
+        "",
+        "",
     ),
     ("schemas", "library_metric.py"): (
+        "",
+        "",
+        "",
         ")\n",
         "",
         "",
@@ -286,6 +346,9 @@ def without_the_metric_kinds(tree: Path) -> None:
         module = app.joinpath(*parts)
         source = module.read_text(encoding="utf-8")
         replacements = REPLACEMENTS.get(parts, ("",) * len(additions))
+        # One replacement for each pattern: zip would leave the last patterns
+        # unapplied, silently, when a pattern is added without its entry.
+        assert len(replacements) == len(additions), (parts, len(replacements))
         for addition, replacement in zip(additions, replacements):
             source, found = addition.subn(lambda _m, r=replacement: r, source)
             assert found == 1, f"{found} matches of {addition.pattern}: update it"

@@ -20,8 +20,12 @@ pytestmark = pytest.mark.unit
 
 
 #: A schema value stored under another label (#2599): retention is stored as
-#: a conversion, its kind beside it (``metric_definition.PUBLIC_TYPES``).
-STORED_UNDER = {"retention": ModelMetricType.CONVERSION}
+#: a conversion and a ratio as a count, each with its kind beside it
+#: (``metric_definition.PUBLIC_TYPES``).
+STORED_UNDER = {
+    "retention": ModelMetricType.CONVERSION,
+    "ratio": ModelMetricType.COUNT,
+}
 
 
 @pytest.mark.regression
@@ -48,5 +52,5 @@ def test_an_unknown_value_is_refused_with_a_fixed_message(value):
     assert raised.value.message == UNKNOWN_METRIC_TYPE_MESSAGE
     assert UNKNOWN_METRIC_TYPE_MESSAGE == (
         "metric_type must be one of: conversion, revenue, count, duration, "
-        "custom, retention"
+        "custom, retention, ratio"
     )

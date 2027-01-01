@@ -2878,3 +2878,32 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/experiments/, GET /api/v1/experiments/, GET/PUT /api/v1/experiments/{experiment_id}, POST /api/v1/experiments/{experiment_id}/clone, GET /api/v1/results/{experiment_id}/sample-size, the metric library's operations (beta) | #2599 (ratio) | A metric's metric_type takes ratio (beta), with a definition: its numerator and denominator, each an event_name and a value, count or sum; event_name must be the numerator's. Every metric answer carries definition, a ratio's numerator and denominator, null for every other type; a ratio answers its numerator's event_name and metric_type ratio. Refused with 422 at the field, nothing stored: a ratio without its definition, with two equal sides, or with another event_name; a definition with any other type, or with a key or a value it does not take; a ratio as a guardrail or as a bandit's lead metric. On a draft's PUT a ratio sent without definition keeps the stored ratio's of the same name; a change of type carries none. The sample size of a ratio lead metric answers 422 with unavailable_reason metric_kind_not_analysed. The metric library takes, answers and compares (differing_fields) definition too, and its audit entries record it. A request without it is answered as before, plus the key. The OpenAPI documents change in MetricBase, MetricResponse, MetricType, RatioDefinition, RatioSide, LibraryMetricCreate, LibraryMetricUpdate, LibraryMetricResponse and LibraryMetricUse, in both snapshots."
+by = [
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_ratio_is_stored_copied_and_answered_by_its_numerator",
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_draft_put_keeps_a_ratio_s_definition_and_refuses_another_event",
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_ratio_is_refused_where_it_cannot_be_read",
+    "test:backend/tests/integration/api/test_metric_definition_writes.py::test_each_public_type_is_stored_by_the_one_mapping",
+    "test:backend/tests/unit/services/test_metric_definition.py::test_the_definition_rules",
+    "test:backend/tests/unit/services/test_metric_definition.py::test_a_draft_save_carries_a_ratio_s_definition_only_while_it_stays_a_ratio",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/results/{experiment_id}/segments/{segment_id} (beta), GET /api/v1/results/{experiment_id}/sequential, GET /api/v1/results/{experiment_id}/bayesian, GET /api/v1/export/experiments, GET /api/v1/export/variants, GET /api/v1/export/reports/experiments/{experiment_id} | #2599 (engine 1.28.0) | Each variant of each metric result carries numerator_total and denominator_total, null for a metric that is not a ratio, whose result is otherwise unchanged. The results, their alias and the export compute a ratio metric (analysis ratio), where they answered metric_kind_not_analysed: each variant's mean is numerator_total / denominator_total over every assigned user, its interval the per-arm delta-method interval, each treatment's p_value a permutation test of the difference over its standard error (statistical_test_used permutation_ratio_test), the difference's interval the delta-method one and the relative change's MOVER-R; incremental_impact is null, and a variant whose denominator_total is 0 has mean 0 and is not compared. A ratio lead metric's sequential analysis is its own always-valid test, and its Bayesian analysis a Normal posterior per variant, each with analysis ratio. A decision reason on a ratio lead metric reads unit ratio where another lead's reads absolute. The segment view refuses a ratio with 422, as every other view does. The OpenAPI documents change in VariantResult, MetricResult, StatisticalTest, SequentialTestingResponse, BayesianPosteriorResult, BayesianResultsResponse, DecisionReason and the four engine_version defaults."
+by = [
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_only_the_ratio_totals_moved_from_1_27_0",
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_or_refuses_a_stored_ratio_metric",
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_every_assigned_user_counts_in_a_ratio_s_sample",
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_ratio_lead_is_decided_from_its_own_interval_in_its_unit",
+    "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_sequential_ratio_lead_is_decided_from_its_own_sequence",
+    "test:backend/tests/unit/stats_validation/test_ratio_delta_reference.py::test_the_difference_interval_is_the_reference",
+    "test:backend/tests/unit/stats_validation/test_ratio_false_winners.py::test_a_fixed_horizon_names_a_false_winner_no_more_often_than_alpha",
+    "test:backend/tests/unit/services/test_ratio_analysis.py::test_an_arm_with_no_denominator_has_no_ratio_and_nothing_is_compared",
+    "test:backend/tests/unit/services/test_ratio_analysis.py::test_the_bayesian_analysis_is_normal_with_thresholds_of_the_control_s_ratio",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

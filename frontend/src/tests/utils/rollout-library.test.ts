@@ -103,7 +103,13 @@ describe('what a fill copies', () => {
   it('the classes, as written', () => {
     expect(classes).toEqual({
       carried: ['name', 'event_name', 'metric_type', 'lower_is_better'],
-      offeredOnlyWhenNull: ['conversion_window_hours', 'delay_hours', 'lookback_hours', 'unavailable_reason'],
+      offeredOnlyWhenNull: [
+        'conversion_window_hours',
+        'delay_hours',
+        'lookback_hours',
+        'unavailable_reason',
+        'definition',
+      ],
       notCarried: ['description'],
       record: ['id', 'archived', 'archived_at', 'experiment_count', 'created_at', 'updated_at'],
     });

@@ -245,16 +245,14 @@ NOT_COMPARED_YET: dict = {}
 #: A library metric's columns, each audited as a value, by name only, or not
 #: at all with its reason (#2599 classifies its four). The event and the type
 #: are recorded as answered: the public event (never a placeholder) and the
-#: public type (the kind, when the metric has one).
+#: public type (the kind, when the metric has one). The definition is a value
+#: as answered (#2599's ratio): a ratio's numerator and denominator, null for
+#: a single-event metric, whose definition is its event.
 LIBRARY_COLUMNS_NOT_AUDITED = {
     "id": "the entry's entity_id",
     "created_at": "the entry's own time",
     "updated_at": "the entry's own time",
     "kind": "recorded through metric_type, which the entry records as the kind",
-    "definition": (
-        "recorded through event_name, which the entry records as the "
-        "definition's event; a single-event definition holds nothing else"
-    ),
 }
 
 
@@ -270,7 +268,7 @@ def test_every_library_metric_column_is_classified():
         f"{sorted(columns - value - name_only - unaudited)}; "
         f"listed but not columns: {sorted((value | name_only | unaudited) - columns)}"
     )
-    assert {"delay_hours", "lookback_hours"} <= value
+    assert {"delay_hours", "lookback_hours", "definition"} <= value
 
 
 @pytest.mark.regression
@@ -325,6 +323,46 @@ def test_a_metric_is_recorded_with_its_public_event_and_type():
     before = audit_snapshot(EntityType.EXPERIMENT, experiment(uuid4()))
     after = audit_snapshot(EntityType.EXPERIMENT, experiment(uuid4()))
     assert audit_changes(before, after) == (None, None)
+
+
+@pytest.mark.regression
+def test_a_library_ratio_s_definition_is_recorded_as_answered():
+    """A library ratio's entry records its numerator and denominator as
+    answered, and a change of the denominator alone is a change with both
+    values (#2599); a single-event metric's stored definition (its event) is
+    recorded as null, its event as ``event_name``."""
+    from backend.app.services.metric_definition import placeholder
+
+    library_id = uuid4()
+    sides = {
+        "numerator": {"event_name": "purchase", "value": "sum"},
+        "denominator": {"event_name": "purchase", "value": "count"},
+    }
+    row = SimpleNamespace(
+        id=library_id,
+        name="Revenue per order",
+        event_name=placeholder(library_id),
+        metric_type="count",
+        kind="ratio",
+        definition=dict(sides),
+        lower_is_better=False,
+        conversion_window_hours=None,
+        delay_hours=None,
+        lookback_hours=None,
+        archived_at=None,
+        description=None,
+    )
+    snap = audit_snapshot(EntityType.LIBRARY_METRIC, row)
+    assert (snap["event_name"], snap["metric_type"]) == ("purchase", "ratio")
+    assert snap["definition"] == sides
+    row.definition = {**sides, "denominator": {"event_name": "visit", "value": "count"}}
+    old, new = audit_changes(snap, audit_snapshot(EntityType.LIBRARY_METRIC, row))
+    assert old == {"definition": sides}
+    assert new == {"definition": row.definition}
+    delayed = SimpleNamespace(
+        **{**vars(row), "kind": None, "definition": {"event_name": "visit"}}
+    )
+    assert audit_snapshot(EntityType.LIBRARY_METRIC, delayed)["definition"] is None
 
 
 def test_name_only_rows_read_relationships_of_the_entity():

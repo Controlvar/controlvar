@@ -73,14 +73,16 @@ export function analysedAsRate(metric: MetricResult): boolean {
  * Whether this dashboard knows how the server analysed the metric: no
  * `analysis` (an older server), `proportion` or `mean`. Any other value is a
  * newer server's, and `analysedAsMean` would send it to the rate wording.
+ * It takes anything with an `analysis` (a metric result, the Bayesian or the
+ * sequential block).
  */
-export function isKnownAnalysis(metric: MetricResult): boolean {
+export function isKnownAnalysis(metric: { analysis?: unknown }): boolean {
   const analysis: unknown = metric.analysis;
   return analysis === undefined || analysis === null || analysis === 'proportion' || analysis === 'mean';
 }
 
 /** The one line shown where the number would be, for an analysis this dashboard does not know. */
-export function unknownAnalysisLine(metric: MetricResult): string {
+export function unknownAnalysisLine(metric: { analysis?: unknown }): string {
   return `${String(metric.analysis)} analysis ${NEWER_READ_ONLY}`;
 }
 

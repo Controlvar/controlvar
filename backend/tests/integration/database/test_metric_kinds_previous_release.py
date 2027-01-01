@@ -11,17 +11,18 @@ sentence's safe side is ``test_bayesian_zero_counts.py``'s.
 
 This tree writes, through its own API in a copy (``tree_profiles``), an
 experiment with a conversion metric with a delay (primary), a retention
-metric and a plain conversion metric, starts it, assigns users and tracks
-their purchases and visits. Then the release before (this tree without the
-metric kinds, ``metric_kinds_tree.without_the_metric_kinds``, whose
-placeholder test answers False as the release before had none) reads them on
-the same schema:
+metric, a plain conversion metric and a ratio (#2599's P2b: purchases per
+visit), starts it, assigns users and tracks their purchases and visits. Then
+the release before (this tree without the metric kinds,
+``metric_kinds_tree.without_the_metric_kinds``, whose placeholder test
+answers False as the release before had none) reads them on the same schema:
 
 * the experiment, the list and ``/results`` answer 200;
-* the delayed and the retention metric are counted, not refused or lost, and
-  are zero in each arm, because their stored ``event_name`` is the reserved
-  placeholder that no tracked event can carry, while the plain metric counts
-  every purchase;
+* the delayed metric, the retention metric and the ratio are counted, not
+  refused or lost, and are zero in each arm (the ratio read as a count, its
+  stored label: a mean of 0 per user), because their stored ``event_name`` is
+  the reserved placeholder that no tracked event can carry, while the plain
+  metric counts every purchase;
 * the recommendation is never ``SHIP_VARIANT`` or ``KEEP_CONTROL``.
 
 Then the release before saves the draft clone of it as its dashboard would
@@ -44,6 +45,14 @@ absolute target and a ROPE, which zero against zero meets, are refused by
 this tree; were
 either taken, the release before would read ``KEEP_CONTROL`` or
 ``STOP_EQUIVALENT`` for it, and this fails.
+
+A ratio lead (#2599's P2b) is set up the same way with an absolute target
+(on each path, active and completed) and with a ROPE (active and completed),
+which this tree takes for a ratio. The release before reads it by its
+stored label, as a count of the placeholder: with variants, a mean of 0 for
+every user, and never ``SHIP_VARIANT``, ``KEEP_CONTROL`` or a Bayesian
+``STOP_*`` from it (no spread, so no interval, sequence or posterior). A
+stand-in that answered the ratio as lost, with no arm, fails here.
 """
 
 from __future__ import annotations
@@ -106,8 +115,23 @@ def _body(suffix: str) -> dict:
                 "event_name": f"purchase_{suffix}",
                 "metric_type": "conversion",
             },
+            # #2599's P2b: purchases per visit, stored as a count with its
+            # kind, its two sides in its definition, behind the placeholder.
+            {
+                "name": "Ratio",
+                "event_name": f"purchase_{suffix}",
+                "metric_type": "ratio",
+                "definition": {
+                    "numerator": {"event_name": f"purchase_{suffix}", "value": "count"},
+                    "denominator": {"event_name": f"visit_{suffix}", "value": "count"},
+                },
+            },
         ],
     }
+
+
+#: The metrics the release before cannot read, stored behind the placeholder.
+NEW = ("Delayed", "Retained", "Ratio")
 
 
 def _by_name(metrics, field="name") -> dict:
@@ -180,7 +204,7 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
     )
     assert [a[0] for a in read] == [200, 200, 200], read
     results = read[2][1]
-    # Each arm of each metric, as the release before answers it: the two
+    # Each arm of each metric, as the release before answers it: the three
     # metrics with a new setting are counted (not refused, not lost) and are
     # zero in every arm; the plain one counts every purchase.
     conversions = {
@@ -188,10 +212,16 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
         for m in results["metrics"]
     }
     print(f"[previous release] conversions {conversions}")
-    for name in ("Delayed", "Retained"):
+    for name in NEW:
         entry = _by_name(results["metrics"], "metric_name")[name]
         assert entry.get("unavailable_reason") is None, entry
         assert conversions[name] == {"control": 0, "treatment": 0}, conversions
+    # The ratio reads as a count of its placeholder (its stored label): a mean
+    # of 0 per user in each arm.
+    ratio = _by_name(results["metrics"], "metric_name")["Ratio"]
+    assert ratio["analysis"] == "mean", ratio
+    means = {v["variant_name"]: v["mean"] for v in ratio["variants"]}
+    assert means == {"control": 0.0, "treatment": 0.0}, means
     assert sorted(conversions["Plain"]) == ["control", "treatment"], conversions
     assert sum(conversions["Plain"].values()) == USERS, conversions
     assert results["summary"]["recommendation"] not in (SHIP_VARIANT, KEEP_CONTROL)
@@ -218,7 +248,7 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
         {"name": n, "event_name": e, "metric_type": t, "is_primary": p}
         for n, e, t, p in stored
     ]
-    assert sum(md.is_placeholder(m["event_name"]) for m in as_answered) == 2
+    assert sum(md.is_placeholder(m["event_name"]) for m in as_answered) == len(NEW)
     ((saved, saved_body, _),) = _answers(
         older,
         scratch_schema,
@@ -252,7 +282,7 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
         )
         assert read_status == 200, answer
         metrics = _by_name(answer["metrics"])
-        for name in ("Delayed", "Retained"):
+        for name in NEW:
             assert metrics[name]["unavailable_reason"] == "metric_definition_lost", (
                 copy["id"],
                 metrics[name],
@@ -306,6 +336,29 @@ REFUSED = {
 }
 #: What the release before must never answer for such a lead.
 DECIDED = (SHIP_VARIANT, KEEP_CONTROL)
+#: #2599's P2b: a ratio lead (purchases per visit), which this tree lets
+#: carry an absolute target and a ROPE (a ratio's kind is no new setting for
+#: those refusals), on each path, left active or completed.
+RATIO_CASES = {
+    **{
+        f"ratio absolute {path} {state}": (
+            {
+                "decision_criteria": {
+                    "target_effect": {"kind": "absolute", "value": 0.5},
+                    "min_runtime_days": 0,
+                },
+                **path_fields,
+            },
+            state,
+        )
+        for path, path_fields in PATHS.items()
+        for state in ("active", "completed")
+    },
+    **{
+        f"ratio rope {state}": ({"bayesian_config": {"rope": [-0.5, 0.5]}}, state)
+        for state in ("active", "completed")
+    },
+}
 
 
 def _criteria_body(suffix: str, name: str, fields: dict) -> dict:
@@ -339,6 +392,23 @@ def _criteria_body(suffix: str, name: str, fields: dict) -> dict:
     }
 
 
+def _ratio_criteria_body(suffix: str, name: str, fields: dict) -> dict:
+    """As ``_criteria_body``, with a ratio lead in place of the delayed one
+    (#2599's P2b): purchases per visit."""
+    body = _criteria_body(suffix, name, fields)
+    body["metrics"][0] = {
+        "name": "Ratio",
+        "event_name": f"purchase_{suffix}",
+        "metric_type": "ratio",
+        "is_primary": True,
+        "definition": {
+            "numerator": {"event_name": f"purchase_{suffix}", "value": "count"},
+            "denominator": {"event_name": f"visit_{suffix}", "value": "count"},
+        },
+    }
+    return body
+
+
 @pytest.mark.regression
 def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
     test_db,
@@ -367,6 +437,7 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
                 cases[f"{target} {path} {state}"] = (fields, state)
     for name, (fields, _, _) in REFUSED.items():
         cases[name] = (fields, "active")
+    cases.update(RATIO_CASES)
     names = list(cases)
     created = _answers(
         this,
@@ -377,7 +448,9 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
                 "POST",
                 "/api/v1/experiments/",
                 headers,
-                _criteria_body(suffix, n, cases[n][0]),
+                (_ratio_criteria_body if n in RATIO_CASES else _criteria_body)(
+                    suffix, n, cases[n][0]
+                ),
             ]
             for n in names
         ],
@@ -423,6 +496,20 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
                     },
                 ]
             )
+            if name in RATIO_CASES:
+                # The ratio's denominator: this tree reads 1 purchase per visit.
+                tracked.append(
+                    [
+                        "POST",
+                        "/api/v1/tracking/track",
+                        {"X-API-Key": api_key},
+                        {
+                            "experiment_key": key,
+                            "user_id": user_id,
+                            "event_type": f"visit_{suffix}",
+                        },
+                    ]
+                )
         if cases[name][1] == "completed":
             completed.append(["POST", f"{url}/complete", headers, None])
     answered = _answers(this, scratch_schema, tmp_path, started + tracked + completed)
@@ -438,13 +525,19 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
     seen = {}
     for index, name in enumerate(built):
         results, bayesian = read[2 * index][1], read[2 * index + 1][1]
-        lead = _by_name(results["metrics"], "metric_name")["Delayed"]
+        lead_name = "Ratio" if name in RATIO_CASES else "Delayed"
+        lead = _by_name(results["metrics"], "metric_name")[lead_name]
         arms = {v["variant_name"]: v["conversions"] for v in lead["variants"]}
         summary = results["summary"]
         decision = (summary.get("decision") or {}).get("verdict")
         seen[name] = (summary["recommendation"], decision, bayesian.get("decision"))
         assert lead.get("unavailable_reason") is None, (name, lead)
         assert arms == {"control": 0, "treatment": 0}, (name, arms)
+        if name in RATIO_CASES:
+            # Read as a count of its placeholder: a mean of 0 per user.
+            means = {v["variant_name"]: v["mean"] for v in lead["variants"]}
+            assert lead["analysis"] == "mean", (name, lead)
+            assert means == {"control": 0.0, "treatment": 0.0}, (name, means)
     print(f"[previous release] decisions {seen}")
     for name, (recommendation, decision, bayesian) in seen.items():
         assert recommendation not in DECIDED and decision not in DECIDED, (name, seen)

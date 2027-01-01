@@ -98,6 +98,7 @@ from backend.app.services.mean_arms import (
 )
 from backend.app.services.metric_kinds import (
     PROPORTION,
+    RATIO,
     MetricKindRefused,
     analysed_as_mean,
     analysis_event_name,
@@ -112,6 +113,8 @@ from backend.app.services.power_calculator_service import (
     compute_power_means,
     sample_size_two_proportions,
 )
+from backend.app.services.ratio_analysis import PreparedRatioArms
+from backend.app.services.ratio_arms import prepare_ratio_arms
 from backend.app.services.segment_breakdown import (
     NUL_IN_DIMENSION,
     ValueSource,
@@ -1671,6 +1674,32 @@ def _sequential_mean_arms(
     return prepare_mean_arms(AnalysisService(db), experiment, metric, rows)
 
 
+def _sequential_ratio_arms(
+    experiment: Any, db: Session, metric: Any
+) -> Optional[PreparedRatioArms]:
+    """The control's and the treatment's totals of a ratio metric (#2599),
+    read by ``prepare_ratio_arms`` as ``/results`` reads them, for every
+    user assigned to each. None when the experiment has no control or no
+    treatment: there is nothing to compare."""
+    control_variant, treatment_variant = _sequential_variants(experiment)
+    if not control_variant or not treatment_variant:
+        return None
+    service = AnalysisService(db)
+    rows = [
+        {
+            "variant_id": variant.id,
+            "variant_name": variant.name,
+            "is_control": is_control,
+            "sample_size": service._assignment_count(experiment.id, variant.id),
+        }
+        for variant, is_control in (
+            (control_variant, True),
+            (treatment_variant, False),
+        )
+    ]
+    return prepare_ratio_arms(db, experiment, metric, rows)
+
+
 #: The significance levels the sequential analysis accepts: (0, MAX].
 SEQUENTIAL_ALPHA_DEFAULT = 0.05
 SEQUENTIAL_ALPHA_MAX = 0.2
@@ -1733,7 +1762,11 @@ def _sequential_analysis(
     metric as its mean per assigned user (``"mean"``), on the values
     ``/results`` reads for it (``_sequential_mean_arms``), capped at the cap
     of the control's and the treatment's values when the experiment stores
-    winsorization (``winsorization``).
+    winsorization (``winsorization``). A ratio metric (#2599) is compared as
+    its ratio of totals (``"ratio"``), on the totals ``/results`` reads for
+    it (``_sequential_ratio_arms``), with its own always-valid test
+    (``sequential_testing_service._ratio_msprt``: the variance pooled over
+    both arms); it is not winsorized.
     """
     # Extract config
     config: Dict[str, Any] = dict(experiment.sequential_testing_config or {})
@@ -1755,19 +1788,26 @@ def _sequential_analysis(
     ):
         notices.append(ALWAYS_VALID_ALIAS_NOTICE)
 
-    # The metric is classified before its events are read: a kind that is
+    # The metric is classified before its events are read: a ratio is read
+    # with its own always-valid test (#2599), and any other kind that is
     # neither a mean nor a proportion is refused (MetricKindRefused).
     metric = _sequential_metric(experiment)
-    as_mean = metric is not None and analysed_as_mean(metric)
-    # Get conversion data
-    control_s, control_t, treatment_s, treatment_t = _get_sequential_data(
-        experiment, db
-    )
+    ratio = metric is not None and analysis_kind(metric) == RATIO
+    as_mean = not ratio and metric is not None and analysed_as_mean(metric)
+    prepared_ratio: Optional[PreparedRatioArms] = None
+    if ratio:
+        prepared_ratio = _sequential_ratio_arms(experiment, db, metric)
+    else:
+        # Get conversion data
+        control_s, control_t, treatment_s, treatment_t = _get_sequential_data(
+            experiment, db
+        )
     # The analysis applies at most its limit of the stored tau^2 (#2514); the
     # stored value is passed on as it is, and the notice says what was used.
     # A stored value that is not a number gets no notice: the analysis fails
-    # on it where it always did, and with no users it is never read.
-    analysed_tau = analysed_tau_squared(tau_squared, mean=as_mean)
+    # on it where it always did, and with no users it is never read. A
+    # ratio's limit is a mean's.
+    analysed_tau = analysed_tau_squared(tau_squared, mean=as_mean or ratio)
     if isinstance(tau_squared, numbers.Real) and analysed_tau < tau_squared:
         notices.append(
             f"The stored mixing parameter (tau²) is {tau_squared!r}; the analysis "
@@ -1790,7 +1830,11 @@ def _sequential_analysis(
         "required_sample_size": config.get("required_sample_size", 10000),
     }
     winsorization: Optional[Dict[str, Any]] = None
-    if as_mean:
+    if ratio:
+        analysis = service.run_ratio_sequential_analysis(
+            prepared_ratio, analysis_config
+        )
+    elif as_mean:
         prepared = _sequential_mean_arms(
             experiment,
             db,
@@ -1872,7 +1916,7 @@ def _sequential_analysis(
         control_variant_name=control_variant.name if control_variant else None,
         treatment_variant_id=treatment_variant.id if treatment_variant else None,
         treatment_variant_name=treatment_variant.name if treatment_variant else None,
-        analysis="mean" if as_mean else "proportion",
+        analysis="ratio" if ratio else ("mean" if as_mean else "proportion"),
         winsorization=winsorization,
         msprt_result=msprt_data,
         confidence_sequence=cs_data,

@@ -119,6 +119,7 @@ const FULL = experiment(
       library_metric_id: 'lib-revenue',
       delay_hours: null,
       lookback_hours: null,
+      definition: null,
     }),
     metric({
       id: 'm-2',
@@ -136,6 +137,7 @@ const FULL = experiment(
       library_metric_id: null,
       delay_hours: null,
       lookback_hours: null,
+      definition: null,
     }),
   ],
 );
@@ -201,6 +203,7 @@ describe('formStateFromExperiment', () => {
           library_metric_id: 'lib-revenue',
           delay_hours: null,
           lookback_hours: null,
+          definition: null,
         },
       },
       {
@@ -224,6 +227,7 @@ describe('formStateFromExperiment', () => {
           library_metric_id: null,
           delay_hours: null,
           lookback_hours: null,
+          definition: null,
         },
       },
     ]);
@@ -277,6 +281,7 @@ describe('buildDesignPayload', () => {
         library_metric_id: null,
         delay_hours: null,
         lookback_hours: null,
+        definition: null,
       },
     ]);
     expect(body.metrics[0]).not.toHaveProperty('aggregation_method');
@@ -319,6 +324,7 @@ describe('buildDesignPayload', () => {
       library_metric_id: null,
       delay_hours: null,
       lookback_hours: null,
+      definition: null,
     });
   });
 
@@ -515,6 +521,7 @@ describe('a row picked from the metric library (#2213)', () => {
       library_metric_id: 'lib-refunds',
       delay_hours: null,
       lookback_hours: null,
+      definition: null,
     });
   });
 

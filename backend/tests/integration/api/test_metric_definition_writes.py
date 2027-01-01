@@ -13,8 +13,9 @@
   of the same name, null clears it, and a single-event metric's definition is
   built again from the ``event_name`` sent.
 * **Answers** (M18): every answer shows the public event and type, never the
-  placeholder; a stored ratio (a kind this version stores no request for)
-  answers its numerator's event with 200.
+  placeholder; a ratio written by hand, with a definition no request would
+  send, answers its numerator's event with 200 (a ratio sent through the API
+  is ``test_ratio_metric_api.py``'s).
 * **Refusals** (M12): a retention metric as a guardrail or a bandit's lead,
   a guardrail with a delay or a lookback, retention without a delay or a
   window, a lookback with a window, an event name with the reserved prefix,
@@ -99,6 +100,15 @@ RETENTION = {
     "delay_hours": 168,
     "conversion_window_hours": 24,
 }
+#: A ratio (#2599): revenue per visit, its event the numerator's.
+RATIO = {
+    "event_name": "visit",
+    "metric_type": "ratio",
+    "definition": {
+        "numerator": {"event_name": "visit", "value": "sum"},
+        "denominator": {"event_name": "visit", "value": "count"},
+    },
+}
 
 
 def _body(*metrics, **fields) -> Dict[str, Any]:
@@ -153,7 +163,13 @@ def _never_a_placeholder(answer: Any) -> None:
 def test_each_public_type_is_stored_by_the_one_mapping(
     admin_client, db_session, made, public
 ):
-    fields = dict(RETENTION) if public == "retention" else {"metric_type": public}
+    fields = (
+        dict(RETENTION)
+        if public == "retention"
+        else dict(RATIO)
+        if public == "ratio"
+        else {"metric_type": public}
+    )
     created = _create(admin_client, made, _metric("Metric", is_primary=True, **fields))
     (row,) = _rows(db_session, created["id"]).values()
     label, kind = md.PUBLIC_TYPES[public]
@@ -527,8 +543,8 @@ def test_a_draft_put_answers_422_for_a_lead_the_criteria_cannot_read(
 ):
     """A draft's PUT judges the stored decision criteria with the lead it
     would leave (``_criteria_problem``, inside ``_apply_experiment_update``):
-    a lead read as a ratio (a kind no request of this version can send, so
-    the classification is made to say it) is refused with the criteria's own
+    a lead the classification is made to refuse (as it refuses a kind the
+    results do not decide from, a funnel today) is refused with the criteria's own
     422 at ``decision_criteria``, never a 500, and nothing is written. The
     visual editor's save is
     ``test_editor_save_criteria_lead.py``."""
@@ -543,7 +559,7 @@ def test_a_draft_put_answers_422_for_a_lead_the_criteria_cannot_read(
     )
 
     def refuse(lead):
-        raise MetricKindRefused("ratio")
+        raise MetricKindRefused("funnel")
 
     monkeypatch.setattr(route, "analysed_as_share", refuse)
     problem = route._criteria_problem(
@@ -616,6 +632,50 @@ def test_an_absolute_target_or_a_rope_is_refused_on_a_lead_with_a_new_setting(
         decision_criteria=ABSOLUTE,
         **ROPE,
     )
+
+
+@pytest.mark.regression
+def test_a_ratio_lead_keeps_an_absolute_target_and_a_rope_unless_it_has_a_window(
+    admin_client, db_session, made
+):
+    """A ratio lead (#2599) may carry an absolute target and a ROPE: an
+    earlier release reads a ratio by its stored label, as a count, a mean of 0
+    for every user with no spread, which neither meets. Taken on a create and
+    on a draft's PUT, where the lead is judged as stored. A ratio lead with a
+    delay or a lookback is refused as any lead with one is, at the same field
+    with the same sentence, and nothing is stored."""
+    from backend.app.api.v1.endpoints import experiments as route
+
+    ratio = _metric("Lead", is_primary=True, **RATIO)
+    _create(admin_client, made, ratio, decision_criteria=ABSOLUTE)
+    _create(admin_client, made, ratio, **ROPE)
+    draft = _create(admin_client, made, ratio)
+    response = admin_client.put(
+        f"{BASE}/{draft['id']}", json={"decision_criteria": ABSOLUTE, **ROPE}
+    )
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    stored = db_session.get(Experiment, uuid.UUID(draft["id"]))
+    assert stored.decision_criteria["target_effect"]["kind"] == "absolute"
+    assert (stored.bayesian_config or {}).get("rope") == [-0.01, 0.01]
+
+    before = db_session.query(Experiment).count()
+    for setting in ("delay", "lookback"):
+        windowed = _metric("Lead", is_primary=True, **RATIO, **NEW_SETTINGS[setting])
+        _refused(
+            admin_client.post(
+                f"{BASE}/", json=_body(windowed, decision_criteria=ABSOLUTE)
+            ),
+            ["body", "decision_criteria"],
+            route.ABSOLUTE_TARGET_ON_NEW_SETTING,
+        )
+        _refused(
+            admin_client.post(f"{BASE}/", json=_body(windowed, **ROPE)),
+            ["body", "bayesian_config"],
+            route.ROPE_ON_NEW_SETTING,
+        )
+    db_session.expire_all()
+    assert db_session.query(Experiment).count() == before
 
 
 @pytest.mark.regression

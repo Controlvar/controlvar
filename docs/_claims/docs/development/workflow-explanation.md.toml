@@ -73,5 +73,17 @@ by = [
 ]
 
 [[unit]]
+text = "Unit Tests: in CI the suite runs in four parallel jobs, Unit Tests (shard 1) to Unit Tests (shard 4)."
+by = ["test:backend/tests/unit/infrastructure/test_unit_shards.py::test_the_shards_are_a_static_matrix_that_does_not_fail_fast"]
+
+[[unit]]
+text = "The job named Unit Tests reports once all have finished and is green only when every one passed and every collected test ran in exactly one of them."
+by = [
+    "test:backend/tests/unit/infrastructure/test_unit_shards.py::test_the_summary_is_the_required_check_after_every_shard",
+    "test:backend/tests/unit/infrastructure/test_unit_shards.py::test_the_results_step_accepts_only_success",
+    "test:backend/tests/unit/infrastructure/test_unit_shards.py::test_the_checkers_have_their_exact_arguments",
+]
+
+[[unit]]
 text = "The backend and dashboard suites: see the Testing Guide."
 by = ["exempt:navigation"]

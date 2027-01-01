@@ -43,6 +43,17 @@ draft save or clone dropped it: ``definition_lost``) has no public event: its
 draft's save, a library metric's create and change); ``copy_definition``
 copies one row's definition onto another (clone) as stored, without resolving
 it, and builds the placeholder again from the new row's id.
+
+**A ratio** (#2599) is stored as ``count`` with ``kind`` ``ratio``, its
+``definition`` the numerator and the denominator as sent
+(``{"numerator": {"event_name", "value"}, "denominator": {...}}``, each
+``value`` ``count`` or ``sum``), and the placeholder as its ``event_name``.
+Its public event is the numerator's; ``public_definition`` is the
+definition a response shows (null for every other type), and
+``ratio_sides`` the two sides an analysis reads. ``definition_problem``
+holds a request's metric to the rules a database cannot check: a ratio
+needs its definition and sends its numerator's event as ``event_name``, and
+no other type sends one.
 """
 
 from __future__ import annotations
@@ -61,6 +72,9 @@ PLACEHOLDER_PREFIX = f"{RESERVED_EVENT_NAME_PREFIX}metric:"
 #: The kind a public type is stored with, beside its label. Retention (#2599)
 #: is a conversion counted inside a window that starts after a delay.
 RETENTION_KIND = "retention"
+#: A ratio (#2599): the total of one event's count or value over the total of
+#: another's, stored as a count with this kind.
+RATIO_KIND = "ratio"
 
 #: Each public metric type: the ``metric_type`` label it is stored as, and its
 #: ``kind`` (null for a type every release knows). The one mapping, for an
@@ -72,7 +86,15 @@ PUBLIC_TYPES: Dict[str, Tuple[MetricType, Optional[str]]] = {
     "duration": (MetricType.DURATION, None),
     "custom": (MetricType.CUSTOM, None),
     "retention": (MetricType.CONVERSION, RETENTION_KIND),
+    "ratio": (MetricType.COUNT, RATIO_KIND),
 }
+
+#: A ratio's two sides, in the order a definition lists them.
+RATIO_SIDES = ("numerator", "denominator")
+#: What a ratio's side totals per user: its number of events, or the total of
+#: their values (each with ``abs(value) <= VALUE_BOUND``, as a revenue
+#: metric's).
+RATIO_VALUES = ("count", "sum")
 
 #: ``unavailable_reason`` of a metric whose definition was lost.
 DEFINITION_LOST = "metric_definition_lost"
@@ -190,6 +212,61 @@ def public_type(row: Any) -> Optional[str]:
     return value.value if hasattr(value, "value") else str(value)
 
 
+def _ratio_side(definition: Mapping[str, Any], name: str) -> Optional[Tuple[str, str]]:
+    """``(event_name, value)`` of one side of a ratio's definition, or None
+    when that side is not one (no event, a placeholder, a value that is not
+    ``count`` or ``sum``)."""
+    side = definition.get(name)
+    if not isinstance(side, Mapping):
+        return None
+    event, value = side.get("event_name"), side.get("value")
+    if not isinstance(event, str) or not event or is_placeholder(event):
+        return None
+    if value not in RATIO_VALUES:
+        return None
+    return event, value
+
+
+def _sides_of(
+    definition: Any,
+) -> Optional[Tuple[Tuple[str, str], Tuple[str, str]]]:
+    """The numerator's and the denominator's ``(event_name, value)`` of a
+    definition (a stored one or a request's), or None without both."""
+    if not isinstance(definition, Mapping):
+        return None
+    numerator = _ratio_side(definition, "numerator")
+    denominator = _ratio_side(definition, "denominator")
+    if numerator is None or denominator is None:
+        return None
+    return numerator, denominator
+
+
+def ratio_sides(
+    row: Any,
+) -> Optional[Tuple[Tuple[str, str], Tuple[str, str]]]:
+    """The numerator's and the denominator's ``(event_name, value)`` a ratio
+    row's stored definition holds, the two sides its analysis reads; None
+    when the row has no such definition (a lost one, or one written some
+    other way). Never raises."""
+    return _sides_of(stored_definition(row))
+
+
+def public_definition(row: Any) -> Optional[Dict[str, Any]]:
+    """The definition a response shows for the row: a ratio's numerator and
+    denominator (``{"numerator": {"event_name", "value"}, "denominator":
+    {...}}``), and None for every other type, whose definition is its event
+    alone (``event_name``). Never raises."""
+    if stored_kind(row) != RATIO_KIND:
+        return None
+    sides = ratio_sides(row)
+    if sides is None:
+        return None
+    return {
+        name: {"event_name": event, "value": value}
+        for name, (event, value) in zip(RATIO_SIDES, sides)
+    }
+
+
 def unavailable_reason(row: Any) -> Optional[str]:
     """``DEFINITION_LOST`` for a row whose definition was lost, else None."""
     return DEFINITION_LOST if definition_lost(row) else None
@@ -203,9 +280,14 @@ def window_keys(row: Any) -> Dict[str, Any]:
 
 
 def answer_fields(row: Any) -> Dict[str, Any]:
-    """The response fields of the row that #2599 adds: its windows and why it
-    cannot be analysed, each None when it has none."""
-    return {**window_keys(row), "unavailable_reason": unavailable_reason(row)}
+    """The response fields of the row that #2599 adds: its windows, why it
+    cannot be analysed, and a ratio's definition, each None when it has
+    none."""
+    return {
+        **window_keys(row),
+        "unavailable_reason": unavailable_reason(row),
+        "definition": public_definition(row),
+    }
 
 
 def open_window_hours(row: Any) -> Optional[int]:
@@ -247,6 +329,7 @@ def store(
     event_name: str,
     delay: Optional[int],
     lookback: Optional[int],
+    definition: Optional[Mapping[str, Any]] = None,
 ) -> None:
     """Write a metric's definition onto *row* (a new row of an experiment's
     metrics or of the metric library, its ``metric_type`` already the stored
@@ -255,14 +338,23 @@ def store(
     from the row's own id (given here when the row has none yet) as its
     ``event_name`` with the real event in ``definition``; otherwise the real
     event as its ``event_name`` and no definition. A single-event metric's
-    definition is always built from *event_name* here, never carried over."""
+    definition is always built from *event_name* here, never carried over.
+    A ratio's is its numerator and denominator from *definition*
+    (``definition_problem`` has held them to its rules), copied."""
     row.kind = kind
     row.delay_hours = delay
     row.lookback_hours = lookback
     if uses_a_new_setting(kind, delay, lookback):
         if getattr(row, "id", None) is None:
             row.id = uuid.uuid4()
-        row.definition = {"event_name": event_name}
+        sides = _sides_of(definition) if kind == RATIO_KIND else None
+        if sides is not None:
+            row.definition = {
+                name: {"event_name": event, "value": value}
+                for name, (event, value) in zip(RATIO_SIDES, sides)
+            }
+        else:
+            row.definition = {"event_name": event_name}
         row.event_name = placeholder(row.id)
     else:
         row.definition = None
@@ -281,11 +373,24 @@ def copy_definition(source: Any, target: Any) -> None:
     target.event_name = placeholder(target.id) if is_placeholder(name) else name
 
 
+def _sent_type(value: Any) -> str:
+    """A request's ``metric_type`` as its lowercase name; None (left out) is
+    ``conversion``, the schema's default."""
+    if value is None:
+        return "conversion"
+    return str(getattr(value, "value", value)).strip().lower()
+
+
 def carried_over(sent: Dict[str, Any], stored: Any) -> Dict[str, Any]:
     """*sent* (one metric of a draft's save, its unset fields left out) with
     each window it left out taken from *stored*, the metric of the same name
     the save replaces (#1545's rule: left out keeps, null clears). Nothing is
-    carried over without a stored metric of that name."""
+    carried over without a stored metric of that name.
+
+    A ratio sent without its ``definition`` takes the stored metric's when
+    that one is a ratio too (the type unchanged); a single-event metric's
+    definition is never carried over (``store`` builds it from the
+    ``event_name`` sent), and neither is one across a change of type."""
     carried = dict(sent)
     delay, lookback = windows(stored)
     for field, value in zip(WINDOW_FIELDS, (delay, lookback)):
@@ -293,6 +398,14 @@ def carried_over(sent: Dict[str, Any], stored: Any) -> Dict[str, Any]:
         # same as null.
         if field not in carried and value is not None:
             carried[field] = value
+    if (
+        "definition" not in carried
+        and _sent_type(carried.get("metric_type")) == RATIO_KIND
+        and public_type(stored) == RATIO_KIND
+    ):
+        definition = public_definition(stored)
+        if definition is not None:
+            carried["definition"] = definition
     return carried
 
 
@@ -336,11 +449,21 @@ def holds_a_new_setting(metric: Any) -> bool:
     stored) uses a setting a release before #2599 does not read: a kind (a
     retention metric, or a kind stored by a later part), a delay or a
     lookback (``uses_a_new_setting``). Such a metric stores the placeholder,
-    and an earlier release reads it as zero in every arm. Never raises."""
+    and an earlier release reads it as zero in every arm. Never raises.
+
+    A ratio's kind alone is not one here (#2599): a ratio stores the
+    placeholder too, but under its stored label, ``count``, so an earlier
+    release reads it as a mean of 0 for every user, with no spread, from
+    which no interval, always-valid sequence or posterior is built, and no
+    absolute target or ROPE is met (measured on that release on both the
+    fixed-horizon and the sequential path). A ratio with a delay or a
+    lookback still holds one."""
     kind = stored_kind(metric)
     if kind is None:
         mapped = stored_as(_field(metric, "metric_type"))
         kind = mapped[1] if mapped is not None else None
+    if kind == RATIO_KIND:
+        kind = None
     delay, lookback = windows(metric)
     return uses_a_new_setting(kind, delay, lookback)
 
@@ -382,4 +505,47 @@ def window_problem(
         return "lookback_hours", LOOKBACK_WITH_WINDOW
     if has_guardrail and (delay is not None or lookback is not None):
         return "guardrail", GUARDRAIL_WITH_WINDOWS
+    return None
+
+
+#: The refusals of a metric's definition (422 at the field named), each one
+#: fixed sentence. The shape of a ratio's definition is the schema's.
+RATIO_NEEDS_DEFINITION = (
+    "A ratio metric needs definition: its numerator and its denominator, "
+    "each an event_name and a value (count or sum)."
+)
+RATIO_SIDES_EQUAL = (
+    "A ratio metric's numerator and denominator must differ in their "
+    "event_name or their value."
+)
+RATIO_EVENT_MISMATCH = (
+    "A ratio metric's event_name must be its numerator's event_name "
+    "(definition.numerator.event_name)."
+)
+DEFINITION_ONLY_FOR_RATIO = (
+    "definition is sent only with a ratio metric; any other type counts its event_name."
+)
+
+
+def definition_problem(
+    data: Mapping[str, Any], kind: Optional[str]
+) -> Optional[Tuple[str, str]]:
+    """``(field, sentence)`` of the first rule *data* (a request's metric,
+    after a draft's save carried its definition over) breaks, or None: a
+    ratio (*kind* ``ratio``) needs a definition with two sides that differ,
+    and its ``event_name`` is its numerator's (so an event sent that differs
+    from the definition's first is refused, never resolved one way or the
+    other); no other type sends a definition."""
+    definition = data.get("definition")
+    if kind == RATIO_KIND:
+        sides = _sides_of(definition)
+        if sides is None:
+            return "definition", RATIO_NEEDS_DEFINITION
+        if sides[0] == sides[1]:
+            return "definition", RATIO_SIDES_EQUAL
+        if data.get("event_name") != sides[0][0]:
+            return "event_name", RATIO_EVENT_MISMATCH
+        return None
+    if definition is not None:
+        return "definition", DEFINITION_ONLY_FOR_RATIO
     return None

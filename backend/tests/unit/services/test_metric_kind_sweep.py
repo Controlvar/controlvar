@@ -27,7 +27,11 @@ For each site:
   mean branch, never the accessor (``analysis_event_name``) for them. The
   results compute a retention metric (as a share of users), and the decision
   criteria read one as a share; both answer every other refused metric in
-  its own entry or with their own reason.
+  its own entry or with their own reason. A ratio (#2599, stored with its
+  two sides in its definition) reaches its own branch where a view reads
+  one: the results, the Bayesian and the sequential views; the decision
+  criteria read a ratio lead in its own unit, as a mean's; every other site
+  refuses it before its events are read.
 
 The other half, every route on the kinds a database can hold, is
 ``backend/tests/integration/api/test_metric_kind_route_sweep.py``. The change
@@ -98,6 +102,11 @@ LABEL_OF = {
 KIND_OF = {"ratio": "ratio", "funnel": "funnel", "retention": "retention"}
 KIND_OF["unknown"] = "mystery"
 SHAPES = ("name", "label")
+#: A ratio's definition, as a row stores one (#2599).
+RATIO_DEFINITION = {
+    "numerator": {"event_name": "ratio_event", "value": "sum"},
+    "denominator": {"event_name": "order", "value": "count"},
+}
 
 
 class Reached(BaseException):
@@ -140,6 +149,9 @@ def _metric(kind: str, shape: str = "name", **fields: Any) -> SimpleNamespace:
     }
     if kind == "retention":
         values.update(delay_hours=24, conversion_window_hours=24)
+    if kind == "ratio":
+        # As a ratio is stored (#2599): its two sides in its definition.
+        values["definition"] = RATIO_DEFINITION
     if kind in ("delayed", "lost"):
         values["event_name"] = placeholder(metric_id)
     if kind == "delayed":
@@ -239,6 +251,7 @@ def results_service(metric, monkeypatch) -> str:
     service = analysis.AnalysisService(MagicMock())
     monkeypatch.setattr(analysis, "binomial_metric_result", _reach("proportion"))
     monkeypatch.setattr(service, "_per_user_mean_result", _reach("mean"))
+    monkeypatch.setattr(analysis, "ratio_metric_result", _reach("ratio"))
     at = datetime.now(timezone.utc)
     plan = service._results_plan(metric, at)
     entry = service._metric_result(
@@ -325,6 +338,7 @@ def bayesian(metric, monkeypatch) -> str:
     monkeypatch.setattr(service, "_bayesian_observations", lambda e: {})
     monkeypatch.setattr(service, "_compute_bayesian_results", _reach("proportion"))
     monkeypatch.setattr(service, "_compute_bayesian_mean_results", _reach("mean"))
+    monkeypatch.setattr(service, "_compute_bayesian_ratio_results", _reach("ratio"))
     service.compute_bayesian_results(_experiment(metric))
     return "nothing"
 
@@ -487,6 +501,7 @@ def sequential(metric, monkeypatch) -> str:
     experiment = _experiment(metric)
     monkeypatch.setattr(results_route, "_get_sequential_data", lambda *a: (0, 0, 0, 0))
     monkeypatch.setattr(results_route, "_sequential_mean_arms", _reach("mean"))
+    monkeypatch.setattr(results_route, "_sequential_ratio_arms", _reach("ratio"))
     monkeypatch.setattr(
         results_route.SequentialTestingService,
         "run_sequential_analysis",
@@ -642,21 +657,26 @@ def visual_goal(metric, monkeypatch) -> str:
 #: the proportion branch, a mean the mean branch, every other kind is
 #: refused): "refused" is MetricKindRefused, "reason" the site's own refusal.
 SITES: Dict[str, Any] = {
-    # The results compute a retention metric as a share of users; every
-    # other refused metric answers its own entry (per metric, #2599).
-    "results": (results_service, {"retention": "proportion"}),
-    # The decision criteria read a retention lead as a share of users.
-    "decision lead": (decision_lead, {"retention": "proportion"}),
+    # The results compute a retention metric as a share of users and a ratio
+    # as its ratio of totals (#2599); every other refused metric answers its
+    # own entry (per metric, #2599).
+    "results": (results_service, {"retention": "proportion", "ratio": "ratio"}),
+    # The decision criteria read a retention lead as a share of users, and a
+    # ratio lead in its own unit, as a mean's ("mean": not a share).
+    "decision lead": (decision_lead, {"retention": "proportion", "ratio": "mean"}),
     # A create or a draft's PUT refuses the criteria with its own reason.
     "criteria lead": (
         criteria_lead,
         {
             "retention": "proportion",
-            **dict.fromkeys(("ratio", "funnel", "unknown", "lost"), "reason"),
+            "ratio": "mean",
+            **dict.fromkeys(("funnel", "unknown", "lost"), "reason"),
         },
     ),
     "daily": (daily_results, {}),
-    "bayesian": (bayesian, {}),
+    # The Bayesian and the sequential views read a ratio lead with its own
+    # statistics (#2599).
+    "bayesian": (bayesian, {"ratio": "ratio"}),
     "choice of test": (choice_of_test, {}),
     "segmented": (segmented, {}),
     "guardrail measure": (guardrail_measure, {}),
@@ -666,7 +686,7 @@ SITES: Dict[str, Any] = {
     "breakdown": (breakdown, {}),
     "daily winsorization": (daily_winsorization, {}),
     "sample size": (sample_size, {}),
-    "sequential": (sequential, {}),
+    "sequential": (sequential, {"ratio": "ratio"}),
     "cuped": (cuped, {}),
     "cuped slot": (cuped_slot, {}),
     "cuped covariate": (cuped_covariate, {"delayed": "delayed"}),

@@ -359,9 +359,15 @@ export function rolloutGuardrailRequest(d: RolloutGuardrailDraft): RolloutGuardr
  */
 export const ROLLOUT_LIBRARY_FIELDS = {
   carried: ['name', 'event_name', 'metric_type', 'lower_is_better'],
-  // #2599: a delay, a lookback and a lost definition are not a rollout
-  // guardrail's either.
-  offeredOnlyWhenNull: ['conversion_window_hours', 'delay_hours', 'lookback_hours', 'unavailable_reason'],
+  // #2599: a delay, a lookback, a lost definition and a ratio's definition
+  // are not a rollout guardrail's either.
+  offeredOnlyWhenNull: [
+    'conversion_window_hours',
+    'delay_hours',
+    'lookback_hours',
+    'unavailable_reason',
+    'definition',
+  ],
   notCarried: ['description'],
   record: ['id', 'archived', 'archived_at', 'experiment_count', 'created_at', 'updated_at'],
 } as const;
@@ -378,6 +384,7 @@ export function offeredForRollout(metric: LibraryMetric): boolean {
     (metric.delay_hours ?? null) === null &&
     (metric.lookback_hours ?? null) === null &&
     (metric.unavailable_reason ?? null) === null &&
+    (metric.definition ?? null) === null &&
     (ROLLOUT_GUARDRAIL_METRIC_TYPES as readonly string[]).includes(metric.metric_type)
   );
 }
