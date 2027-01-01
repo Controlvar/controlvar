@@ -339,6 +339,53 @@ def test_split_url_experiments_honour_the_global_holdout(
         db_session.commit()
 
 
+def test_a_split_url_visitor_is_first_seen_as_by_the_assign_route(
+    admin_client, split_experiment, db_session
+):
+    """The holdout's results count a new visitor this route answers for, once.
+    One assigned before the holdout adds nothing while asked about that same
+    experiment, and 1 to ``excluded_users``, once, when asked about another
+    (``docs/api/mutual-exclusion-groups.md``)."""
+    other = "split-e2e-other"
+    split_experiment(KEY)
+    split_experiment(other)
+    before, new = IDS[:10], IDS[10:20]
+
+    def ask(key: str, ids: List[str]) -> None:
+        for uid in ids:
+            visit(admin_client, uid, key=key)
+
+    ask(KEY, before)
+    holdout = GlobalHoldoutService(db_session).create_holdout(
+        name="split-url-first-seen", holdout_percentage=20, is_active=True
+    )
+    url = f"/api/v1/holdout/{holdout.id}/results"
+
+    def counted():
+        """Users in the two groups, and ``excluded_users``."""
+        response = admin_client.get(url, params={"metric": "purchase"})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        return sum(g["users"] for g in body["groups"]), body["excluded_users"]
+
+    try:
+        ask(KEY, before)
+        assert counted() == (0, 0), "asked about the same experiment"
+        ask(other, before)
+        assert counted() == (0, 10), "asked about another experiment"
+        ask(other, before)
+        assert counted() == (0, 10), "asked about it again"
+        ask(KEY, new)
+        assert counted() == (10, 10), "new visitors"
+        ask(KEY, new)
+        ask(other, new)
+        assert counted() == (10, 10), "new visitors, asked again and about another"
+    finally:
+        db_session.rollback()
+        db_session.delete(db_session.merge(holdout))
+        db_session.commit()
+
+
 @pytest.mark.parametrize(
     "status",
     [ExperimentStatus.PAUSED, ExperimentStatus.DRAFT, ExperimentStatus.COMPLETED],
