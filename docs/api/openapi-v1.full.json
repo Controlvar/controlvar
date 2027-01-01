@@ -2491,7 +2491,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.27.0",
+            "default": "1.28.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2617,7 +2617,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.27.0",
+            "default": "1.28.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -2972,7 +2972,7 @@
                 "type": "null"
               }
             ],
-            "description": "Posterior alpha (prior alpha + conversions). Null when family is 'student_t'.",
+            "description": "Posterior alpha (prior alpha + conversions). Null when family is 'student_t' or 'normal'.",
             "title": "Alpha"
           },
           "beta": {
@@ -2984,7 +2984,7 @@
                 "type": "null"
               }
             ],
-            "description": "Posterior beta (prior beta + users who did not convert). Null when family is 'student_t'.",
+            "description": "Posterior beta (prior beta + users who did not convert). Null when family is 'student_t' or 'normal'.",
             "title": "Beta"
           },
           "credible_interval_lower": {
@@ -2997,16 +2997,17 @@
           },
           "family": {
             "default": "beta",
-            "description": "The posterior's distribution. 'beta' for a conversion metric: a Beta over the conversion rate. 'student_t' for a revenue, count, duration or custom metric: a Student-t over the mean per assigned user, with N - k degrees of freedom (N the users of every variant, k the variants) and scale sqrt(s2p / n), s2p the per-user variance pooled over every variant and n the variant's users; the stored alpha and beta are not read. Older servers analysed every metric with a Beta and do not send this field.",
+            "description": "The posterior's distribution. 'beta' for a conversion metric: a Beta over the conversion rate. 'student_t' for a revenue, count, duration or custom metric: a Student-t over the mean per assigned user, with N - k degrees of freedom (N the users of every variant, k the variants) and scale sqrt(s2p / n), s2p the per-user variance pooled over every variant and n the variant's users; the stored alpha and beta are not read. 'normal' for a ratio metric (beta): a Normal over the variant's ratio of totals, with the ratio's delta-method standard error. Older servers analysed every metric with a Beta and do not send this field.",
             "enum": [
               "beta",
-              "student_t"
+              "student_t",
+              "normal"
             ],
             "title": "Family",
             "type": "string"
           },
           "mean": {
-            "description": "Posterior mean: the conversion rate, or for family 'student_t' the mean per assigned user, in the metric's unit.",
+            "description": "Posterior mean: the conversion rate, for family 'student_t' the mean per assigned user, and for 'normal' the ratio of totals, in the metric's unit.",
             "title": "Mean",
             "type": "number"
           }
@@ -3026,10 +3027,11 @@
         "properties": {
           "analysis": {
             "default": "proportion",
-            "description": "How the variants are compared, as in the results' metrics. 'proportion' for a conversion metric: each variant's conversion rate, with a Beta posterior. 'mean' for a revenue, count, duration or custom metric: each variant's mean per assigned user (0 for a user with no value), with a Student-t posterior whose variance is pooled over every variant; the expected loss and the credible interval are then in the metric's unit, and loss_threshold and rope are fractions of the control's mean. While a variant has fewer than 2 users, or no user's value differs from their variant's mean, variant_results is empty and decision is null. Older servers compared every metric as a proportion and do not send this field.",
+            "description": "How the variants are compared, as in the results' metrics. 'proportion' for a conversion metric: each variant's conversion rate, with a Beta posterior. 'mean' for a revenue, count, duration or custom metric: each variant's mean per assigned user (0 for a user with no value), with a Student-t posterior whose variance is pooled over every variant; the expected loss and the credible interval are then in the metric's unit, and loss_threshold and rope are fractions of the control's mean. While a variant has fewer than 2 users, or no user's value differs from their variant's mean, variant_results is empty and decision is null. 'ratio' (beta) for a ratio metric: each variant's ratio of totals, with a Normal posterior of its delta-method standard error; loss_threshold and rope are fractions of the control's ratio, and while a variant has fewer than 2 users, a denominator total of 0 or no spread (every user's numerator the ratio times their denominator, as when nobody in it has sent the numerator's event yet), variant_results is empty and decision is null. Older servers compared every metric as a proportion and do not send this field.",
             "enum": [
               "proportion",
-              "mean"
+              "mean",
+              "ratio"
             ],
             "title": "Analysis",
             "type": "string"
@@ -3054,11 +3056,11 @@
                 "type": "null"
               }
             ],
-            "description": "Why decision is CONTINUE whatever the data show. control_mean_zero: analysis is 'mean' and the control's mean is 0, so loss_threshold and rope, fractions of it, are 0 and neither stopping rule can fire. Null otherwise.",
+            "description": "Why decision is CONTINUE whatever the data show. control_mean_zero: analysis is 'mean' and the control's mean is 0 (or 'ratio' and the control's ratio is 0), so loss_threshold and rope, fractions of it, are 0 and neither stopping rule can fire. Null otherwise.",
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.27.0",
+            "default": "1.28.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -5338,7 +5340,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.27.0",
+            "default": "1.28.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -6151,6 +6153,7 @@
                 "enum": [
                   "relative",
                   "absolute",
+                  "ratio",
                   "days",
                   "users",
                   "p_value",
@@ -6162,7 +6165,7 @@
                 "type": "null"
               }
             ],
-            "description": "The unit of observed, required and interval.",
+            "description": "The unit of observed, required and interval. ratio (beta): the difference of a ratio lead metric's ratio of totals, in its own unit, where any other lead's reads absolute.",
             "title": "Unit"
           },
           "variant_id": {
@@ -14728,6 +14731,17 @@
             "description": "The conversion window, in hours: a whole number from 1 to 8760, or null for none. The same values as a metric's conversion_window_hours, which a metric copied from this one takes.",
             "title": "Conversion Window Hours"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
+          },
           "delay_hours": {
             "anyOf": [
               {
@@ -14784,7 +14798,7 @@
           "metric_type": {
             "$ref": "#/components/schemas/backend__app__schemas__experiment__MetricType",
             "default": "conversion",
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event."
           },
           "name": {
             "description": "1 to 100 characters, with no control character and none of `<`, `>` and `&`, and not only spaces. No two library metrics that are not archived have the same name, ignoring case and the spaces around it (409 `library_metric_name_taken`).",
@@ -14861,6 +14875,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
+          },
           "delay_hours": {
             "anyOf": [
               {
@@ -14915,7 +14940,7 @@
             "type": "boolean"
           },
           "metric_type": {
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.",
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.",
             "title": "Metric Type",
             "type": "string"
           },
@@ -14958,7 +14983,7 @@
       },
       "LibraryMetricUpdate": {
         "additionalProperties": false,
-        "description": "A change to a library metric: any field of a new one, and ``archived``.\nA field left out is kept; ``null`` clears ``description``,\n``conversion_window_hours``, ``delay_hours`` and ``lookback_hours`` and is\nrefused for the others.",
+        "description": "A change to a library metric: any field of a new one, and ``archived``.\nA field left out is kept; ``null`` clears ``description``,\n``conversion_window_hours``, ``delay_hours``, ``lookback_hours`` and\n``definition`` (which a ratio cannot be without) and is refused for the\nothers. A ratio changed to another type without ``definition`` drops its\ndefinition (#2599).",
         "example": {
           "event_name": "order_completed"
         },
@@ -14988,6 +15013,17 @@
             ],
             "description": "The conversion window, in hours: a whole number from 1 to 8760, or null for none. The same values as a metric's conversion_window_hours, which a metric copied from this one takes.",
             "title": "Conversion Window Hours"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
           },
           "delay_hours": {
             "anyOf": [
@@ -15064,7 +15100,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event."
           },
           "name": {
             "anyOf": [
@@ -15088,7 +15124,7 @@
         "description": "An experiment's metric copied from a library metric.",
         "properties": {
           "differing_fields": {
-            "description": "The copied fields whose value the metric no longer shares with the library metric (name, description, event_name, metric_type, lower_is_better, conversion_window_hours, delay_hours, lookback_hours), in that order; empty when it is the same.",
+            "description": "The copied fields whose value the metric no longer shares with the library metric (name, description, event_name, metric_type, lower_is_better, conversion_window_hours, delay_hours, lookback_hours, definition), in that order; empty when it is the same.",
             "items": {
               "type": "string"
             },
@@ -15501,6 +15537,17 @@
             "description": "Beta.  The metric's conversion window, in hours: a whole number from 1 to 8760 (365 days).  With one, the metric counts a user's events only within that many elapsed hours from their assignment: from the start of the second they were assigned in, up to and not including the assignment time plus the window, by each event's timestamp (the time it was received when it was sent without one).  null, or left out, means no window: every event the metric matches counts.  Any metric type.  It cannot be changed once the experiment leaves draft; a PUT that sends metrics replaces them, so a metric sent without it no longer has one.",
             "title": "Conversion Window Hours"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
+          },
           "delay_hours": {
             "anyOf": [
               {
@@ -15612,7 +15659,7 @@
           "metric_type": {
             "$ref": "#/components/schemas/backend__app__schemas__experiment__MetricType",
             "default": "conversion",
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed."
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event."
           },
           "minimum_sample_size": {
             "default": 100,
@@ -15700,6 +15747,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  A ratio metric's numerator and denominator, required with metric_type ratio and refused with any other type: each an event_name and a value, count (the number of the user's events) or sum (the total of their values within the event value bound).  The two must differ, and event_name must be the numerator's.  The ratio is the total of the numerator over the total of the denominator across a variant's users; a user with no denominator event still counts as one of its users.  On a draft's PUT a ratio sent without it keeps the stored ratio's of the same name.  null for every other type in a response."
           },
           "delay_hours": {
             "anyOf": [
@@ -15806,7 +15864,7 @@
             "type": "boolean"
           },
           "metric_type": {
-            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.",
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.  retention (beta): the share of users who sent event_name inside a window that starts delay_hours after their assignment and lasts conversion_window_hours, both required, among the users whose window has closed.  ratio (beta): the total of definition's numerator over the total of its denominator, per variant (revenue per order, say); event_name is the numerator's event.",
             "title": "Metric Type",
             "type": "string"
           },
@@ -15858,10 +15916,11 @@
         "properties": {
           "analysis": {
             "default": "proportion",
-            "description": "How the variants are compared.  'mean' for a revenue, count, duration or custom metric: the mean per assigned user (see VariantResult.mean), compared with a permutation test of Welch's t statistic (statistical_test_used permutation_t_test; engines before 1.13.0 used Welch's t-test).  'proportion' for a conversion metric: the share of users who converted, compared with Fisher's exact test; and for a retention metric (beta): the share of users retained, among those whose window has closed.  A metric that is not analysed (unavailable_reason) has no variants: this is 'mean' when its type is a revenue, count, duration or custom metric, else 'proportion'.",
+            "description": "How the variants are compared.  'mean' for a revenue, count, duration or custom metric: the mean per assigned user (see VariantResult.mean), compared with a permutation test of Welch's t statistic (statistical_test_used permutation_t_test; engines before 1.13.0 used Welch's t-test).  'proportion' for a conversion metric: the share of users who converted, compared with Fisher's exact test; and for a retention metric (beta): the share of users retained, among those whose window has closed.  'ratio' for a ratio metric (beta): each variant's numerator_total / denominator_total over every assigned user (a user with no denominator event counts in sample_size), its interval the per-arm delta-method interval, compared with a permutation test of the difference over its standard error (statistical_test_used permutation_ratio_test); it is not winsorized, and absolute_difference is in the ratio's unit.  A metric that is not analysed (unavailable_reason) has no variants: this is 'mean' when its type is a revenue, count, duration or custom metric, else 'proportion'.",
             "enum": [
               "proportion",
-              "mean"
+              "mean",
+              "ratio"
             ],
             "title": "Analysis",
             "type": "string"
@@ -15930,7 +15989,7 @@
             "type": "string"
           },
           "metric_type": {
-            "description": "Metric category: one of 'conversion', 'revenue', 'count', 'duration', 'custom' or 'retention' (beta: compared as a share of users, analysis 'proportion').",
+            "description": "Metric category: one of 'conversion', 'revenue', 'count', 'duration', 'custom', 'retention' (beta: compared as a share of users, analysis 'proportion') or 'ratio' (beta: analysis 'ratio').",
             "title": "Metric Type",
             "type": "string"
           },
@@ -17941,6 +18000,54 @@
           "statement"
         ],
         "title": "PublicKeyOut",
+        "type": "object"
+      },
+      "RatioDefinition": {
+        "additionalProperties": false,
+        "description": "A ratio metric's numerator and denominator (#2599, beta). Any other\nkey answers 422; whether it goes with the metric's type and its\n``event_name`` is the service's (``metric_definition.definition_problem``),\nafter a draft's PUT carries a stored one over.",
+        "properties": {
+          "denominator": {
+            "$ref": "#/components/schemas/RatioSide",
+            "description": "One side of a ratio: the event it counts and what it totals per user."
+          },
+          "numerator": {
+            "$ref": "#/components/schemas/RatioSide",
+            "description": "One side of a ratio: the event it counts and what it totals per user."
+          }
+        },
+        "required": [
+          "numerator",
+          "denominator"
+        ],
+        "title": "RatioDefinition",
+        "type": "object"
+      },
+      "RatioSide": {
+        "additionalProperties": false,
+        "description": "One side of a ratio metric's definition (#2599, beta): the event it\ncounts and what it totals per user. Any other key answers 422.",
+        "properties": {
+          "event_name": {
+            "description": "The event this side counts.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Event Name",
+            "type": "string"
+          },
+          "value": {
+            "description": "count: the number of the user's events; sum: the total of their values, each with an absolute value within the event value bound.",
+            "enum": [
+              "count",
+              "sum"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_name",
+          "value"
+        ],
+        "title": "RatioSide",
         "type": "object"
       },
       "RecommendationAction": {
@@ -22146,10 +22253,11 @@
           },
           "analysis": {
             "default": "proportion",
-            "description": "How the control and the treatment are compared, as in the results' metrics. 'proportion' for a conversion metric: the difference in the share of users who converted. 'mean' for a revenue, count, duration or custom metric: the difference in the mean per assigned user (0 for a user with no value), with the variance per user pooled over both arms; tau_squared is then a multiple of that variance. Older servers compared every metric as a proportion and do not send this field.",
+            "description": "How the control and the treatment are compared, as in the results' metrics. 'proportion' for a conversion metric: the difference in the share of users who converted. 'mean' for a revenue, count, duration or custom metric: the difference in the mean per assigned user (0 for a user with no value), with the variance per user pooled over both arms; tau_squared is then a multiple of that variance. 'ratio' (beta) for a ratio metric: the difference in the ratio of totals, with the delta-method variance of each user's linearised value pooled over both arms; tau_squared is then a multiple of that variance. Older servers compared every metric as a proportion and do not send this field.",
             "enum": [
               "proportion",
-              "mean"
+              "mean",
+              "ratio"
             ],
             "title": "Analysis",
             "type": "string"
@@ -22203,7 +22311,7 @@
                 "type": "null"
               }
             ],
-            "description": "Always-valid confidence interval on the difference, treatment minus control: in proportions, or in the metric's value per user when analysis is 'mean'. Null for a mean when either arm has fewer than 2 users or no user's value differs from its arm's mean."
+            "description": "Always-valid confidence interval on the difference, treatment minus control: in proportions, in the metric's value per user when analysis is 'mean', or in the ratio's unit when it is 'ratio'. Null for a mean when either arm has fewer than 2 users or no user's value differs from its arm's mean, and for a ratio also when either arm's denominator total is 0."
           },
           "control_variant_id": {
             "anyOf": [
@@ -23219,12 +23327,13 @@
         "type": "object"
       },
       "StatisticalTest": {
-        "description": "Statistical test used when computing significance for a variant result.\n\nFISHER_EXACT       - Fisher's exact test (small-sample conversion data).\nZ_TEST_PROPORTIONS - Two-proportion z-test (large-sample conversions).\nWELCH_T_TEST       - Welch's t-test, on per-variant sums alone (a\n                     warehouse mean run).\nPERMUTATION_T_TEST - A permutation test of Welch's t statistic on each\n                     user's value: a revenue, count, duration or custom\n                     metric in /results, from engine 1.13.0.",
+        "description": "Statistical test used when computing significance for a variant result.\n\nFISHER_EXACT       - Fisher's exact test (small-sample conversion data).\nZ_TEST_PROPORTIONS - Two-proportion z-test (large-sample conversions).\nWELCH_T_TEST       - Welch's t-test, on per-variant sums alone (a\n                     warehouse mean run).\nPERMUTATION_T_TEST - A permutation test of Welch's t statistic on each\n                     user's value: a revenue, count, duration or custom\n                     metric in /results, from engine 1.13.0.\nPERMUTATION_RATIO_TEST - A permutation test of the difference of two\n                     ratios of totals over its delta-method standard\n                     error, each user keeping their own numerator and\n                     denominator totals: a ratio metric (beta), from\n                     engine 1.28.0.",
         "enum": [
           "fisher_exact",
           "z_test_proportions",
           "welch_t_test",
-          "permutation_t_test"
+          "permutation_t_test",
+          "permutation_ratio_test"
         ],
         "title": "StatisticalTest",
         "type": "string"
@@ -24566,7 +24675,7 @@
                 "type": "null"
               }
             ],
-            "description": "Two-sided confidence interval of absolute_difference as (lower, upper), at the response's confidence_level and not adjusted for multiple comparisons.  For a proportion, Newcombe's hybrid score interval, built from each variant's Wilson score interval; for a mean, the Welch-Satterthwaite interval.  is_significant is decided by statistical_test_used on adjusted_p_value (p_value when no correction applies), not by this interval: with two or more treatments under a correction the interval can exclude 0 on a variant that is not significant; for a proportion near the threshold the interval and Fisher's exact test can disagree either way; and for a mean the interval is Welch's while the test is the permutation test, so they can disagree either way, most often when the variants' sizes are very different.  relative_improvement_pct_ci and incremental_impact_ci, when not None, contain 0 exactly when this interval does.  None when absolute_difference is None; for a mean, also when neither variant's per-user values vary.  For a proportion with users in both variants it is never None: 0 of 20 against 0 of 20 gives (-0.161, 0.161).",
+            "description": "Two-sided confidence interval of absolute_difference as (lower, upper), at the response's confidence_level and not adjusted for multiple comparisons.  For a proportion, Newcombe's hybrid score interval, built from each variant's Wilson score interval; for a mean, the Welch-Satterthwaite interval; for a ratio (beta), the difference plus or minus the normal critical value times the square root of the sum of the two variants' squared delta-method standard errors, while is_significant follows the permutation test.  is_significant is decided by statistical_test_used on adjusted_p_value (p_value when no correction applies), not by this interval: with two or more treatments under a correction the interval can exclude 0 on a variant that is not significant; for a proportion near the threshold the interval and Fisher's exact test can disagree either way; and for a mean the interval is Welch's while the test is the permutation test, so they can disagree either way, most often when the variants' sizes are very different.  relative_improvement_pct_ci and incremental_impact_ci, when not None, contain 0 exactly when this interval does.  None when absolute_difference is None; for a mean, also when neither variant's per-user values vary.  For a proportion with users in both variants it is never None: 0 of 20 against 0 of 20 gives (-0.161, 0.161).",
             "title": "Absolute Difference Ci"
           },
           "adjusted_p_value": {
@@ -24608,6 +24717,18 @@
             "description": "Number of assigned users with at least one conversion event; a user who converts several times counts once, so this never exceeds sample_size.  For a metric analysed as a mean too: the users who sent the metric's event, whatever its value.",
             "title": "Conversions"
           },
+          "denominator_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  For a ratio metric: the total of the denominator over the variant's users, counted as numerator_total is.  When it is 0 the variant's ratio is not computed: mean is 0, the interval is (0, 0) and nothing is compared.  None for every other metric.",
+            "title": "Denominator Total"
+          },
           "effect_size": {
             "anyOf": [
               {
@@ -24640,7 +24761,7 @@
                 "type": "null"
               }
             ],
-            "description": "absolute_difference times this variant's sample_size: how much more (or, when negative, less) this variant's assigned users had than as many users at the control's mean.  When the metric's analysis is 'proportion', converting users; when it is 'mean', the total of the users' values (see mean), in the unit they were sent in.  A plain number: no currency or unit is read or added, and nothing is projected beyond this variant's own assigned users.  None for the control and when absolute_difference is None.",
+            "description": "absolute_difference times this variant's sample_size: how much more (or, when negative, less) this variant's assigned users had than as many users at the control's mean.  When the metric's analysis is 'proportion', converting users; when it is 'mean', the total of the users' values (see mean), in the unit they were sent in.  A plain number: no currency or unit is read or added, and nothing is projected beyond this variant's own assigned users.  None for the control and when absolute_difference is None, and for a ratio metric, whose difference times the users is no total.",
             "title": "Incremental Impact"
           },
           "incremental_impact_ci": {
@@ -24676,9 +24797,21 @@
             "type": "boolean"
           },
           "mean": {
-            "description": "When the metric's analysis is 'proportion': the share of the variant's users who converted, in [0, 1].  When it is 'mean' (a revenue, count, duration or custom metric): the mean per assigned user of each user's value, 0 for a user with none: for a count metric the number of the metric's events they sent, otherwise the total of those events' value.",
+            "description": "When the metric's analysis is 'proportion': the share of the variant's users who converted, in [0, 1].  When it is 'mean' (a revenue, count, duration or custom metric): the mean per assigned user of each user's value, 0 for a user with none: for a count metric the number of the metric's events they sent, otherwise the total of those events' value.  When it is 'ratio' (beta): numerator_total / denominator_total, the ratio of the totals (not a mean of each user's own ratio); when denominator_total is 0 no ratio is computed and this 0 is not one, so read denominator_total first.",
             "title": "Mean",
             "type": "number"
+          },
+          "numerator_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  For a ratio metric (analysis 'ratio'): the total of the numerator over the variant's users, the number of its events or the total of their values (each within the event value bound); mean is numerator_total / denominator_total.  None for every other metric.",
+            "title": "Numerator Total"
           },
           "open_window_users": {
             "anyOf": [
@@ -24776,7 +24909,7 @@
                 "type": "null"
               }
             ],
-            "description": "Standard deviation of one user's outcome: sqrt(mean * (1 - mean)) for a proportion, the sample standard deviation of the per-user values for a mean.  None when the variant has no users, or for a mean when it has fewer than 2.",
+            "description": "Standard deviation of one user's outcome: sqrt(mean * (1 - mean)) for a proportion, the sample standard deviation of the per-user values for a mean.  None when the variant has no users, or for a mean when it has fewer than 2.  For a ratio (beta): the sample standard deviation (ddof 1) of each user's linearised value, (numerator - mean * denominator) / (denominator_total / sample_size), so the ratio's standard error is std_dev / sqrt(sample_size); None with fewer than 2 users or a denominator_total of 0.",
             "title": "Std Dev"
           },
           "variant_id": {
@@ -26040,7 +26173,8 @@
           "count",
           "duration",
           "custom",
-          "retention"
+          "retention",
+          "ratio"
         ],
         "title": "MetricType",
         "type": "string"

@@ -226,6 +226,15 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         {"name": f"{TAG} Revenue per order {uuid.uuid4().hex[:6]}"},
         {"description": "changed"},
         {"event_name": "purchase"},
+        # Only a ratio has a definition, so the change to a count drops it.
+        {
+            "metric_type": "ratio",
+            "event_name": "purchase",
+            "definition": {
+                "numerator": {"event_name": "purchase", "value": "sum"},
+                "denominator": {"event_name": "purchase", "value": "count"},
+            },
+        },
         {"metric_type": "count"},
         {"lower_is_better": True},
         {"lookback_hours": 48},
@@ -268,8 +277,10 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         str(pinned.EXPERIMENT_ID),
         draft["id"],
     }
-    # Every copied field was changed; the lookback was changed back.
-    changed = [field for field in COPIED_FIELDS if field != "lookback_hours"]
+    # Every copied field was changed; the lookback and the definition were
+    # changed back.
+    back = ("lookback_hours", "definition")
+    changed = [field for field in COPIED_FIELDS if field not in back]
     assert all(use["differing_fields"] == changed for use in uses["items"]), uses
 
 
@@ -470,9 +481,10 @@ def test_every_library_value_fits_a_metric_s_column(db_session):
         assert library[field] is not None and library[field] <= metrics[field], field
     type_check = _check(db_session, "library_metrics", "check_library_metric_type")
     # The labels the public types are stored as: retention is a conversion
-    # with its kind (#2599), so the stored labels are the types but retention.
+    # and a ratio a count, each with its kind (#2599), so the stored labels
+    # are the types but those two.
     stored = {label.value for label, _ in PUBLIC_TYPES.values()}
-    assert stored == {m.value for m in MetricType} - {"retention"}
+    assert stored == {m.value for m in MetricType} - {"retention", "ratio"}
     assert set(re.findall(r"'([a-z_]+)'", type_check)) == stored
     # The labels of the enum metrics.metric_type is stored as, wherever it lives.
     labels = db_session.execute(

@@ -10,7 +10,7 @@
  * (`/api/v1/metric-library`); with one the API answers 307.
  */
 import { apiFetch } from '@/services/api';
-import { MetricType } from '@/types/experiments';
+import { MetricType, RatioDefinition } from '@/types/experiments';
 
 /** `LibraryMetricResponse`. */
 export interface LibraryMetric {
@@ -27,6 +27,8 @@ export interface LibraryMetric {
   lookback_hours?: number | null;
   /** Beta (#2599): `metric_definition_lost`, or null. */
   unavailable_reason?: string | null;
+  /** Beta (#2599): a ratio's numerator and denominator; null for any other type. */
+  definition?: RatioDefinition | null;
   archived: boolean;
   archived_at: string | null;
   /** How many experiments, in any status, have a metric copied from it. */

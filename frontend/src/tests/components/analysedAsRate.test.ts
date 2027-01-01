@@ -17,6 +17,7 @@ import {
   differenceLine,
   formatAmount,
   formatSignedAmount,
+  isKnownAnalysis,
   meanDescription,
   meanLabelForType,
 } from '@/components/results/shared/resultFormat';
@@ -249,20 +250,34 @@ describe('the field names are the API’s', () => {
   );
   const schemas = snapshot.components.schemas;
 
-  it('MetricResult.analysis is one of the values the dashboard reads', () => {
+  // #2599: a ratio metric's analysis, which this dashboard does not read
+  // yet: it shows such a metric read-only (isKnownAnalysis), so the ratio's
+  // test is never shown either.
+  const READ_ONLY_ANALYSES = ['ratio'];
+  const READ_ONLY_TESTS = ['permutation_ratio_test'];
+
+  it('MetricResult.analysis is one of the values the dashboard reads, or shows read-only', () => {
     const analysis = schemas.MetricResult.properties.analysis;
     const values: MetricAnalysis[] = ['proportion', 'mean'];
-    expect([...analysis.enum].sort()).toEqual([...values].sort());
+    expect([...analysis.enum].sort()).toEqual([...values, ...READ_ONLY_ANALYSES].sort());
+    for (const value of READ_ONLY_ANALYSES) {
+      expect(isKnownAnalysis({ analysis: value } as unknown as MetricResult)).toBe(false);
+    }
+    for (const value of values) {
+      expect(isKnownAnalysis({ analysis: value } as MetricResult)).toBe(true);
+    }
   });
 
-  it('StatisticalTest is exactly the tests the dashboard knows', () => {
+  it('StatisticalTest is exactly the tests the dashboard knows, and the read-only ones', () => {
     const values: StatisticalTestUsed[] = [
       'fisher_exact',
       'z_test_proportions',
       'welch_t_test',
       'permutation_t_test',
     ];
-    expect([...schemas.StatisticalTest.enum].sort()).toEqual([...values].sort());
+    expect([...schemas.StatisticalTest.enum].sort()).toEqual(
+      [...values, ...READ_ONLY_TESTS].sort(),
+    );
   });
 
   it('VariantResult carries absolute_difference and absolute_difference_ci', () => {

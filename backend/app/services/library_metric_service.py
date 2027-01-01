@@ -34,8 +34,11 @@ from backend.app.schemas.library_metric import (
     LibraryMetricUpdate,
 )
 from backend.app.services.metric_definition import (
+    RATIO_KIND,
     STORED_COLUMNS,
     answer_fields,
+    definition_problem,
+    public_definition,
     public_event,
     public_type,
     sent_windows,
@@ -124,12 +127,15 @@ def _type_value(value: Any) -> Any:
 
 
 def _read(source: Any, field: str) -> Any:
-    """A copied field of *source* as it is answered: the public event and
-    type (#2599) for ``event_name`` and ``metric_type``."""
+    """A copied field of *source* as it is answered: the public event, type
+    and definition (#2599) for ``event_name``, ``metric_type`` and
+    ``definition``."""
     if field == "event_name":
         return public_event(source)
     if field == "metric_type":
         return public_type(source)
+    if field == "definition":
+        return public_definition(source)
     if isinstance(source, dict):
         return source.get(field)
     return getattr(source, field, None)
@@ -262,7 +268,9 @@ def create_library_metric(db: Session, data: LibraryMetricCreate) -> LibraryMetr
     """
     label, kind = stored_as(data.metric_type)
     sent = data.model_dump()
-    problem = window_problem(sent, kind, has_guardrail=False)
+    problem = window_problem(sent, kind, has_guardrail=False) or definition_problem(
+        sent, kind
+    )
     if problem is not None:
         raise LibraryMetricRefused(*problem)
     row = LibraryMetric(
@@ -274,7 +282,14 @@ def create_library_metric(db: Session, data: LibraryMetricCreate) -> LibraryMetr
     )
     row.id = uuid4()
     delay, lookback = sent_windows(sent)
-    store(row, kind=kind, event_name=data.event_name, delay=delay, lookback=lookback)
+    store(
+        row,
+        kind=kind,
+        event_name=data.event_name,
+        delay=delay,
+        lookback=lookback,
+        definition=sent.get("definition"),
+    )
     db.add(row)
     _commit(db)
     db.refresh(row)
@@ -282,9 +297,11 @@ def create_library_metric(db: Session, data: LibraryMetricCreate) -> LibraryMetr
 
 
 def _definition_after(row: LibraryMetric, sent: Dict[str, Any]) -> Dict[str, Any]:
-    """The public type, event and windows *row* would have after a change
-    that sent *sent* (a field left out keeps the row's, null clears a
-    window), with its conversion window."""
+    """The public type, event, windows and definition *row* would have after
+    a change that sent *sent* (a field left out keeps the row's, null clears
+    a window), with its conversion window. A ratio's definition is kept only
+    while it stays a ratio (#2599): changed to another type without a
+    definition sent, it has none."""
     delay, lookback = windows(row)
     after = {
         "metric_type": public_type(row),
@@ -292,11 +309,14 @@ def _definition_after(row: LibraryMetric, sent: Dict[str, Any]) -> Dict[str, Any
         "delay_hours": delay,
         "lookback_hours": lookback,
         "conversion_window_hours": row.conversion_window_hours,
+        "definition": public_definition(row),
     }
     for field in after:
         if field in sent:
             value = sent[field]
             after[field] = _type_value(value) if field == "metric_type" else value
+    if "definition" not in sent and after["metric_type"] != RATIO_KIND:
+        after["definition"] = None
     return after
 
 
@@ -336,7 +356,9 @@ def update_library_metric(
         label, kind = stored_as(after["metric_type"]) or (None, None)
         if label is None:
             raise LibraryMetricRefused("metric_type", UNKNOWN_TYPE)
-        problem = window_problem(after, kind, has_guardrail=False)
+        problem = window_problem(
+            after, kind, has_guardrail=False
+        ) or definition_problem(after, kind)
         if problem is not None:
             raise LibraryMetricRefused(*problem)
     if "archived" in sent:
@@ -357,6 +379,7 @@ def update_library_metric(
             event_name=after["event_name"],
             delay=after["delay_hours"],
             lookback=after["lookback_hours"],
+            definition=after["definition"],
         )
     _commit(db)
     db.refresh(row)
@@ -377,9 +400,16 @@ def _use_columns() -> tuple:
         Experiment.status,
         Metric.id,
         Metric.library_metric_id,
-        *(getattr(Metric, field) for field in COPIED_FIELDS),
-        *(getattr(Metric, column) for column in STORED_COLUMNS),
+        *(getattr(Metric, field) for field in _USE_FIELDS),
     )
+
+
+#: The metric fields a use reads, in ``_use_columns``' order: the copied
+#: fields, then the stored columns its public event, type and definition are
+#: read from that are not copied fields already (``definition`` is both).
+_USE_FIELDS = COPIED_FIELDS + tuple(
+    column for column in STORED_COLUMNS if column not in COPIED_FIELDS
+)
 
 
 def uses(
@@ -421,7 +451,7 @@ def uses(
     items = []
     for row in rows:
         experiment, name, status, metric_id, link, *read = row
-        metric = dict(zip(COPIED_FIELDS + STORED_COLUMNS, read))
+        metric = dict(zip(_USE_FIELDS, read))
         items.append(
             {
                 "experiment_id": experiment,

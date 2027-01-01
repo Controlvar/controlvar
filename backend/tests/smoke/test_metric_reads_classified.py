@@ -46,7 +46,8 @@ The reads are half of it: a site can also decide a metric's kind, or read
 its events, by calling the dispatch. So a second inventory, ``CALLERS``,
 holds every use of the dispatch's functions (``DISPATCH_FUNCTIONS``: every
 public function of ``metric_kinds`` but its 422 handler, and
-``event_matching.metric_events``) per ``(file::function, function)``, with a
+``event_matching.metric_events``, and ``event_matching.ratio_events``, a
+ratio's two sides, #2599) per ``(file::function, function)``, with a
 class (``CALLER_CLASSES``), and the scan must equal it exactly. A use is any
 load of the name: a call, or the function passed on uncalled; a name imported
 under an alias counts as the function's own. A response
@@ -168,6 +169,13 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     # Whether a metric holds a setting an earlier release does not read: its
     # stored kind, else the kind its type is stored with (#2599).
     (f"{_S}metric_definition.py::holds_a_new_setting", _MT, _H): (1, DEFINITION),
+    # A ratio's definition (#2599): each side's event, the type a draft's
+    # save sent (whether a stored ratio's definition is carried over), and
+    # the event a ratio sends against its numerator's.
+    (f"{_S}metric_definition.py::_ratio_side", _EN, _D): (1, DEFINITION),
+    (f"{_S}metric_definition.py::carried_over", _MT, _D): (1, DEFINITION),
+    (f"{_S}metric_definition.py::definition_problem", _EN, _D): (1, DEFINITION),
+    (f"{_S}metric_definition.py::definition_problem", _EN, _L): (1, DEFINITION),
     # The frozen file: labels in each result, and metric_type_name itself.
     (f"{_S}sufficient_stats_analysis.py::binomial_metric_result", _MT, _A): (
         3,
@@ -221,6 +229,8 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     # A library metric's change: the public type and event it would have.
     (f"{_S}library_metric_service.py::update_library_metric", _EN, _D): (2, WRITE),
     (f"{_S}library_metric_service.py::update_library_metric", _MT, _D): (1, WRITE),
+    # Whether it stays a ratio, which keeps its definition (#2599).
+    (f"{_S}library_metric_service.py::_definition_after", _MT, _D): (1, WRITE),
     (f"{_SC}library_metric.py::<module>", _EN, _L): (1, WRITE),
     (f"{_SC}library_metric.py::<module>", _MT, _L): (1, WRITE),
     (f"{_SC}experiment.py::MetricBase.mean_metric_guardrail_alerts_only", _MT, _D): (
@@ -551,9 +561,13 @@ EVENT_MATCHING = f"{_S}event_matching.py"
 #: Public functions of metric_kinds that are not the dispatch: the app's 422
 #: handler, which ``main.py`` registers and nothing calls.
 NOT_DISPATCH = ("metric_kind_refused_handler",)
+#: The event readers of event_matching: ``metric_events``, which reads
+#: through the accessor, and ``ratio_events`` (#2599), a ratio's two sides
+#: from its definition, which refuses every other kind.
+EVENT_READERS = ("metric_events", "ratio_events")
 #: Every public function of metric_kinds but ``NOT_DISPATCH``
 #: (``test_the_dispatch_functions_are_every_public_one``), and
-#: ``event_matching.metric_events``, which reads through the accessor.
+#: ``EVENT_READERS``.
 DISPATCH_FUNCTIONS = (
     "stored_type_name",
     "kind_of_type",
@@ -564,12 +578,13 @@ DISPATCH_FUNCTIONS = (
     "analysed_as_share",
     "analysis_event_name",
     "single_event_name",
-    "metric_events",
+    *EVENT_READERS,
 )
 #: Those that raise for a kind: ``MetricKindRefused``, or the accessor's
-#: ``MultiEventMetricRead`` (``metric_events`` reads through it). A response
-#: uses none of them; ``stored_type_name``, ``known_kind`` and
-#: ``single_event_name`` never raise.
+#: ``MultiEventMetricRead`` (``metric_events`` reads through it;
+#: ``ratio_events`` refuses every kind but a ratio). A response uses none of
+#: them; ``stored_type_name``, ``known_kind`` and ``single_event_name`` never
+#: raise.
 RAISING = (
     "kind_of_type",
     "analysis_kind",
@@ -577,7 +592,7 @@ RAISING = (
     "analysed_as_mean",
     "analysed_as_share",
     "analysis_event_name",
-    "metric_events",
+    *EVENT_READERS,
 )
 
 # The callers' classes, besides DISPATCH, LABEL, RESPONSE and WRITE above.
@@ -611,6 +626,7 @@ _AE, _ME, _SE, _ST = (
     "single_event_name",
     "stored_type_name",
 )
+_RE = "ratio_events"
 
 #: ``(path::function, dispatch function) -> (count, class)``.
 CALLERS: Dict[CallerKey, Tuple[int, str]] = {
@@ -630,6 +646,11 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     # Whether metric_events would refuse a window with no end, answered
     # without raising for the interaction pair (#2599 fix round 1).
     (f"{EVENT_MATCHING}::window_end_missing", _MK): (1, CHECK),
+    # A ratio's two sides (#2599): every other kind refused first.
+    (f"{EVENT_MATCHING}::ratio_events", _AK): (1, DISPATCH),
+    # A ratio's per-user totals, read only for a metric its caller classified
+    # as a ratio (ratio_events refuses any other).
+    (f"{_S}ratio_arms.py::prepare_ratio_arms", _RE): (1, READ),
     # The results routes.
     (f"{_R}results.py::_compute_dimensional_breakdown", _AM): (1, CLASSIFY),
     (f"{_R}results.py::_compute_dimensional_breakdown", _ME): (1, READ),
@@ -641,6 +662,8 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     (f"{_R}results.py::_metric_is_proportion", _AK): (1, CLASSIFY),
     (f"{_R}results.py::_no_day_winsorization", _AM): (1, CLASSIFY),
     (f"{_R}results.py::_sequential_analysis", _AM): (1, CLASSIFY),
+    # A ratio lead is read with its own always-valid test (#2599).
+    (f"{_R}results.py::_sequential_analysis", _AK): (1, CLASSIFY),
     (f"{_R}results.py::get_cuped_results_data", _AM): (1, CLASSIFY),
     (f"{_R}results.py::get_sample_size_status", _AM): (1, CLASSIFY),
     (f"{_R}results.py::get_sample_size_status", _ME): (2, READ),
@@ -684,7 +707,10 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
         CLASSIFY,
     ),
     (f"{_S}analysis_service.py::AnalysisService._results_plan", _ME): (1, READ),
+    # A ratio's window is placed through its own reader (#2599).
+    (f"{_S}analysis_service.py::AnalysisService._results_plan", _RE): (1, READ),
     (f"{_S}analysis_service.py::AnalysisService._unavailable_raw", _SE): (1, CHECK),
+    (f"{_S}analysis_service.py::AnalysisService._ratio_raw", _SE): (1, CHECK),
     (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _ME): (1, READ),
     # A refused metric's entry names the kind its type reads as, a mean or
     # the default (#2599 fix round 1); known_kind never raises.
@@ -692,6 +718,8 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
         1,
         CHECK,
     ),
+    # A ratio's converting users are its numerator's (#2599).
+    (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _RE): (1, READ),
     # The totals count only the metrics the results analyse (#2599); every
     # other one is left out before its events are read.
     (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _MK): (
@@ -707,6 +735,11 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
         READ,
     ),
     (f"{_S}analysis_service.py::AnalysisService.compute_bayesian_results", _AM): (
+        1,
+        CLASSIFY,
+    ),
+    # A ratio lead is read with its own posterior (#2599).
+    (f"{_S}analysis_service.py::AnalysisService.compute_bayesian_results", _AK): (
         1,
         CLASSIFY,
     ),
@@ -954,16 +987,18 @@ def test_the_dispatch_functions_are_every_public_one():
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         and not node.name.startswith("_")
     }
-    assert public == (set(DISPATCH_FUNCTIONS) - {"metric_events"}) | set(NOT_DISPATCH)
+    assert public == (set(DISPATCH_FUNCTIONS) - set(EVENT_READERS)) | set(NOT_DISPATCH)
     assert set(RAISING) < set(DISPATCH_FUNCTIONS)
     matching = ast.parse((REPO_ROOT / EVENT_MATCHING).read_text(encoding="utf-8"))
-    assert _function_node(matching, "metric_events") is not None
+    for reader in EVENT_READERS:
+        assert _function_node(matching, reader) is not None, reader
 
 
-def test_only_metric_kinds_and_metric_events_are_the_dispatch():
+def test_only_metric_kinds_and_the_event_readers_are_the_dispatch():
     dispatch = {key[0] for key, (_, why) in CALLERS.items() if why == DISPATCH}
     assert all(
-        fn.startswith(f"{METRIC_KINDS}::") or fn == f"{EVENT_MATCHING}::metric_events"
+        fn.startswith(f"{METRIC_KINDS}::")
+        or fn in {f"{EVENT_MATCHING}::{reader}" for reader in EVENT_READERS}
         for fn in dispatch
     ), dispatch
 

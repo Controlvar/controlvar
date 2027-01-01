@@ -1065,7 +1065,8 @@ def test_a_save_keeps_every_metric_field_it_did_not_send(client, developer, expe
     # guardrail save is test_guardrail_writes.py's. Its library link (null
     # here) is test_metric_library_api.py's. Its delay, lookback and reason
     # (#2599, null here) are test_metric_definition_writes.py's: a save that
-    # leaves a window out keeps the stored one.
+    # leaves a window out keeps the stored one. A ratio's definition (null
+    # here) is test_ratio_metric_api.py's.
     strip = (
         "id",
         "experiment_id",
@@ -1076,6 +1077,7 @@ def test_a_save_keeps_every_metric_field_it_did_not_send(client, developer, expe
         "delay_hours",
         "lookback_hours",
         "unavailable_reason",
+        "definition",
     )
 
     def metrics() -> List[Dict[str, Any]]:

@@ -7,8 +7,8 @@ operations under ``/api/v1/metric-library`` in ``docs/api/openapi-v1.stable.json
 (core), ``openapi-v1.full.json`` and the dashboard's
 ``frontend/src/tests/fixtures/openapi.json``, each with its answers and every id
 typed as a UUID; ``MetricBase`` and ``MetricResponse`` gaining exactly
-``library_metric_id`` and #2599's beta fields (a delay, a lookback and, answered
-only, ``unavailable_reason``); and ``docs/api/stability.md`` naming the beta
+``library_metric_id`` and #2599's beta fields (a delay, a lookback, a ratio's
+definition and, answered only, ``unavailable_reason``); and ``docs/api/stability.md`` naming the beta
 operations in one row and, in another, every stable operation whose document
 carries ``MetricBase`` or ``MetricResponse``, read from the snapshot.
 """
@@ -59,6 +59,9 @@ LINK = "library_metric_id"
 #: read, answered only.
 WINDOWS = {"delay_hours", "lookback_hours"}
 REASON = "unavailable_reason"
+#: And a ratio metric's definition, sent and answered (a library metric's
+#: too): with the windows, the beta fields a request sends.
+SENT = WINDOWS | {"definition"}
 
 #: The stable operations whose document carries MetricBase or MetricResponse,
 #: as the snapshot gives them.
@@ -170,7 +173,7 @@ def test_the_bodies_take_nothing_else(snapshot):
         "metric_type",
         "lower_is_better",
         "conversion_window_hours",
-        *WINDOWS,
+        *SENT,
     }
     assert set(schemas["LibraryMetricCreate"]["properties"]) == copied
     assert set(schemas["LibraryMetricUpdate"]["properties"]) == copied | {"archived"}
@@ -184,15 +187,15 @@ def test_the_bodies_take_nothing_else(snapshot):
 def test_metric_base_and_metric_response_gain_exactly_the_link(snapshot):
     """And, besides the link, exactly #2599's beta fields, none required."""
     schemas = snapshot["components"]["schemas"]
-    assert set(schemas["MetricBase"]["properties"]) == METRIC_BASE | {LINK} | WINDOWS
+    assert set(schemas["MetricBase"]["properties"]) == METRIC_BASE | {LINK} | SENT
     assert set(schemas["MetricResponse"]["properties"]) == (
-        METRIC_RESPONSE | {LINK} | WINDOWS | {REASON}
+        METRIC_RESPONSE | {LINK} | SENT | {REASON}
     )
     for name in ("MetricBase", "MetricResponse"):
         link = schemas[name]["properties"][LINK]
         assert link["description"].startswith("Beta. The library metric"), name
         assert {s.get("format") for s in link["anyOf"]} == {"uuid", None}, name
-        added = WINDOWS | ({REASON} if name == "MetricResponse" else set())
+        added = SENT | ({REASON} if name == "MetricResponse" else set())
         for field in {LINK} | added:
             assert field not in schemas[name].get("required", []), (name, field)
         for field in added:

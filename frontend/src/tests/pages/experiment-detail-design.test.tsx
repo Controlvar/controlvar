@@ -146,6 +146,7 @@ const FULL: Experiment = {
       library_metric_id: 'lib-revenue',
       delay_hours: null,
       lookback_hours: null,
+      definition: null,
       ...STAMPS,
     },
     {
@@ -165,6 +166,7 @@ const FULL: Experiment = {
       library_metric_id: null,
       delay_hours: null,
       lookback_hours: null,
+      definition: null,
       ...STAMPS,
     },
   ],

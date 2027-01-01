@@ -644,11 +644,12 @@ def _refuse_guardrail_on_bandit_update(
 
 
 #: The 422 for a bandit whose lead metric the bandit does not optimise
-#: (#2599): it allocates by a conversion or a mean, never by retention.
+#: (#2599): it allocates by a conversion or a mean, never by retention or a
+#: ratio.
 BANDIT_LEAD_KIND_REFUSED = (
-    "A bandit experiment's lead metric cannot be a retention metric: the "
-    "bandit allocates by a conversion, revenue, count, duration or custom "
-    "metric."
+    "A bandit experiment's lead metric cannot be a retention or a ratio "
+    "metric: the bandit allocates by a conversion, revenue, count, duration "
+    "or custom metric."
 )
 
 

@@ -175,6 +175,9 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # a metric with none of them is analysed as before, and no entry here
     # moves, so 1.26.0's entries.
     "1.27.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
+    # 1.28.0 (#2599): ratio metrics; a metric that is not a ratio is analysed
+    # as before, and no entry here moves, so 1.27.0's entries.
+    "1.28.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that

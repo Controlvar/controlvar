@@ -128,12 +128,18 @@ class StatisticalTest(str, Enum):
     PERMUTATION_T_TEST - A permutation test of Welch's t statistic on each
                          user's value: a revenue, count, duration or custom
                          metric in /results, from engine 1.13.0.
+    PERMUTATION_RATIO_TEST - A permutation test of the difference of two
+                         ratios of totals over its delta-method standard
+                         error, each user keeping their own numerator and
+                         denominator totals: a ratio metric (beta), from
+                         engine 1.28.0.
     """
 
     FISHER_EXACT = "fisher_exact"
     Z_TEST_PROPORTIONS = "z_test_proportions"
     WELCH_T_TEST = "welch_t_test"
     PERMUTATION_T_TEST = "permutation_t_test"
+    PERMUTATION_RATIO_TEST = "permutation_ratio_test"
 
 
 # ---------------------------------------------------------------------------
@@ -194,7 +200,11 @@ class VariantResult(BaseModel):
             "revenue, count, duration or custom metric): the mean per "
             "assigned user of each user's value, 0 for a user with none: for "
             "a count metric the number of the metric's events they sent, "
-            "otherwise the total of those events' value."
+            "otherwise the total of those events' value.  When it is 'ratio' "
+            "(beta): numerator_total / denominator_total, the ratio of the "
+            "totals (not a mean of each user's own ratio); when "
+            "denominator_total is 0 no ratio is computed and this 0 is not "
+            "one, so read denominator_total first."
         ),
     )
     std_dev: Optional[float] = Field(
@@ -203,7 +213,12 @@ class VariantResult(BaseModel):
             "Standard deviation of one user's outcome: sqrt(mean * (1 - mean)) "
             "for a proportion, the sample standard deviation of the per-user "
             "values for a mean.  None when the variant has no users, or for "
-            "a mean when it has fewer than 2."
+            "a mean when it has fewer than 2.  For a ratio (beta): the sample "
+            "standard deviation (ddof 1) of each user's linearised value, "
+            "(numerator - mean * denominator) / (denominator_total / "
+            "sample_size), so the ratio's standard error is std_dev / "
+            "sqrt(sample_size); None with fewer than 2 users or a "
+            "denominator_total of 0."
         ),
     )
     confidence_interval: tuple[float, float] = Field(
@@ -305,7 +320,11 @@ class VariantResult(BaseModel):
             "upper), at the response's confidence_level and not adjusted for "
             "multiple comparisons.  For a proportion, Newcombe's hybrid score "
             "interval, built from each variant's Wilson score interval; for a "
-            "mean, the Welch-Satterthwaite interval.  is_significant is "
+            "mean, the Welch-Satterthwaite interval; for a ratio (beta), the "
+            "difference plus or minus the normal critical value times the "
+            "square root of the sum of the two variants' squared delta-method "
+            "standard errors, while is_significant follows the permutation "
+            "test.  is_significant is "
             "decided by statistical_test_used on adjusted_p_value (p_value "
             "when no correction applies), not by this interval: with two or "
             "more treatments under a correction the interval can exclude 0 on "
@@ -356,7 +375,8 @@ class VariantResult(BaseModel):
             "sent in.  A plain number: no currency or unit is read or added, "
             "and nothing is projected beyond this variant's own assigned "
             "users.  None for the control and when absolute_difference is "
-            "None."
+            "None, and for a ratio metric, whose difference times the users "
+            "is no total."
         ),
     )
     incremental_impact_ci: Optional[tuple[float, float]] = Field(
@@ -382,6 +402,25 @@ class VariantResult(BaseModel):
             "metric has no window, and when the experiment is paused or "
             "archived without such an end_date: events sent then are not "
             "counted, and when counting stopped is not recorded."
+        ),
+    )
+    numerator_total: Optional[float] = Field(
+        None,
+        description=(
+            "Beta.  For a ratio metric (analysis 'ratio'): the total of the "
+            "numerator over the variant's users, the number of its events or "
+            "the total of their values (each within the event value bound); "
+            "mean is numerator_total / denominator_total.  None for every "
+            "other metric."
+        ),
+    )
+    denominator_total: Optional[float] = Field(
+        None,
+        description=(
+            "Beta.  For a ratio metric: the total of the denominator over the "
+            "variant's users, counted as numerator_total is.  When it is 0 the "
+            "variant's ratio is not computed: mean is 0, the interval is "
+            "(0, 0) and nothing is compared.  None for every other metric."
         ),
     )
 
@@ -419,8 +458,9 @@ class MetricResult(BaseModel):
         ...,
         description=(
             "Metric category: one of 'conversion', 'revenue', 'count', "
-            "'duration', 'custom' or 'retention' (beta: compared as a share "
-            "of users, analysis 'proportion')."
+            "'duration', 'custom', 'retention' (beta: compared as a share "
+            "of users, analysis 'proportion') or 'ratio' (beta: analysis "
+            "'ratio')."
         ),
     )
     is_primary: bool = Field(
@@ -439,7 +479,7 @@ class MetricResult(BaseModel):
             "the definition does not set it."
         ),
     )
-    analysis: Literal["proportion", "mean"] = Field(
+    analysis: Literal["proportion", "mean", "ratio"] = Field(
         "proportion",
         description=(
             "How the variants are compared.  'mean' for a revenue, count, "
@@ -450,8 +490,15 @@ class MetricResult(BaseModel):
             "for a conversion metric: the share of users who converted, "
             "compared with Fisher's exact test; and for a retention metric "
             "(beta): the share of users retained, among those whose window "
-            "has closed.  A metric that is not analysed (unavailable_reason) "
-            "has no variants: this is 'mean' when its type is a revenue, "
+            "has closed.  'ratio' for a ratio metric (beta): each variant's "
+            "numerator_total / denominator_total over every assigned user (a "
+            "user with no denominator event counts in sample_size), its "
+            "interval the per-arm delta-method interval, compared with a "
+            "permutation test of the difference over its standard error "
+            "(statistical_test_used permutation_ratio_test); it is not "
+            "winsorized, and absolute_difference is in the ratio's unit.  A "
+            "metric that is not analysed (unavailable_reason) has no "
+            "variants: this is 'mean' when its type is a revenue, "
             "count, duration or custom metric, else 'proportion'."
         ),
     )
@@ -623,8 +670,15 @@ class DecisionReason(BaseModel):
         description="What is missing, in words; null when the check is met.",
     )
     unit: Optional[
-        Literal["relative", "absolute", "days", "users", "p_value", "percent"]
-    ] = Field(None, description="The unit of observed, required and interval.")
+        Literal["relative", "absolute", "ratio", "days", "users", "p_value", "percent"]
+    ] = Field(
+        None,
+        description=(
+            "The unit of observed, required and interval. ratio (beta): the "
+            "difference of a ratio lead metric's ratio of totals, in its own "
+            "unit, where any other lead's reads absolute."
+        ),
+    )
     interval: Optional[tuple[float, float]] = Field(
         None,
         description=(

@@ -70,6 +70,14 @@ experiment never reaches rule 4, and once ended, if still pending, it is
 ``INCONCLUSIVE``. With no sequence (it could not be computed), the effect is
 not assessed.
 
+A ratio lead (#2599, the lead's ``analysis`` ``ratio``) is judged on its own
+numbers: the per-arm delta-method interval of its difference (fixed
+horizon, with significance from its permutation p-value) or its own
+always-valid sequence (sequential testing), a reason in the ratio's unit
+reading ``unit`` ``ratio`` where another lead's reads ``absolute``; a
+relative target is a fraction of the control's ratio, and an absolute target
+is at most ``MAX_ABSOLUTE_TARGET``, as a mean's.
+
 Fail closed: criteria that cannot be read (:func:`parse_criteria` raises
 :class:`CriteriaUnreadable`) and a :func:`decide` that raises are each
 ``INCONCLUSIVE`` with a fixed reason (:data:`UNREADABLE_REASON`,
@@ -125,6 +133,9 @@ ALWAYS_VALID = "always_valid"
 # A target effect's kind, and the units a reason is in.
 RELATIVE = "relative"
 ABSOLUTE = "absolute"
+#: The unit of a ratio lead's own difference (#2599): what ``absolute`` is
+#: for every other lead, in the ratio's unit (revenue per order, say).
+RATIO = "ratio"
 DAYS = "days"
 USERS = "users"
 P_VALUE = "p_value"
@@ -714,6 +725,12 @@ def _signed_change(variant: Mapping[str, Any]) -> float:
     return variant.get("absolute_difference") or 0
 
 
+def _own_unit(lead: Mapping[str, Any]) -> str:
+    """The unit of the lead's own difference: ``ratio`` for a ratio lead
+    (#2599), else ``absolute``."""
+    return RATIO if lead.get("analysis") == RATIO else ABSOLUTE
+
+
 def _fixed_horizon_effect(
     variant: Mapping[str, Any],
     lead: Mapping[str, Any],
@@ -727,7 +744,7 @@ def _fixed_horizon_effect(
     lower_is_better = lead.get("lower_is_better", False) is True
     sign = -1.0 if lower_is_better else 1.0
     if target is None or target.kind == ABSOLUTE:
-        unit = ABSOLUTE
+        unit = _own_unit(lead)
         point = variant.get("absolute_difference")
         interval = variant.get("absolute_difference_ci")
     else:
@@ -982,7 +999,7 @@ def _sequential_effects(
                 interval=(interval.lower, interval.upper),
                 threshold=threshold,
                 sign=sign,
-                unit=ABSOLUTE,
+                unit=_own_unit(lead),
                 proportion=proportion,
                 source=ALWAYS_VALID,
                 significant=low > 0,
@@ -1003,7 +1020,9 @@ def _effects(inputs: DecisionInputs, ended: bool) -> List[_Effect]:
                 ALWAYS_VALID if inputs.sequential else FIXED_HORIZON,
             )
         ]
-    proportion = lead.get("analysis", "proportion") != "mean"
+    # A share of users (a proportion, retention) reads in points; a mean and
+    # a ratio (#2599) in their own unit.
+    proportion = lead.get("analysis", "proportion") == "proportion"
     treatments = [v for v in lead.get("variants") or [] if not v["is_control"]]
     if not treatments:
         return [

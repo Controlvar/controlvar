@@ -17,7 +17,11 @@ metric is analysed by its mean per assigned user
 (:meth:`BayesianService.analyze_means`, on the values
 ``mean_arms.prepare_mean_arms`` read): each arm's posterior is a Student-t,
 and the loss threshold and the ROPE are fractions of the control's mean (see
-:func:`_analyze_mean_sums`).
+:func:`_analyze_mean_sums`). A ratio metric (#2599) is analysed by each
+arm's ratio of totals (:meth:`BayesianService.analyze_ratios`): each arm's
+posterior is Normal(``R``, ``se**2``) with its delta-method standard error,
+the thresholds fractions of the control's ratio
+(:func:`_analyze_ratio_estimates`).
 
 Randomness
 ----------
@@ -84,7 +88,8 @@ def posterior_fingerprint(
     float exactly, so two runs on the same posteriors produce the same
     fingerprint and two different posterior sets (almost surely) do not.  A
     Beta posterior is ``alpha:beta``; a Student-t one (``family``
-    ``"student_t"``, a mean metric's) is ``student_t:mu:sigma:df``.
+    ``"student_t"``, a mean metric's) is ``student_t:mu:sigma:df``; a Normal
+    one (``"normal"``, a ratio metric's, #2599) is ``normal:mu:sigma``.
     """
     if not posteriors:
         return ""
@@ -93,7 +98,11 @@ def posterior_fingerprint(
             f"student_t:{float(p['mu']):.17g}:{float(p['sigma']):.17g}"
             f":{float(p['df']):.17g}"
             if p.get("family") == "student_t"
-            else f"{float(p['alpha']):.17g}:{float(p['beta']):.17g}"
+            else (
+                f"normal:{float(p['mu']):.17g}:{float(p['sigma']):.17g}"
+                if p.get("family") == "normal"
+                else f"{float(p['alpha']):.17g}:{float(p['beta']):.17g}"
+            )
         )
         for p in posteriors
     )
@@ -702,6 +711,97 @@ def _analyze_mean_sums(
 
 
 # ---------------------------------------------------------------------------
+# A ratio metric (#2599)
+# ---------------------------------------------------------------------------
+
+
+def _analyze_ratio_estimates(
+    estimates: Sequence[Any],
+    control: int,
+    config: BayesianConfig,
+    n_samples: int = DEFAULT_N_SAMPLES,
+    seed: Optional[int] = None,
+    lower_is_better: bool = False,
+) -> Dict[str, Any]:
+    """The Bayesian analysis of a ratio metric, from each arm's ratio and
+    its per-arm delta-method standard error (``ratio_analysis
+    .RatioEstimate``) alone.
+
+    A pure function of its arguments, ``_analyze_mean_sums``' counterpart
+    for a ratio: each arm's posterior is Normal(``R``, ``se**2``) (``family``
+    ``"normal"``, ``mu`` ``R``, ``sigma`` ``se``); one matrix of draws, each
+    arm's Normal in arm order from one Generator, gives the probability to be
+    best and the expected loss in the ratio's unit (negated with
+    ``lower_is_better``); the credible interval is each arm's Normal
+    interval; and the decision is ``should_stop``'s with ``loss_threshold``
+    and ``rope`` multiplied by ``abs(R_c)``, ``CONTINUE`` with
+    ``CONTROL_MEAN_ZERO`` when ``R_c`` is 0. With fewer than 2 arms, or an arm
+    with no standard error (fewer than 2 users, or a denominator total of
+    0) or a standard error of 0 (no spread: every user's numerator is the
+    ratio times their denominator, as in an arm where nobody has sent the
+    numerator's event yet), nothing is measured: the lists are empty and
+    ``decision``, ``seed`` and ``n_samples`` None. A standard error of 0
+    would make that arm's posterior a point mass, with no credible interval
+    and a decision taken from it; the mean path measures nothing for an
+    analysis with no spread the same way.
+    """
+    if len(estimates) < 2 or any(
+        e.ratio is None or e.se is None or not e.se > 0.0 for e in estimates
+    ):
+        return {
+            "posteriors": [],
+            "credible_intervals": [],
+            "probability_to_be_best": [],
+            "expected_loss": [],
+            "decision": None,
+            "decision_reason": None,
+            "seed": None,
+            "n_samples": None,
+            "engine_version": ENGINE_VERSION,
+        }
+    posteriors = [
+        {"family": "normal", "mu": float(e.ratio), "sigma": float(e.se)}
+        for e in estimates
+    ]
+    seed = resolve_seed(seed, n_samples, posteriors)
+    credible_intervals = [
+        compute_credible_interval(p, level=config.credible_level) for p in posteriors
+    ]
+    rng = make_rng(seed)
+    samples = np.array([rng.normal(p["mu"], p["sigma"], n_samples) for p in posteriors])
+    if lower_is_better:
+        # Negated after the seeded draw: the same stream, best = lowest.
+        samples = -samples
+    ptbb = _ptbb_from_samples(samples)
+    losses = _expected_loss_from_samples(samples)
+    control_ratio = float(posteriors[control]["mu"])
+    if control_ratio == 0.0:
+        decision, reason = BayesianDecision.CONTINUE, CONTROL_MEAN_ZERO
+    else:
+        decision = should_stop(
+            posteriors,
+            _relative_to_control(config, control_ratio),
+            n_samples=n_samples,
+            seed=seed,
+            samples=samples,
+            losses=losses,
+            ptbb=ptbb,
+        )
+        reason = None
+    return {
+        "posteriors": posteriors,
+        "credible_intervals": credible_intervals,
+        "probability_to_be_best": ptbb,
+        "expected_loss": losses,
+        "decision": decision,
+        "decision_reason": reason,
+        "seed": seed,
+        "n_samples": int(n_samples),
+        "engine_version": ENGINE_VERSION,
+    }
+
+
+# ---------------------------------------------------------------------------
 # BayesianService class (wraps pure functions with optional config)
 # ---------------------------------------------------------------------------
 
@@ -849,6 +949,36 @@ class BayesianService:
             raise ValueError("No variant is the control")
         return _analyze_mean_sums(
             [mean_arm_sums(arm[1], arm[3]) for arm in prepared.arms],
+            control,
+            self.config,
+            n_samples=n_samples,
+            seed=seed,
+            lower_is_better=lower_is_better,
+        )
+
+    def analyze_ratios(
+        self,
+        estimates: Sequence[Any],
+        controls: Sequence[bool],
+        n_samples: int = DEFAULT_N_SAMPLES,
+        seed: Optional[int] = None,
+        lower_is_better: bool = False,
+    ) -> Dict[str, Any]:
+        """Run the Bayesian analysis of a ratio metric (#2599):
+        :func:`_analyze_ratio_estimates` on each arm's
+        ``ratio_analysis.RatioEstimate`` (``ratio_analysis.arm_estimates`` of
+        the arms ``ratio_arms.prepare_ratio_arms`` read), the control the
+        first arm whose ``controls`` entry is true, with this service's
+        config.
+
+        Raises:
+            ValueError: no arm is the control.
+        """
+        control = next((i for i, is_control in enumerate(controls) if is_control), None)
+        if control is None:
+            raise ValueError("No variant is the control")
+        return _analyze_ratio_estimates(
+            list(estimates),
             control,
             self.config,
             n_samples=n_samples,
