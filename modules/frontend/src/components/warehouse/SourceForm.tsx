@@ -188,8 +188,9 @@ export function SourceForm({ mode, kind, connections, source, connectionId, onSa
     }
 
     // The PUT replaces the whole definition: the settings this form does not
-    // know for the type would be lost.
-    if (kind === 'metric' && metricType !== 'mean' && metricType !== 'proportion') {
+    // know for the stored type would be lost, whichever type is picked.
+    const storedType = source?.metric_type ?? 'proportion';
+    if (kind === 'metric' && storedType !== 'mean' && storedType !== 'proportion') {
       setSubmitError(UNKNOWN_METRIC_TYPE);
       return null;
     }

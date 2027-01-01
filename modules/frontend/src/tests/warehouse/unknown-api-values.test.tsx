@@ -129,7 +129,9 @@ it('the source page: an unknown metric type is not "Proportion"', async () => {
   expect(details).not.toHaveTextContent('Proportion');
 });
 
-it('a source of an unknown metric type: an edit is not sent, so its settings are not replaced', () => {
+it.each([null, 'Proportion', 'Mean'])(
+  'a source of an unknown metric type: an edit is not sent, so its settings are not replaced (picked: %s)',
+  (picked) => {
   render(
     <SourceForm
       mode="edit"
@@ -140,9 +142,11 @@ it('a source of an unknown metric type: an edit is not sent, so its settings are
       onCancel={jest.fn()}
     />,
   );
+  if (picked) fireEvent.click(screen.getByLabelText(picked));
   fireEvent.submit(screen.getByTestId('warehouse-source-form'));
   expect(
     screen.getByText("Unknown metric type (newer than this dashboard), so this form can't be saved here."),
   ).toBeInTheDocument();
   expect(svc.updateSource).not.toHaveBeenCalled();
-});
+  },
+);
