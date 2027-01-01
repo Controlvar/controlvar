@@ -942,3 +942,12 @@ by = [
     "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_groups_given_by_object_id_map_to_roles",
     "test:modules/backend/tests/unit/test_fake_oidc_provider.py::TestEntra::test_it_answers_only_its_four_paths",
 ]
+
+[[unit]]
+text = "A factorial experiment type that takes factors and builds every combination | You add a variant for each combination, and the results compare each with the control; they give no factor's effect averaged over the others, and no interaction test. To measure each factor and test whether two interact (beta), run one experiment per factor: see Factorial experiments."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has radios in the order A/B Test, Multivariate, Bandit, then Visual",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/services/test_binomial_metric_result_characterisation.py::test_binomial_metric_result_characterisation",
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_a_planted_interaction_is_found_through_the_route",
+]

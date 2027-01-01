@@ -110,6 +110,9 @@ For multivariate tests, add more variants:
 | Green Button | — | 33% |
 | Red Button | — | 33% |
 
+To test several changes together, such as a colour and a text, see
+[Factorial experiments](#factorial-experiments).
+
 Each variant can also carry a **configuration**: a JSON object your app receives with the
 assignment, so code can read values instead of branching on the variant's name. Open
 **Configuration (JSON, optional)** under the variant and type an object, for example:
@@ -914,7 +917,49 @@ GET /api/v1/interactions/scan
 GET /api/v1/interactions/{exp_a_id}/{exp_b_id}
 ```
 
-If high-risk pairs are found, add the experiments to a [Mutual Exclusion Group](../api/mutual-exclusion-groups.md) to prevent overlap in future runs. See the [Interaction Detection Guide](../api/interaction-detection.md).
+If the scan finds a high-risk pair that you did not mean to overlap (unlike a [factorial](#factorial-experiments)), add the experiments to a [Mutual Exclusion Group](../api/mutual-exclusion-groups.md) to prevent overlap in future runs. See the [Interaction Detection Guide](../api/interaction-detection.md).
+
+### Factorial Experiments
+
+A factorial experiment tests two or more changes (factors) together, such as a button's colour and
+its text. A full factorial runs every combination of them. There is no factorial experiment type:
+run one in either of these ways.
+
+| | One experiment per factor | One variant per combination |
+|---|---|---|
+| Set up | An experiment for the colour and another for the text, over the same users | One **Multivariate** experiment; you add a variant for each combination |
+| Two colours and two texts | Two experiments with two variants each | Four variants: the control, the new colour, the new text, and both |
+| The results show | Each factor's own effect, averaged over the other's variants | Each combination against the control |
+| Whether the factors interact | The [pair test](../api/interaction-detection.md) (beta), on conversion metrics | Not tested |
+
+Choose one experiment per factor to learn what each change does, and one variant per combination
+to find out which combinations beat the control.
+
+With one experiment per factor:
+
+- Do not put the experiments in the same [mutual exclusion group](../api/mutual-exclusion-groups.md):
+  no user would then see both changes.
+- Run both over the same period, with the same targeting and full traffic coverage, and assign every
+  user to both, so that all the combinations are seen.
+- Give both the same conversion event as the primary metric.
+- The pair test needs at least 100 users in each combination, and at least 25 expected converters and
+  25 expected non-converters there: 500 users at a 5% conversion rate.
+- Finding an interaction as large as a change's own effect takes about four times the users of an A/B
+  test for that effect; one half as large, about sixteen times. At a 10% rate, a 2-point interaction
+  needs about 7,700 users in each combination for an 80% chance of finding it, more if the changes
+  raise the rate. No interaction found is weak evidence that there is none.
+- The two experiments' own results and the pair test are three separate tests. At 95% confidence, when
+  nothing is real, at least one gives a false alarm about 14% of the time.
+- If the pair test finds an interaction, do not choose from the averages: two changes can each win on
+  average and do worse together than one of them alone. Compare each change's lift with and without
+  the other: see
+  [When an interaction is found](../api/interaction-detection.md#when-an-interaction-is-found).
+- Send each outcome for both experiments: an event sent to `POST /api/v1/tracking/track` counts only for
+  the experiment its `experiment_key` names, and with no key it counts for neither.
+- With three or more factors, the pair test takes two experiments at a time.
+
+With one variant per combination, leave [sequential testing](#sequential-testing-stop-experiments-early)
+off: with three or more variants it tests only one of them against the control.
 
 ---
 
