@@ -807,8 +807,8 @@ COVERAGE_DESCRIPTION = (
     "passes the global holdout, the exclusion group and the targeting rules "
     "is enrolled when a hash of their id and the experiment's key falls "
     "inside it; anyone else gets the control with `assigned: false` and "
-    "reason `coverage`, and nothing is recorded for them. Raising it enrols "
-    "more users and moves nobody already in."
+    "reason `coverage`, and no assignment is recorded for them. Raising it "
+    "enrols more users and moves nobody already in."
 )
 #: Ends the update's description of ``coverage_percentage``: when it may change.
 COVERAGE_CHANGE_RULE = (

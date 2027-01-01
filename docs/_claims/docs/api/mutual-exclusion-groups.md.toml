@@ -129,7 +129,7 @@ text = "A user who is not eligible is still answered by POST /api/v1/tracking/as
 by = ["test:backend/tests/integration/services/test_mutual_exclusion_sticky.py::TestPublicAssignRoute::test_m4_tracking_assign_refuses_with_no_row_and_no_event"]
 
 [[unit]]
-text = "Nothing is recorded for them."
+text = "No assignment and no view event are recorded for them."
 by = ["test:backend/tests/integration/services/test_mutual_exclusion_sticky.py::TestPublicAssignRoute::test_m4_tracking_assign_refuses_with_no_row_and_no_event"]
 
 [[unit]]
@@ -732,8 +732,11 @@ text = "too_few_users | A group has fewer than 100 users. The groups and their c
 by = ["docex:docs/api/mutual-exclusion-groups.md#\"unavailable_reason\": \"too_few_users\""]
 
 [[unit]]
-text = "no_events | Neither group sent an event with this name in the window: check the event name."
-by = ["test:backend/tests/integration/api/test_holdout_results.py::TestReasons::test_no_events_for_the_metric"]
+text = "no_events | No event with this name falls inside the window for either group: check the event name, and check for events timed before the users were first seen."
+by = [
+    "test:backend/tests/integration/api/test_holdout_results.py::TestReasons::test_no_events_for_the_metric",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestReasons::test_events_timed_before_first_seen_are_named_as_a_cause",
+]
 
 [[unit]]
 text = "deleted_by_age | The holdout has ended, and it was activated before the cut-off of a deletion by age (EVENT_AND_ASSIGNMENT_RETENTION_DAYS, beta), so assignments or events it compares may be gone. It stays after the setting is unset. See Data Retention."

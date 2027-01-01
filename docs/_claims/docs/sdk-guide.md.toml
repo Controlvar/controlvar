@@ -167,7 +167,7 @@ by = [
 ]
 
 [[unit]]
-text = "An assign call for a user who is not eligible (global holdout, mutual exclusion group, targeting rules or traffic coverage) still answers 200 with the control variant, assigned: false and reason set to holdout, mutual_exclusion, targeting or coverage; nothing is recorded for that user."
+text = "An assign call for a user who is not eligible (global holdout, mutual exclusion group, targeting rules or traffic coverage) still answers 200 with the control variant, assigned: false and reason set to holdout, mutual_exclusion, targeting or coverage; no assignment and no view event are recorded for that user."
 by = [
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_holdout_users_get_control_and_are_not_recorded",
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_reason_order_is_holdout_then_mutual_exclusion_then_targeting",

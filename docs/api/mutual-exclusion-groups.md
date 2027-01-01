@@ -43,8 +43,8 @@ their position. Each share includes its lower end, so a position exactly on the 
 two shares belongs to the upper one.
 
 A user who is not eligible is still answered by `POST /api/v1/tracking/assign`, with status
-`200`, the control variant, `"assigned": false` and `"reason": "mutual_exclusion"`. Nothing
-is recorded for them.
+`200`, the control variant, `"assigned": false` and `"reason": "mutual_exclusion"`. No
+assignment and no view event are recorded for them.
 
 **Enrolment is sticky across the group.** A user enrolled in one experiment of a group is
 never enrolled in another experiment of that group, even as experiments are activated,
@@ -315,7 +315,7 @@ For an anonymous id and a known id linked as one person (`POST /api/v1/tracking/
 | `activated_before_measurement` | The holdout was active before the release that records who a holdout covers. Create a new holdout. |
 | `not_activated` | The holdout has not been activated since then. |
 | `too_few_users` | A group has fewer than 100 users. The groups and their counts are filled in. |
-| `no_events` | Neither group sent an event with this name in the window: check the event name. |
+| `no_events` | No event with this name falls inside the window for either group: check the event name, and check for events timed before the users were first seen. |
 | `deleted_by_age` | The holdout has ended, and it was activated before the cut-off of a deletion by age (`EVENT_AND_ASSIGNMENT_RETENTION_DAYS`, beta), so assignments or events it compares may be gone. It stays after the setting is unset. See [Data Retention](../self-hosting/data-retention.md#results-afterwards). |
 
 While a measurable holdout is active, or ended at or after a deletion's cut-off, that deletion deletes nothing.

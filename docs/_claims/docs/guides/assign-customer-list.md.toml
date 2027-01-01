@@ -109,7 +109,7 @@ text = "It prints cust-003 and targeting."
 by = ["docex:docs/guides/assign-customer-list.md#cust-003"]
 
 [[unit]]
-text = "A user who was not enrolled gets the control variant, the experience to show them, and nothing is recorded for them:"
+text = "A user who was not enrolled gets the control variant, the experience to show them, and no assignment is recorded for them:"
 by = ["docex:docs/guides/assign-customer-list.md#\"cust-003\",\"control\",false"]
 
 [[unit]]

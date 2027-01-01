@@ -131,8 +131,8 @@ TOO_FEW_USERS_MESSAGE = (
     "seen since {activated:%Y-%m-%d} count."
 )
 NO_EVENTS_MESSAGE = (
-    "No '{metric}' events were recorded for either group in this window. "
-    "Check the event name."
+    "No '{metric}' event falls inside the window for either group. Check the "
+    "event name, and check for events timed before the users were first seen."
 )
 DELETED_BY_AGE = "deleted_by_age"
 DELETED_BY_AGE_MESSAGE = (

@@ -53,7 +53,7 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 ## Targeting and segments
 
 - [Targeting rules](Enhanced_Rules_Engine_Reference.md): more than 20 operators, including semantic versions, geo-distance and time windows, answered the same way for flags and experiments.
-- [Experiment eligibility](api/endpoints.md#assign-user-to-experiment): a new user whom the global holdout, an exclusion group or the experiment's targeting keeps out gets the control variant, and nothing is recorded for them.
+- [Experiment eligibility](api/endpoints.md#assign-user-to-experiment): a new user whom the global holdout, an exclusion group or the experiment's targeting keeps out gets the control variant, and no assignment is recorded for them.
 - [Segments](guides/segments.md): a named group of users, by rules or by an uploaded list of user ids, that a flag or an experiment can target (adding and removing ids is beta).
 - [Linking a visitor's ids](guides/identity.md) (beta): once your backend links an anonymous id to a known one, both get the same assignment in each experiment.
 

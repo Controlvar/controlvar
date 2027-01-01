@@ -419,7 +419,7 @@ text = "User 123 is enrolled in control."
 by = ["docex:docs/api/endpoints.md#\"assigned\": true"]
 
 [[unit]]
-text = "A user whose context does not match gets the control with \"assigned\": false and \"reason\": \"targeting\", and nothing is recorded for them."
+text = "A user whose context does not match gets the control with \"assigned\": false and \"reason\": \"targeting\", and no assignment and no view event are recorded for them."
 by = ["test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_dashboard_shaped_targeting_rules_gate_new_users"]
 
 [[unit]]
@@ -2310,13 +2310,22 @@ by = [
 ]
 
 [[unit]]
-text = "An ineligible user still gets 200 OK with the control variant, assigned: false and reason set to holdout, mutual_exclusion, targeting or coverage; nothing is recorded for them."
+text = "An ineligible user still gets 200 OK with the control variant, assigned: false and reason set to holdout, mutual_exclusion, targeting or coverage; no assignment and no view event are recorded for them."
 by = [
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_holdout_users_get_control_and_are_not_recorded",
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_mutual_exclusion_assigns_each_user_to_exactly_one_experiment",
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_dashboard_shaped_targeting_rules_gate_new_users",
     "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
 ]
+
+[[unit]]
+text = "While a measurable global holdout is active, the user is still recorded for its results."
+by = [
+    "test:backend/tests/integration/api/test_tracking_api.py::TestHoldoutPopulation::test_a2_holdout_rows_are_exactly_the_users_answered_holdout",
+    "test:backend/tests/integration/api/test_tracking_api.py::TestHoldoutPopulation::test_a_holdout_that_is_not_measurable_records_nobody",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_a_user_outside_coverage_is_recorded_in_the_holdouts_free_arm",
+]
+count = 2
 
 [[unit]]
 text = "A user who already has an assignment keeps it."
@@ -2427,7 +2436,7 @@ text = "assignments is in request order, one entry per user."
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestParity::test_the_order_of_the_list_changes_no_answer"]
 
 [[unit]]
-text = "assigned: false means the user was not enrolled and nothing was recorded for them; variant_id is then the control, the experience to show them, and reason says why: holdout (the user is in the global holdout), mutual_exclusion (the user is enrolled in, or hashed to, another experiment of the same mutual exclusion group), targeting (the user's context does not match the experiment's targeting rules) or coverage (the user is outside the experiment's traffic coverage)."
+text = "assigned: false means the user was not enrolled and no assignment was recorded for them; variant_id is then the control, the experience to show them, and reason says why: holdout (the user is in the global holdout), mutual_exclusion (the user is enrolled in, or hashed to, another experiment of the same mutual exclusion group), targeting (the user's context does not match the experiment's targeting rules) or coverage (the user is outside the experiment's traffic coverage)."
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestParity::test_each_user_gets_what_a_single_call_gives"]
 
 [[unit]]
@@ -3849,7 +3858,7 @@ by = [
 ]
 
 [[unit]]
-text = "A new user who passes the global holdout, the experiment's mutual exclusion group and its targeting rules is enrolled only when a hash of their id and the experiment's key falls inside it; anyone else gets 200 OK with the control variant, assigned: false and reason: \"coverage\", and nothing is recorded for them."
+text = "A new user who passes the global holdout, the experiment's mutual exclusion group and its targeting rules is enrolled only when a hash of their id and the experiment's key falls inside it; anyone else gets 200 OK with the control variant, assigned: false and reason: \"coverage\", and no assignment and no view event are recorded for them."
 by = [
     "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
     "test:backend/tests/unit/services/test_coverage_draw.py::test_every_earlier_reason_wins_over_coverage",

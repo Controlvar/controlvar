@@ -256,7 +256,7 @@ by = [
 ]
 
 [[unit]]
-text = "Experiment eligibility: a new user whom the global holdout, an exclusion group or the experiment's targeting keeps out gets the control variant, and nothing is recorded for them."
+text = "Experiment eligibility: a new user whom the global holdout, an exclusion group or the experiment's targeting keeps out gets the control variant, and no assignment is recorded for them."
 by = [
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_holdout_users_get_control_and_are_not_recorded",
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_mutual_exclusion_assigns_each_user_to_exactly_one_experiment",

@@ -127,7 +127,7 @@ through that route's own code: one assignment row, one exposure on each visit, a
 holdout, mutual exclusion groups, targeting rules, traffic coverage and bandit weights, as for
 any experiment. A visitor the global holdout, a mutual exclusion group, the targeting rules or
 the experiment's [traffic coverage](endpoints.md#traffic-coverage-beta) keep out is served the
-page they asked for, and nothing is recorded for them.
+page they asked for, and no assignment and no view event are recorded for them.
 
 ### `GET /api/v1/tracking/split-url/routes` (beta)
 
@@ -173,10 +173,10 @@ The answer is `{experiment_key, user_id, action, location, variant_id, variant_n
 | `reason` | When |
 |---|---|
 | `assigned` | The visitor holds an assignment; `redirect` for a treatment, `serve` for the control |
-| `holdout` | A new visitor the global holdout keeps out; served, nothing recorded |
-| `mutual_exclusion` | A new visitor a mutual exclusion group gives to another experiment; served, nothing recorded |
-| `targeting` | A new visitor the experiment's targeting rules exclude; served, nothing recorded |
-| `coverage` | A new visitor outside the experiment's traffic coverage; served, nothing recorded |
+| `holdout` | A new visitor the global holdout keeps out; served, no assignment recorded |
+| `mutual_exclusion` | A new visitor a mutual exclusion group gives to another experiment; served, no assignment recorded |
+| `targeting` | A new visitor the experiment's targeting rules exclude; served, no assignment recorded |
+| `coverage` | A new visitor outside the experiment's traffic coverage; served, no assignment recorded |
 | `draft` | The experiment is a draft; everyone is served, nothing recorded |
 | `paused` | The experiment is paused; everyone is served, nothing recorded |
 | `completed` | The experiment is completed; everyone is served, nothing recorded |
@@ -717,7 +717,7 @@ Controlvar for them. Check, in order:
 | First visit, in a treatment | A `302` to the treatment's URL, with the cookie set |
 | Later visits | The same variant: their assignment is stored |
 | Draft, paused or completed experiment | The page they asked for; nothing recorded. Assigned visitors get their variant again when it is resumed |
-| Kept out by the global holdout, a mutual exclusion group, targeting rules or traffic coverage | The page they asked for; nothing recorded |
+| Kept out by the global holdout, a mutual exclusion group, targeting rules or traffic coverage | The page they asked for; no assignment recorded |
 | A crawler | What a new visitor with its id would see, the control outside the traffic coverage; nothing recorded |
 | Cookies blocked | Each visit is a new visitor, with a new assignment |
 | A treatment's URL opened directly | That page, whatever their assignment: only the control's URL is split |
