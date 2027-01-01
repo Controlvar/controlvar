@@ -339,6 +339,8 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
         1,
         OTHER,
     ),
+    # The request to check a metric's SQL.
+    (f"{_W}core/warehouse_sql_child.py::answer", _MT, _L): (1, OTHER),
     (f"{_W}services/warehouse_query_builder.py::_check_metric", _MT, _A): (2, OTHER),
     (f"{_W}services/warehouse_query_builder.py::_check_metric", _MT, _H): (1, OTHER),
     (f"{_W}services/warehouse_query_builder.py::build_metric_preview_query", _MT, _A): (

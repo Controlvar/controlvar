@@ -1,0 +1,494 @@
+bigquery | metric001 SELECT user_id AS unit_id, created_at AS event_at, amount... | accepted SELECT user_id AS unit_id, created_at AS event_at, amount AS value FROM `acme-prod.shop.orders` WHERE status = 'paid'
+bigquery | metric002 SELECT user_id AS unit_id, created_at AS event_at, amount... | accepted SELECT user_id AS unit_id, created_at AS event_at, amount AS value FROM acme-prod.shop.orders WHERE created_at >= :window_start AND created_at < :window_end
+bigquery | metric003 WITH paid AS (SELECT * FROM <T> WHERE status IN ('paid','... | accepted WITH paid AS (SELECT * FROM `acme-prod.shop.orders` WHERE status IN ('paid', 'shipped')), r AS (SELECT order_id, SUM(amount) AS refunded FROM `acme-prod.shop.refunds` GROUP BY order_id) SELECT CAST(p.user_id AS STRING) AS unit_id, p.created_at AS event_at, p.amount - COALESCE(r.refunded, 0) AS value FROM paid AS p LEFT JOIN r ON r.order_id = p.order_id
+bigquery | metric004 SELECT user_pseudo_id AS unit_id, TIMESTAMP_MICROS(event_... | accepted SELECT user_pseudo_id AS unit_id, TIMESTAMP_MICROS(event_timestamp) AS event_at, (SELECT COALESCE(p.value.int_value, p.value.double_value) FROM UNNEST(event_params) AS p WHERE p.key = 'value') AS value FROM `acme-prod.analytics.events` WHERE event_name = 'purchase'
+bigquery | metric005 SELECT o.user_id AS unit_id, o.created_at AS event_at, i.... | accepted SELECT o.user_id AS unit_id, o.created_at AS event_at, i.price * i.quantity AS value FROM `acme-prod.shop.orders` AS o CROSS JOIN UNNEST(o.items) AS i
+bigquery | metric006 SELECT o.user_id AS unit_id, o.created_at AS event_at, i.... | accepted SELECT o.user_id AS unit_id, o.created_at AS event_at, i.price AS value FROM `acme-prod.shop.orders` AS o CROSS JOIN UNNEST(o.items) AS i
+bigquery | metric007 WITH c AS (SELECT * FROM <T>) SELECT user_id AS unit_id, ... | accepted WITH c AS (SELECT * FROM `acme-prod.shop.orders`) SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM c UNION ALL SELECT user_id AS unit_id, ts AS event_at, -amount AS value FROM c UNION ALL SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders`
+bigquery | metric008 SELECT unit_id, event_at, value FROM (SELECT user_id AS u... | accepted SELECT unit_id, event_at, value FROM (SELECT user_id AS unit_id, ts AS event_at, amount AS value, ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY ts DESC) AS rn FROM `acme-prod.shop.orders`) WHERE rn = 1
+bigquery | metric009 <M> QUALIFY ROW_NUMBER() OVER (PARTITION BY order_id ORDE... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` QUALIFY ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY ts DESC) = 1
+bigquery | metric010 SELECT user_id AS unit_id, TIMESTAMP(day) AS event_at, CA... | accepted SELECT user_id AS unit_id, TIMESTAMP(day) AS event_at, CASE WHEN plan = 'pro' THEN 2 WHEN plan LIKE 'team%' THEN 3 ELSE 1 END AS value FROM `acme-prod.shop.daily`
+bigquery | metric011 SELECT user_id AS unit_id, TIMESTAMP_TRUNC(ts, DAY) AS ev... | accepted SELECT user_id AS unit_id, TIMESTAMP_TRUNC(ts, DAY) AS event_at, COUNT(DISTINCT session_id) AS value FROM `acme-prod.shop.sessions` GROUP BY user_id, event_at
+bigquery | metric012 SELECT JSON_VALUE(payload, '$.user.id') AS unit_id, ts AS... | accepted SELECT JSON_VALUE(payload, '$.user.id') AS unit_id, ts AS event_at, SAFE_CAST(JSON_VALUE(payload, '$.amount') AS FLOAT64) AS value FROM `acme-prod.shop.raw`
+bigquery | metric013 SELECT user_id AS unit_id, ts AS event_at, IF(currency = ... | accepted SELECT user_id AS unit_id, ts AS event_at, IF(currency = 'USD', amount, amount * fx) AS value FROM `acme-prod.shop.orders` WHERE REGEXP_CONTAINS(sku, '^SKU-[0-9]+$')
+bigquery | metric014 SELECT user_id AS unit_id, ts AS event_at, SAFE_DIVIDE(am... | accepted SELECT user_id AS unit_id, ts AS event_at, SAFE_DIVIDE(amount, NULLIF(qty, 0)) AS value FROM `acme-prod.shop.orders` WHERE NOT is_test AND qty BETWEEN 1 AND 10
+bigquery | metric015 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.web.orders` UNION ALL SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.app.orders`
+bigquery | metric016 SELECT user_id AS unit_id, ts AS event_at FROM <T> WHERE ... | accepted SELECT user_id AS unit_id, ts AS event_at FROM `acme-prod.shop.orders` WHERE EXISTS(SELECT 1 FROM `acme-prod.shop.users` AS u WHERE u.id = user_id AND u.country = 'US')
+bigquery | metric017 SELECT user_id AS unit_id, TIMESTAMP_ADD(ts, INTERVAL 1 D... | accepted SELECT user_id AS unit_id, TIMESTAMP_ADD(ts, INTERVAL 1 DAY) AS event_at, TIMESTAMP_DIFF(ended, ts, SECOND) AS value FROM `acme-prod.shop.sessions`
+bigquery | metric018 SELECT user_id AS unit_id, ts AS event_at, SUM(amount) OV... | accepted SELECT user_id AS unit_id, ts AS event_at, SUM(amount) OVER (PARTITION BY user_id ORDER BY ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS value FROM `acme-prod.shop.orders`
+bigquery | metric019 SELECT user_id AS unit_id, ts AS event_at, ROUND(GREATEST... | accepted SELECT user_id AS unit_id, ts AS event_at, ROUND(GREATEST(LEAST(amount, 500), 0), 2) AS value FROM `acme-prod.shop.orders` WHERE LOWER(TRIM(country)) = 'us' AND EXTRACT(HOUR FROM ts) < 12
+bigquery | metric020 SELECT user_id AS unit_id, day AS event_at, SUM(amount) A... | accepted SELECT user_id AS unit_id, day AS event_at, SUM(amount) AS value FROM `acme-prod.shop.orders` GROUP BY user_id, day HAVING SUM(amount) > 0 AND COUNT(*) <= 100
+bigquery | metric021 SELECT DISTINCT user_id AS unit_id, ts AS event_at, amoun... | accepted SELECT DISTINCT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` ORDER BY 1
+bigquery | metric022 SELECT o.user_id AS unit_id, o.ts AS event_at, o.amount A... | accepted SELECT o.user_id AS unit_id, o.ts AS event_at, o.amount AS value FROM `acme-prod.shop.orders` AS o INNER JOIN `acme-prod.shop.users` AS u USING (user_id) WHERE u.active = TRUE OR u.country LIKE 'U%' OR u.plan IS NULL
+bigquery | metric023 <M> UNION DISTINCT SELECT user_id AS unit_id, ts AS event... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` UNION DISTINCT SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.users`
+bigquery | metric024 <M> WHERE EXISTS (SELECT 1 FROM <U> AS u WHERE u.id = use... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` WHERE EXISTS(SELECT 1 FROM `acme-prod.shop.users` AS u WHERE u.id = user_id)
+bigquery | metric025 SELECT user_id AS unit_id, ts AS event_at, CASE WHEN coun... | accepted SELECT user_id AS unit_id, ts AS event_at, CASE WHEN country IS NOT DISTINCT FROM 'US' THEN 1 END AS value FROM `acme-prod.shop.orders` WHERE country || plan <> 'USpro'
+bigquery | metric026 SELECT user_id AS unit_id, ts AS event_at, CAST(amount AS... | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(amount AS NUMERIC) / 100 AS value FROM `acme-prod.shop.orders`
+bigquery | metric027 SELECT user_id AS unit_id, ts AS event_at, SUM(amount) OV... | accepted SELECT user_id AS unit_id, ts AS event_at, SUM(amount) OVER (PARTITION BY user_id ORDER BY ts ROWS BETWEEN 6 PRECEDING AND 1 FOLLOWING) AS value FROM `acme-prod.shop.orders`
+bigquery | metric028 SELECT user_id AS unit_id, ts AS event_at, o.`amount` AS ... | accepted SELECT user_id AS unit_id, ts AS event_at, o.`amount` AS value FROM `acme-prod.shop.orders` AS o
+bigquery | metric029 SELECT user_id AS unit_id, ts AS event_at, COUNT(*) OVER ... | accepted SELECT user_id AS unit_id, ts AS event_at, COUNT(*) OVER (PARTITION BY user_id) AS value FROM `acme-prod.shop.orders` WHERE (country, plan) IN (('US', 'pro'), ('CA', 'pro'))
+bigquery | metric030 SELECT user_id AS unit_id, TIMESTAMP(day) AS event_at, SU... | accepted SELECT user_id AS unit_id, TIMESTAMP(day) AS event_at, SUM(amount) AS value FROM `acme-prod.shop.orders` GROUP BY ALL
+bigquery | metric031 SELECT user_id AS unit_id, ts AS event_at, JSON_VALUE(pay... | accepted SELECT user_id AS unit_id, ts AS event_at, JSON_VALUE(payload, '$.items[0].price') AS value FROM `acme-prod.shop.orders`
+bigquery | metric032 SELECT unit_id, event_at, value FROM (SELECT * EXCEPT (rn... | accepted SELECT unit_id, event_at, value FROM (SELECT * EXCEPT (rn) FROM (SELECT user_id AS unit_id, ts AS event_at, amount AS value, ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY ts) AS rn FROM `acme-prod.shop.orders`) AS a WHERE rn = 1) AS b
+bigquery | metric033 SELECT user_id AS unit_id, ts AS event_at, LOGICAL_AND(ok... | accepted SELECT user_id AS unit_id, ts AS event_at, LOGICAL_AND(ok) AS value FROM `acme-prod.shop.orders`
+bigquery | metric034 SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(d, ... | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(d, WEEK(MONDAY)) AS value FROM `acme-prod.shop.orders`
+bigquery | metric035 SELECT user_id AS unit_id, ts AS event_at, DIV(a, b) AS v... | accepted SELECT user_id AS unit_id, ts AS event_at, DIV(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | metric036 SELECT user_id AS unit_id, ts AS event_at, props.a.b.c.d ... | accepted SELECT user_id AS unit_id, ts AS event_at, props.a.b.c.d AS value FROM `acme-prod.shop.orders`
+bigquery | form001 COUNT(*) | accepted SELECT user_id AS unit_id, ts AS event_at, COUNT(*) AS value FROM `acme-prod.shop.orders`
+bigquery | form002 COUNT(DISTINCT a) | accepted SELECT user_id AS unit_id, ts AS event_at, COUNT(DISTINCT a) AS value FROM `acme-prod.shop.orders`
+bigquery | form003 SUM(a) | accepted SELECT user_id AS unit_id, ts AS event_at, SUM(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form004 AVG(a) | accepted SELECT user_id AS unit_id, ts AS event_at, AVG(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form005 MIN(a) | accepted SELECT user_id AS unit_id, ts AS event_at, MIN(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form006 MAX(a) | accepted SELECT user_id AS unit_id, ts AS event_at, MAX(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form007 COALESCE(a, b) | accepted SELECT user_id AS unit_id, ts AS event_at, COALESCE(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | form008 NULLIF(a, b) | accepted SELECT user_id AS unit_id, ts AS event_at, NULLIF(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | form009 GREATEST(a, b) | accepted SELECT user_id AS unit_id, ts AS event_at, GREATEST(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | form010 LEAST(a, b) | accepted SELECT user_id AS unit_id, ts AS event_at, LEAST(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | form011 ABS(a) | accepted SELECT user_id AS unit_id, ts AS event_at, ABS(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form012 ROUND(a, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, ROUND(a, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form013 CEIL(a) | accepted SELECT user_id AS unit_id, ts AS event_at, CEIL(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form014 CEILING(a) | accepted SELECT user_id AS unit_id, ts AS event_at, CEILING(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form015 FLOOR(a) | accepted SELECT user_id AS unit_id, ts AS event_at, FLOOR(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form016 SQRT(a) | accepted SELECT user_id AS unit_id, ts AS event_at, SQRT(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form017 POWER(a, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, POWER(a, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form018 POW(a, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, POW(a, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form019 LN(a) | accepted SELECT user_id AS unit_id, ts AS event_at, LN(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form020 EXP(a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXP(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form021 MOD(a, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, MOD(a, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form022 SIGN(a) | accepted SELECT user_id AS unit_id, ts AS event_at, SIGN(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form023 LOWER(a) | accepted SELECT user_id AS unit_id, ts AS event_at, LOWER(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form024 UPPER(a) | accepted SELECT user_id AS unit_id, ts AS event_at, UPPER(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form025 TRIM(a) | accepted SELECT user_id AS unit_id, ts AS event_at, TRIM(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form026 LTRIM(a) | accepted SELECT user_id AS unit_id, ts AS event_at, LTRIM(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form027 RTRIM(a) | accepted SELECT user_id AS unit_id, ts AS event_at, RTRIM(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form028 SUBSTR(a, 1, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, SUBSTR(a, 1, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form029 SUBSTRING(a, 1, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, SUBSTRING(a, 1, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form030 LENGTH(a) | accepted SELECT user_id AS unit_id, ts AS event_at, LENGTH(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form031 CONCAT(a, b) | accepted SELECT user_id AS unit_id, ts AS event_at, CONCAT(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | form032 a || b | accepted SELECT user_id AS unit_id, ts AS event_at, a || b AS value FROM `acme-prod.shop.orders`
+bigquery | form033 REPLACE(a, 'x', 'y') | accepted SELECT user_id AS unit_id, ts AS event_at, REPLACE(a, 'x', 'y') AS value FROM `acme-prod.shop.orders`
+bigquery | form034 LEFT(a, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, LEFT(a, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form035 RIGHT(a, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, RIGHT(a, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form036 CAST(a AS DATE) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS DATE) AS value FROM `acme-prod.shop.orders`
+bigquery | form037 EXTRACT(DAY FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(DAY FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | form038 ROW_NUMBER() OVER (ORDER BY a) | accepted SELECT user_id AS unit_id, ts AS event_at, ROW_NUMBER() OVER (ORDER BY a) AS value FROM `acme-prod.shop.orders`
+bigquery | form039 RANK() OVER (ORDER BY a) | accepted SELECT user_id AS unit_id, ts AS event_at, RANK() OVER (ORDER BY a) AS value FROM `acme-prod.shop.orders`
+bigquery | form040 DENSE_RANK() OVER (ORDER BY a) | accepted SELECT user_id AS unit_id, ts AS event_at, DENSE_RANK() OVER (ORDER BY a) AS value FROM `acme-prod.shop.orders`
+bigquery | form041 LAG(a, 1) OVER (ORDER BY b) | accepted SELECT user_id AS unit_id, ts AS event_at, LAG(a, 1) OVER (ORDER BY b) AS value FROM `acme-prod.shop.orders`
+bigquery | form042 LEAD(a) OVER (ORDER BY b) | accepted SELECT user_id AS unit_id, ts AS event_at, LEAD(a) OVER (ORDER BY b) AS value FROM `acme-prod.shop.orders`
+bigquery | form043 FIRST_VALUE(a) OVER (ORDER BY b) | accepted SELECT user_id AS unit_id, ts AS event_at, FIRST_VALUE(a) OVER (ORDER BY b) AS value FROM `acme-prod.shop.orders`
+bigquery | form044 LAST_VALUE(a) OVER (ORDER BY b) | accepted SELECT user_id AS unit_id, ts AS event_at, LAST_VALUE(a) OVER (ORDER BY b) AS value FROM `acme-prod.shop.orders`
+bigquery | form045 a IS NULL | accepted SELECT user_id AS unit_id, ts AS event_at, a IS NULL AS value FROM `acme-prod.shop.orders`
+bigquery | form046 a <> b | accepted SELECT user_id AS unit_id, ts AS event_at, a <> b AS value FROM `acme-prod.shop.orders`
+bigquery | form047 a IS DISTINCT FROM b | accepted SELECT user_id AS unit_id, ts AS event_at, a IS DISTINCT FROM b AS value FROM `acme-prod.shop.orders`
+bigquery | form048 a IN (SELECT c FROM <T>) | accepted SELECT user_id AS unit_id, ts AS event_at, a IN (SELECT c FROM `acme-prod.shop.orders`) AS value FROM `acme-prod.shop.orders`
+bigquery | form049 CASE a WHEN 1 THEN 2 END | accepted SELECT user_id AS unit_id, ts AS event_at, CASE a WHEN 1 THEN 2 END AS value FROM `acme-prod.shop.orders`
+bigquery | form050 -a | accepted SELECT user_id AS unit_id, ts AS event_at, -a AS value FROM `acme-prod.shop.orders`
+bigquery | form051 SAFE_DIVIDE(a, b) | accepted SELECT user_id AS unit_id, ts AS event_at, SAFE_DIVIDE(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | form052 SAFE_CAST(a AS INT64) | accepted SELECT user_id AS unit_id, ts AS event_at, SAFE_CAST(a AS INT64) AS value FROM `acme-prod.shop.orders`
+bigquery | form053 IFNULL(a, 0) | accepted SELECT user_id AS unit_id, ts AS event_at, IFNULL(a, 0) AS value FROM `acme-prod.shop.orders`
+bigquery | form054 COUNTIF(a > 1) | accepted SELECT user_id AS unit_id, ts AS event_at, COUNTIF(a > 1) AS value FROM `acme-prod.shop.orders`
+bigquery | form055 TIMESTAMP(a) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form056 TIMESTAMP(a, 'UTC') | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP(a, 'UTC') AS value FROM `acme-prod.shop.orders`
+bigquery | form057 DATE(a) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form058 DATE(a, 'UTC') | accepted SELECT user_id AS unit_id, ts AS event_at, DATE(a, 'UTC') AS value FROM `acme-prod.shop.orders`
+bigquery | form059 DATETIME(a) | accepted SELECT user_id AS unit_id, ts AS event_at, DATETIME(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form060 TIMESTAMP_MICROS(a) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_MICROS(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form061 TIMESTAMP_MILLIS(a) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_MILLIS(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form062 TIMESTAMP_SECONDS(a) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_SECONDS(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form063 UNIX_SECONDS(a) | accepted SELECT user_id AS unit_id, ts AS event_at, UNIX_SECONDS(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form064 TIMESTAMP_TRUNC(a, DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_TRUNC(a, DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | form065 DATE_TRUNC(a, MONTH) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, MONTH) AS value FROM `acme-prod.shop.orders`
+bigquery | form066 DATE_TRUNC(a, WEEK(MONDAY)) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, WEEK(MONDAY)) AS value FROM `acme-prod.shop.orders`
+bigquery | form067 TIMESTAMP_ADD(a, INTERVAL 1 DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_ADD(a, INTERVAL 1 DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | form068 TIMESTAMP_SUB(a, INTERVAL 1 DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_SUB(a, INTERVAL 1 DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | form069 TIMESTAMP_DIFF(a, b, DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_DIFF(a, b, DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | form070 DATE_ADD(a, INTERVAL 1 DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_ADD(a, INTERVAL 1 DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | form071 DATE_SUB(a, INTERVAL 1 DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_SUB(a, INTERVAL 1 DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | form072 DATE_DIFF(a, b, DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_DIFF(a, b, DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | form073 PARSE_DATE('%Y%m%d', a) | accepted SELECT user_id AS unit_id, ts AS event_at, PARSE_DATE('%Y%m%d', a) AS value FROM `acme-prod.shop.orders`
+bigquery | form074 JSON_VALUE(a, '$.b') | accepted SELECT user_id AS unit_id, ts AS event_at, JSON_VALUE(a, '$.b') AS value FROM `acme-prod.shop.orders`
+bigquery | form075 JSON_EXTRACT_SCALAR(a, '$.b') | accepted SELECT user_id AS unit_id, ts AS event_at, JSON_EXTRACT_SCALAR(a, '$.b') AS value FROM `acme-prod.shop.orders`
+bigquery | form076 JSON_QUERY(a, '$.b') | accepted SELECT user_id AS unit_id, ts AS event_at, JSON_QUERY(a, '$.b') AS value FROM `acme-prod.shop.orders`
+bigquery | form077 REGEXP_CONTAINS(a, 'x') | accepted SELECT user_id AS unit_id, ts AS event_at, REGEXP_CONTAINS(a, 'x') AS value FROM `acme-prod.shop.orders`
+bigquery | form078 REGEXP_EXTRACT(a, 'x') | accepted SELECT user_id AS unit_id, ts AS event_at, REGEXP_EXTRACT(a, 'x') AS value FROM `acme-prod.shop.orders`
+bigquery | form079 REGEXP_REPLACE(a, 'x', 'y') | accepted SELECT user_id AS unit_id, ts AS event_at, REGEXP_REPLACE(a, 'x', 'y') AS value FROM `acme-prod.shop.orders`
+bigquery | form080 STARTS_WITH(a, 'x') | accepted SELECT user_id AS unit_id, ts AS event_at, STARTS_WITH(a, 'x') AS value FROM `acme-prod.shop.orders`
+bigquery | form081 ENDS_WITH(a, 'x') | accepted SELECT user_id AS unit_id, ts AS event_at, ENDS_WITH(a, 'x') AS value FROM `acme-prod.shop.orders`
+bigquery | form082 SPLIT(a, ',')[OFFSET(0)] | accepted SELECT user_id AS unit_id, ts AS event_at, SPLIT(a, ',')[OFFSET(0)] AS value FROM `acme-prod.shop.orders`
+bigquery | form083 ARRAY_LENGTH(a) | accepted SELECT user_id AS unit_id, ts AS event_at, ARRAY_LENGTH(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form084 APPROX_COUNT_DISTINCT(a) | accepted SELECT user_id AS unit_id, ts AS event_at, APPROX_COUNT_DISTINCT(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form085 ANY_VALUE(a) | accepted SELECT user_id AS unit_id, ts AS event_at, ANY_VALUE(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form086 LOGICAL_OR(a) | accepted SELECT user_id AS unit_id, ts AS event_at, LOGICAL_OR(a) AS value FROM `acme-prod.shop.orders`
+bigquery | form087 a[OFFSET(0)].b | accepted SELECT user_id AS unit_id, ts AS event_at, a[OFFSET(0)].b AS value FROM `acme-prod.shop.orders`
+bigquery | form088 IEEE_DIVIDE(a, b) | accepted SELECT user_id AS unit_id, ts AS event_at, IEEE_DIVIDE(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | form089 DIV(a, b) | accepted SELECT user_id AS unit_id, ts AS event_at, DIV(a, b) AS value FROM `acme-prod.shop.orders`
+bigquery | form090 a IS NOT NULL | accepted SELECT user_id AS unit_id, ts AS event_at, NOT a IS NULL AS value FROM `acme-prod.shop.orders`
+bigquery | form091 a NOT IN (1,2) | accepted SELECT user_id AS unit_id, ts AS event_at, NOT a IN (1, 2) AS value FROM `acme-prod.shop.orders`
+bigquery | form092 (a+b)*c | accepted SELECT user_id AS unit_id, ts AS event_at, (a + b) * c AS value FROM `acme-prod.shop.orders`
+bigquery | form093 IF(a>1,1,0) | accepted SELECT user_id AS unit_id, ts AS event_at, IF(a > 1, 1, 0) AS value FROM `acme-prod.shop.orders`
+bigquery | form094 PARSE_TIMESTAMP('%Y-%m-%d', a) | accepted SELECT user_id AS unit_id, ts AS event_at, PARSE_TIMESTAMP('%F', a) AS value FROM `acme-prod.shop.orders`
+bigquery | form095 STRPOS(a, 'x') | accepted SELECT user_id AS unit_id, ts AS event_at, INSTR(a, 'x') AS value FROM `acme-prod.shop.orders`
+bigquery | further001 a NOT LIKE 'x%' | accepted SELECT user_id AS unit_id, ts AS event_at, a NOT LIKE 'x%' AS value FROM `acme-prod.shop.orders`
+bigquery | further002 TRIM(a, 'x') | accepted SELECT user_id AS unit_id, ts AS event_at, TRIM(a, 'x') AS value FROM `acme-prod.shop.orders`
+bigquery | further003 LAG(a, 1, 0) OVER (ORDER BY b) | accepted SELECT user_id AS unit_id, ts AS event_at, LAG(a, 1, 0) OVER (ORDER BY b) AS value FROM `acme-prod.shop.orders`
+bigquery | further004 LEAD(a, 1, 0) OVER (ORDER BY b) | accepted SELECT user_id AS unit_id, ts AS event_at, LEAD(a, 1, 0) OVER (ORDER BY b) AS value FROM `acme-prod.shop.orders`
+bigquery | further005 REGEXP_EXTRACT(a, '(x)y') | accepted SELECT user_id AS unit_id, ts AS event_at, REGEXP_EXTRACT(a, '(x)y') AS value FROM `acme-prod.shop.orders`
+bigquery | further006 TIMESTAMP_TRUNC(a, DAY, 'UTC') | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_TRUNC(a, DAY, 'UTC') AS value FROM `acme-prod.shop.orders`
+bigquery | further007 DATE_TRUNC(a, DAY, 'UTC') | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, DAY, 'UTC') AS value FROM `acme-prod.shop.orders`
+bigquery | further008 PARSE_DATE('%%F', a) | accepted SELECT user_id AS unit_id, ts AS event_at, PARSE_DATE('%%F', a) AS value FROM `acme-prod.shop.orders`
+bigquery | further009 TIMESTAMP_ADD(a, INTERVAL -1 DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_ADD(a, INTERVAL -1 DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | further010 COUNT(DISTINCT IF(a > 1, b, NULL)) | accepted SELECT user_id AS unit_id, ts AS event_at, COUNT(DISTINCT IF(a > 1, b, NULL)) AS value FROM `acme-prod.shop.orders`
+bigquery | further011 JSON_VALUE(p, '$.a[0][1]') | accepted SELECT user_id AS unit_id, ts AS event_at, JSON_VALUE(p, '$.a[0][1]') AS value FROM `acme-prod.shop.orders`
+bigquery | further012 a[SAFE_OFFSET(0)] | accepted SELECT user_id AS unit_id, ts AS event_at, a[SAFE_OFFSET(0)] AS value FROM `acme-prod.shop.orders`
+bigquery | further013 PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', a, 'UTC') | accepted SELECT user_id AS unit_id, ts AS event_at, PARSE_TIMESTAMP('%F %T', a, 'UTC') AS value FROM `acme-prod.shop.orders`
+bigquery | further014 PARSE_DATE('%m/%d/%y', a) | accepted SELECT user_id AS unit_id, ts AS event_at, PARSE_DATE('%D', a) AS value FROM `acme-prod.shop.orders`
+bigquery | further015 TIMESTAMP_ADD(a, INTERVAL '-1' DAY) | accepted SELECT user_id AS unit_id, ts AS event_at, TIMESTAMP_ADD(a, INTERVAL -1 DAY) AS value FROM `acme-prod.shop.orders`
+bigquery | further016 ts - INTERVAL '3' HOUR | accepted SELECT user_id AS unit_id, ts AS event_at, ts - INTERVAL 3 HOUR AS value FROM `acme-prod.shop.orders`
+bigquery | union001 <M> UNION ALL <M> ORDER BY 1 | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` UNION ALL SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` ORDER BY 1
+bigquery | list001 EXTRACT(DATE FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(DATE FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list002 EXTRACT(YEAR FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(YEAR FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list003 EXTRACT(ISOYEAR FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(ISOYEAR FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list004 EXTRACT(QUARTER FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(QUARTER FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list005 EXTRACT(MONTH FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(MONTH FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list006 EXTRACT(WEEK FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(WEEK FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list007 EXTRACT(ISOWEEK FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(ISOWEEK FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list008 EXTRACT(DAY FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(DAY FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list009 EXTRACT(DAYOFWEEK FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(DAYOFWEEK FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list010 EXTRACT(DAYOFYEAR FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(DAYOFYEAR FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list011 EXTRACT(HOUR FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(HOUR FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list012 EXTRACT(MINUTE FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(MINUTE FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list013 EXTRACT(SECOND FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(SECOND FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list014 EXTRACT(MILLISECOND FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(MILLISECOND FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list015 EXTRACT(MICROSECOND FROM a) | accepted SELECT user_id AS unit_id, ts AS event_at, EXTRACT(MICROSECOND FROM a) AS value FROM `acme-prod.shop.orders`
+bigquery | list016 DATE_TRUNC(a, WEEK(SUNDAY)) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, WEEK) AS value FROM `acme-prod.shop.orders`
+bigquery | list017 DATE_TRUNC(a, WEEK(MONDAY)) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, WEEK(MONDAY)) AS value FROM `acme-prod.shop.orders`
+bigquery | list018 DATE_TRUNC(a, WEEK(TUESDAY)) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, WEEK(TUESDAY)) AS value FROM `acme-prod.shop.orders`
+bigquery | list019 DATE_TRUNC(a, WEEK(WEDNESDAY)) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, WEEK(WEDNESDAY)) AS value FROM `acme-prod.shop.orders`
+bigquery | list020 DATE_TRUNC(a, WEEK(THURSDAY)) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, WEEK(THURSDAY)) AS value FROM `acme-prod.shop.orders`
+bigquery | list021 DATE_TRUNC(a, WEEK(FRIDAY)) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, WEEK(FRIDAY)) AS value FROM `acme-prod.shop.orders`
+bigquery | list022 DATE_TRUNC(a, WEEK(SATURDAY)) | accepted SELECT user_id AS unit_id, ts AS event_at, DATE_TRUNC(a, WEEK(SATURDAY)) AS value FROM `acme-prod.shop.orders`
+bigquery | list023 CAST(a AS INT64) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS INT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list024 CAST(a AS INTEGER) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS INT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list025 CAST(a AS INT) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS INT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list026 CAST(a AS BIGINT) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS INT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list027 CAST(a AS SMALLINT) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS INT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list028 CAST(a AS TINYINT) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS INT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list029 CAST(a AS NUMERIC) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS NUMERIC) AS value FROM `acme-prod.shop.orders`
+bigquery | list030 CAST(a AS DECIMAL) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS NUMERIC) AS value FROM `acme-prod.shop.orders`
+bigquery | list031 CAST(a AS BIGNUMERIC) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS BIGNUMERIC) AS value FROM `acme-prod.shop.orders`
+bigquery | list032 CAST(a AS BIGDECIMAL) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS BIGNUMERIC) AS value FROM `acme-prod.shop.orders`
+bigquery | list033 CAST(a AS FLOAT64) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS FLOAT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list034 CAST(a AS FLOAT) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS FLOAT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list035 CAST(a AS DOUBLE) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS FLOAT64) AS value FROM `acme-prod.shop.orders`
+bigquery | list036 CAST(a AS STRING) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS STRING) AS value FROM `acme-prod.shop.orders`
+bigquery | list037 CAST(a AS CHAR) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS STRING) AS value FROM `acme-prod.shop.orders`
+bigquery | list038 CAST(a AS VARCHAR) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS STRING) AS value FROM `acme-prod.shop.orders`
+bigquery | list039 CAST(a AS TEXT) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS STRING) AS value FROM `acme-prod.shop.orders`
+bigquery | list040 CAST(a AS BOOL) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS BOOL) AS value FROM `acme-prod.shop.orders`
+bigquery | list041 CAST(a AS BOOLEAN) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS BOOL) AS value FROM `acme-prod.shop.orders`
+bigquery | list042 CAST(a AS DATE) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS DATE) AS value FROM `acme-prod.shop.orders`
+bigquery | list043 CAST(a AS DATETIME) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS DATETIME) AS value FROM `acme-prod.shop.orders`
+bigquery | list044 CAST(a AS TIMESTAMP) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS TIMESTAMP) AS value FROM `acme-prod.shop.orders`
+bigquery | list045 CAST(a AS JSON) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS JSON) AS value FROM `acme-prod.shop.orders`
+bigquery | list046 CAST(a AS INTERVAL) | accepted SELECT user_id AS unit_id, ts AS event_at, CAST(a AS INTERVAL) AS value FROM `acme-prod.shop.orders`
+bigquery | join001 <M> RIGHT JOIN <U> AS u ON u.id = user_id | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` RIGHT JOIN `acme-prod.shop.users` AS u ON u.id = user_id
+bigquery | join002 <M> FULL OUTER JOIN <U> AS u ON u.id = user_id | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` FULL OUTER JOIN `acme-prod.shop.users` AS u ON u.id = user_id
+bigquery | control001 <M>; | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders`
+bigquery | control002 SELECT /*+ X(t) */ user_id AS unit_id, ts AS event_at, am... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders`
+bigquery | control003 SELECT user_id AS unit_id, ts AS event_at, 'a;b -- c' AS ... | accepted SELECT user_id AS unit_id, ts AS event_at, 'a;b -- c' AS value FROM `acme-prod.shop.orders`
+bigquery | control004 SELECT user_id AS unit_id, ts AS event_at, 'caf\xe9' AS v... | accepted SELECT user_id AS unit_id, ts AS event_at, 'café' AS value FROM `acme-prod.shop.orders`
+bigquery | control005 SELECT user_id AS unit_id, ts AS event_at, '' AS value FR... | accepted SELECT user_id AS unit_id, ts AS event_at, '' AS value FROM `acme-prod.shop.orders`
+bigquery | control006 SELECT `a.b` AS unit_id, ts AS event_at, amount AS value ... | accepted SELECT `a`.`b` AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders`
+bigquery | control007 SELECT User_ID AS unit_id, ts AS event_at, amount AS valu... | accepted SELECT User_ID AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders`
+bigquery | control008 SELECT user_id AS UNIT_ID, ts AS event_at, amount AS valu... | accepted SELECT user_id AS UNIT_ID, ts AS event_at, amount AS value FROM `acme-prod.shop.orders`
+bigquery | control009 SELECT user_id AS `Unit_Id`, ts AS event_at, amount AS va... | accepted SELECT user_id AS `Unit_Id`, ts AS event_at, amount AS value FROM `acme-prod.shop.orders`
+bigquery | control010 SELECT user_id AS unit_id, ts AS event_at, ((((((((((((((... | accepted SELECT user_id AS unit_id, ts AS event_at, (((((((((((((((a))))))))))))))) AS value FROM `acme-prod.shop.orders`
+bigquery | control011 SELECT user_id AS unit_id, ts AS event_at, ((((((((((((((... | accepted SELECT user_id AS unit_id, ts AS event_at, ((((((((((((((((a)))))))))))))))) AS value FROM `acme-prod.shop.orders`
+bigquery | control012 <M> WHERE a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 A... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` WHERE a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1
+bigquery | control013 SELECT user_id AS unit_id, ts AS event_at, 'aaaaaaaaaaaaa... | accepted sha256 eb2aec4e05554b7ceaed6968a6c80132c94dddb5b14e4ea5e13a203c634cbf1c
+bigquery | control014 <M> # ; DELETE FROM t | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders`
+bigquery | control015 SELECT user_id AS unit_id, ts AS event_at, a -- b\n AS va... | accepted SELECT user_id AS unit_id, ts AS event_at, a AS value FROM `acme-prod.shop.orders`
+bigquery | control016 <M> WHERE a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 A... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` WHERE a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1
+bigquery | control017 SELECT user_id AS unit_id, ts AS event_at, JSON_VALUE(p, ... | accepted SELECT user_id AS unit_id, ts AS event_at, JSON_VALUE(p, '$.kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk') AS value FROM `acme-prod.shop.orders`
+bigquery | control018 SELECT user_id AS unit_id, ts AS event_at, `current_date`... | accepted SELECT user_id AS unit_id, ts AS event_at, `current_date` AS value FROM `acme-prod.shop.orders`
+bigquery | control019 SELECT user_id AS unit_id, ts AS event_at, index + format... | accepted SELECT user_id AS unit_id, ts AS event_at, index + format + model + session AS value FROM `acme-prod.shop.orders`
+bigquery | control020 select user_id unit_id, ts event_at, lower(amount) value,... | accepted SELECT user_id AS unit_id, ts AS event_at, lower(amount) AS value FROM `acme-prod.shop.orders` AS t WHERE t.a <> 1
+bigquery | control021 SELECT user_id AS unit_id, ts AS event_at, +a * +b AS val... | accepted SELECT user_id AS unit_id, ts AS event_at, a * b AS value FROM `acme-prod.shop.orders`
+bigquery | control022 SELECT user_id AS unit_id, ts AS event_at, COALESCE(a, +1... | accepted SELECT user_id AS unit_id, ts AS event_at, COALESCE(a, 1) - b AS value FROM `acme-prod.shop.orders`
+bigquery | control023 SELECT user_id AS unit_id, ts AS event_at, DATE '2026-01-... | accepted SELECT user_id AS unit_id, ts AS event_at, CAST('2026-01-31' AS DATE) AS value FROM `acme-prod.shop.orders`
+bigquery | control024 <M> WHERE ts >= TIMESTAMP '2026-01-31 00:00:00' AND a < N... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` WHERE ts >= CAST('2026-01-31 00:00:00' AS TIMESTAMP) AND a < CAST('1.5' AS NUMERIC)
+bigquery | control025 SELECT user_id AS unit_id, ts AS event_at, ABS(a) IS NOT ... | accepted SELECT user_id AS unit_id, ts AS event_at, NOT ABS(a) IS NULL AS value FROM `acme-prod.shop.orders`
+bigquery | control026 SELECT user_id AS unit_id, ts AS event_at, CASE WHEN a TH... | accepted SELECT user_id AS unit_id, ts AS event_at, NOT CASE WHEN a THEN b END IS NULL AND NOT c BETWEEN 1 AND 2 AS value FROM `acme-prod.shop.orders`
+bigquery | control027 <M> AS o, <U> AS u LEFT JOIN <U> AS w ON w.a = RIGHT(u.a, 2) | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` AS o CROSS JOIN `acme-prod.shop.users` AS u LEFT JOIN `acme-prod.shop.users` AS w ON w.a = RIGHT(u.a, 2)
+bigquery | control028 <M> AS o CROSS JOIN <U> AS u FULL JOIN <U> AS w ON w.a = u.a | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` AS o CROSS JOIN `acme-prod.shop.users` AS u FULL JOIN `acme-prod.shop.users` AS w ON w.a = u.a
+bigquery | control029 <M> AS o, <U> AS u UNION ALL <M> AS o FULL JOIN <U> AS u ... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` AS o CROSS JOIN `acme-prod.shop.users` AS u UNION ALL SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` AS o FULL JOIN `acme-prod.shop.users` AS u ON o.a = u.a
+bigquery | control030 SELECT user_id AS unit_id, ts AS event_at, a[OFFSET(0)] +... | accepted SELECT user_id AS unit_id, ts AS event_at, a[OFFSET(0)] + a[OFFSET(1)] + a[OFFSET(2)] + a[OFFSET(3)] AS value FROM `acme-prod.shop.orders`
+bigquery | control031 SELECT user_id AS unit_id, ts AS event_at, `index` + `for... | accepted SELECT user_id AS unit_id, ts AS event_at, `index` + `format` + `model` + `session` AS value FROM `acme-prod.shop.orders`
+bigquery | control032 SELECT user_id AS unit_id, ts AS event_at, DATE(TIMESTAMP... | accepted SELECT user_id AS unit_id, ts AS event_at, DATE(TIMESTAMP(DATE(DATETIME(a)))) AS value FROM `acme-prod.shop.orders`
+bigquery | control033 SELECT user_id AS unit_id, ts AS event_at, i.price AS val... | accepted SELECT user_id AS unit_id, ts AS event_at, i.price AS value FROM `acme-prod.shop.orders` AS o LEFT JOIN UNNEST(o.items) AS i
+bigquery | control034 SELECT user_id AS unit_id, ts AS event_at, price AS value... | accepted SELECT user_id AS unit_id, ts AS event_at, price AS value FROM `acme-prod.shop.orders` AS o CROSS JOIN UNNEST(o.items)
+bigquery | control035 SELECT user_id AS unit_id, ts AS event_at, items.price AS... | accepted SELECT user_id AS unit_id, ts AS event_at, items.price AS value FROM `acme-prod.shop.orders` AS o CROSS JOIN UNNEST(o.items) AS items
+bigquery | control036 <M> AS o INNER JOIN <U> AS u ON u.a = o.a LEFT JOIN <U> A... | accepted SELECT user_id AS unit_id, ts AS event_at, amount AS value FROM `acme-prod.shop.orders` AS o INNER JOIN `acme-prod.shop.users` AS u ON u.a = o.a LEFT JOIN `acme-prod.shop.users` AS w USING (a)
+bigquery | control037 SELECT user_id AS unit_id, DATE_TRUNC(DATE(ts), WEEK) AS ... | accepted SELECT user_id AS unit_id, DATE_TRUNC(DATE(ts), WEEK) AS event_at, SUM(amount) AS value FROM `acme-prod.shop.orders` GROUP BY 1, 2 ORDER BY 2
+bigquery | control038 SELECT user_id AS unit_id, DATE_TRUNC(DATE(ts), WEEK) AS ... | accepted SELECT user_id AS unit_id, DATE_TRUNC(DATE(ts), WEEK) AS event_at, SUM(amount) AS value FROM `acme-prod.shop.orders` GROUP BY unit_id, event_at ORDER BY event_at
+bigquery | control039 SELECT user_id AS unit_id, DATE_TRUNC(DATE(ts), WEEK) AS ... | accepted SELECT user_id AS unit_id, DATE_TRUNC(DATE(ts), WEEK) AS event_at, SUM(amount) AS value FROM `acme-prod.shop.orders` GROUP BY user_id, DATE_TRUNC(DATE(ts), WEEK)
+bigquery | refused001 {{ ref('x') }} | refused template_not_allowed None line 1
+bigquery | refused002 ${x} | refused template_not_allowed None line 1
+bigquery | refused003 ? | refused parameter_not_allowed Placeholder line None
+bigquery | refused004 :other | refused parameter_not_allowed Placeholder line None
+bigquery | refused005 @x | refused parameter_not_allowed Parameter line None
+bigquery | refused006 @@x | refused parameter_not_allowed Parameter line None
+bigquery | refused007 CAST(a AS evil) | refused not_parsed None line None
+bigquery | refused008 :1 | refused not_parsed None line None
+bigquery | refused009 %(x)s | refused not_parsed None line None
+bigquery | refused010 'it''s' | refused not_parsed None line None
+bigquery | refused011 $$a'b$$ | refused not_parsed tokens line None
+bigquery | refused012 X'1F' | refused not_parsed None line None
+bigquery | refused013 'a\u200bb' | refused character_not_allowed None line None
+bigquery | refused014 'a\u2028b' | refused character_not_allowed None line None
+bigquery | refused015 'a\ud800b' | refused character_not_allowed None line None
+bigquery | refused016 SUM(a LIMIT 3) | refused row_limit Limit line 1
+bigquery | refused017 (((((((((((((((((a))))))))))))))))) | refused too_nested
+bigquery | refused018 NOT NOT NOT NOT NOT NOT NOT NOT NOT NOT NOT NOT NOT NOT N... | refused too_nested
+bigquery | refused019 - - - - - - - - - - - - - - - - - - - - - - - - - - - - -... | refused too_nested
+bigquery | refused020 (((((((((((((((((((((((((((((((((((((((((((((((((((((((((... | refused too_nested
+bigquery | refused021 a + a + a + a + a + a + a + a + a + a + a + a + a + a + a... | refused too_nested
+bigquery | refused022 CASE WHEN a THEN CASE WHEN a THEN CASE WHEN a THEN CASE W... | refused too_nested
+bigquery | refused023 'say "hi"' | refused literal_not_allowed None line 1
+bigquery | refused024 'a`b' | refused literal_not_allowed None line 1
+bigquery | refused025 'a\\b' | refused literal_not_allowed None line 1
+bigquery | refused026 'a\\' ; DELETE FROM t --' | refused literal_not_allowed None line 1
+bigquery | refused027 'a\tb' | refused literal_not_allowed None line 1
+bigquery | refused028 N'ab' | refused literal_not_allowed National line None
+bigquery | refused029 E'a\\'b' | refused literal_not_allowed None line 1
+bigquery | refused030 r'ab' | refused literal_not_allowed RawString line None
+bigquery | refused031 b'ab' | refused literal_not_allowed ByteString line None
+bigquery | refused032 U&'\\0041' | refused literal_not_allowed None line 1
+bigquery | refused033 REGEXP_EXTRACT(a, r'(\\d+)') | refused literal_not_allowed RawString line None
+bigquery | refused034 JSON_VALUE(a, '$."x y"') | refused literal_not_allowed None line 1
+bigquery | refused035 JSON_VALUE(p, '$["a"]') | refused literal_not_allowed None line 1
+bigquery | refused036 'a\\x41' | refused literal_not_allowed None line 1
+bigquery | refused037 ':window_start' | refused literal_not_allowed None line 1
+bigquery | refused038 'x :WINDOW_END' | refused literal_not_allowed None line 1
+bigquery | refused039 JSON_VALUE(p, '$.a-b') | refused literal_not_allowed JSONPathKey line None
+bigquery | refused040 JSON_VALUE(p, '$.kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk... | refused literal_not_allowed JSONPathKey line None
+bigquery | refused041 JSON_VALUE(p, '$.caf\xe9') | refused literal_not_allowed JSONPathKey line None
+bigquery | refused042 1e1000 | refused literal_not_allowed number line None
+bigquery | refused043 $1 | refused identifier_not_allowed Identifier line 1
+bigquery | refused044 $$ab$$ | refused identifier_not_allowed Identifier line 1
+bigquery | refused045 1 AS extra, amount | refused output_columns names line None
+bigquery | refused046 2 AS event_at, amount | refused output_columns names line None
+bigquery | refused047 evil(amount) | refused function_not_allowed Anonymous line 1
+bigquery | refused048 evil(a, b) | refused function_not_allowed Anonymous line 1
+bigquery | refused049 evil.lower(amount) | refused function_not_allowed qualified line 1
+bigquery | refused050 CURRENT_TIMESTAMP | refused function_not_allowed CurrentTimestamp line None
+bigquery | refused051 current_user | refused function_not_allowed CurrentUser line None
+bigquery | refused052 current_role | refused function_not_allowed keyword line 1
+bigquery | refused053 CURRENT_DATE | refused function_not_allowed CurrentDate line None
+bigquery | refused054 REPEAT(a,9) | refused function_not_allowed Repeat line 1
+bigquery | refused055 RANDOM() | refused function_not_allowed Rand line None
+bigquery | refused056 PG_SLEEP(1) | refused function_not_allowed Anonymous line None
+bigquery | refused057 ARRAY_AGG(a) | refused function_not_allowed ArrayAgg line 1
+bigquery | refused058 MD5(a) | refused function_not_allowed MD5Digest line 1
+bigquery | refused059 SYSTEM$CANCEL_ALL_QUERIES(1) | refused function_not_allowed Anonymous line None
+bigquery | refused060 a COLLATE 'x' | refused function_not_allowed Collate line 1
+bigquery | refused061 `p.d.f`(a) | refused function_not_allowed Anonymous line 1
+bigquery | refused062 SAFE.SUBSTR(a,1) | refused function_not_allowed SafeFunc line 1
+bigquery | refused063 SAFE.PARSE_DATE('%F', a) | refused function_not_allowed SafeFunc line 1
+bigquery | refused064 NET.HOST(a) | refused function_not_allowed NetFunc line 1
+bigquery | refused065 KEYS.NEW_KEYSET('x') | refused function_not_allowed qualified line 1
+bigquery | refused066 ARRAY(SELECT 1) | refused function_not_allowed Array line None
+bigquery | refused067 UNNEST(b) | refused function_not_allowed Unnest line 1
+bigquery | refused068 ANY_VALUE(a).b | refused function_not_allowed AnyValue line 1
+bigquery | refused069 COUNT(a, b) | refused function_not_allowed Count.expressions line 1
+bigquery | refused070 MIN(a, b) | refused function_not_allowed Min.expressions line 1
+bigquery | refused071 MAX(a, 3) | refused function_not_allowed Max.expressions line 1
+bigquery | refused072 ROUND(a, 2, 'ROUND_HALF_EVEN') | refused function_not_allowed Round.truncate line 1
+bigquery | refused073 REGEXP_CONTAINS(a, 'x', 'i') | refused function_not_allowed RegexpLike.flag line 1
+bigquery | refused074 REGEXP_EXTRACT(a, 'x', 2) | refused function_not_allowed RegexpExtract.position line 1
+bigquery | refused075 STRPOS(a, 'x', 2) | refused function_not_allowed StrPosition.position line 1
+bigquery | refused076 JSON_VALUE(p, b) | refused function_not_allowed JSONExtractScalar.expression line 1
+bigquery | refused077 JSON_VALUE(p, '$[a]') | refused function_not_allowed JSONExtractScalar.expression line 1
+bigquery | refused078 ARRAY_LENGTH(a, 1) | refused function_not_allowed ArraySize.expression line 1
+bigquery | refused079 CAST(a AS STRING FORMAT 'YYYY') | refused function_not_allowed Cast.format line 1
+bigquery | refused080 SAFE_CAST(a AS DATE FORMAT 'YYYY') | refused function_not_allowed StrToDate.safe line 1
+bigquery | refused081 LEFT(a, 2, 3) | refused function_not_allowed Left.negative_length_returns_empty line 1
+bigquery | refused082 RANK(a) OVER (ORDER BY a) | refused function_not_allowed Rank.expressions line 1
+bigquery | refused083 IEEE_DIVIDE(a) | refused function_not_allowed Anonymous line 1
+bigquery | refused084 IEEE_DIVIDE(DISTINCT a, b) | refused function_not_allowed Anonymous line 1
+bigquery | refused085 APPROX_COUNT_DISTINCT(a, 2) | refused function_not_allowed ApproxDistinct.accuracy line 1
+bigquery | refused086 DATE_TRUNC(ts, 'DAY), SESSION_USER(), (1') | refused construct_not_allowed date_part line 1
+bigquery | refused087 DATE_TRUNC(ts, 'DAY) + ABS((1') | refused construct_not_allowed date_part line 1
+bigquery | refused088 JSON_VALUE(p,'$.items[*].a') | refused construct_not_allowed JSONPathWildcard line None
+bigquery | refused089 a LIKE 'x' ESCAPE '!' | refused construct_not_allowed Escape line 1
+bigquery | refused090 a IN UNNEST(b) | refused construct_not_allowed In.unnest line 1
+bigquery | refused091 ANY_VALUE(a HAVING MAX b) | refused construct_not_allowed HavingMax line 1
+bigquery | refused092 COUNT(DISTINCT a IGNORE NULLS) | refused construct_not_allowed IgnoreNulls line 1
+bigquery | refused093 a IS TRUE | refused construct_not_allowed Is line 1
+bigquery | refused094 a IS NOT TRUE | refused construct_not_allowed Is line 1
+bigquery | refused095 CAST(a AS BYTES) | refused construct_not_allowed DataType line None
+bigquery | refused096 CAST(a AS GEOGRAPHY) | refused construct_not_allowed DataType line None
+bigquery | refused097 CAST(a AS TIME) | refused construct_not_allowed DataType line None
+bigquery | refused098 a[OFFSET(0)].* | refused construct_not_allowed Dot line 1
+bigquery | refused099 TIMESTAMP_ADD(a, INTERVAL 1 FORTNIGHT) | refused construct_not_allowed date_part line 1
+bigquery | refused100 DATE_TRUNC(a, FORTNIGHT) | refused construct_not_allowed date_part line 1
+bigquery | refused101 ts + INTERVAL 1.5 DAY | refused construct_not_allowed interval line None
+bigquery | refused102 TIMESTAMP_ADD(ts, INTERVAL 1.5 DAY) | refused construct_not_allowed interval line 1
+bigquery | refused103 TIMESTAMP_SUB(ts, INTERVAL 1.5 DAY) | refused construct_not_allowed interval line 1
+bigquery | refused104 DATE_ADD(d, INTERVAL 1.5 DAY) | refused construct_not_allowed interval line 1
+bigquery | refused105 DATE_SUB(d, INTERVAL 1.5 DAY) | refused construct_not_allowed interval line 1
+bigquery | refused106 COALESCE(x -> x, a) | refused construct_not_allowed Lambda line 1
+bigquery | refused107 CAST(a AS NUMERIC(10, 2)) | refused not_stable l_paren line 1
+bigquery | refused108 10 + CAST(a AS NUMERIC(10, 2)) + 2 | refused not_stable l_paren line 1
+bigquery | refused109 CAST(a AS STRING(20)) | refused not_stable l_paren line 1
+bigquery | refused110 LENGTH(a, b) | refused not_stable comma line 1
+bigquery | refused111 LENGTH(a, TRUE) | refused not_stable comma line 1
+bigquery | refused112 SPLIT(a, ',', b) | refused not_stable comma line 1
+bigquery | refused113 JSON_VALUE(p, '$.b', '$.c') | refused not_stable comma line 1
+bigquery | refused114 JSON_VALUE(p, 'a.b') | refused not_stable string line 1
+bigquery | refused115 JSON_VALUE(p, '$ .a') | refused not_stable string line 1
+bigquery | refused116 JSON_VALUE(p) | refused not_stable r_paren line 1
+bigquery | refused117 DATE_TRUNC(a, 'DAY') | refused not_stable string line 1
+bigquery | refused118 PARSE_DATE('%x', a) | refused not_stable string line 1
+bigquery | refused119 PARSE_DATE('%%Y-%m-%d', a) | refused not_stable string line 1
+bigquery | refused120 CAST(a AS DATE FORMAT 'YYYY') | refused not_stable var line 1
+bigquery | refused121 ts - INTERVAL '1 day' | refused not_stable string line 1
+bigquery | refused122 TIMESTAMP_ADD(a, INTERVAL 07 DAY) | refused not_stable number line 1
+bigquery | refused123 a % 2 | refused not_stable var line 1
+bigquery | refused124 .5 * a | refused not_stable dot line 1
+bigquery | refused125 'a' 'b' | refused not_stable string line 1
+bigquery | refused126 TIMESTAMP_TRUNC(ts, M) | refused not_stable var line 1
+bigquery | refused127 TIMESTAMP_ADD(ts, INTERVAL 1 M) | refused not_stable var line 1
+bigquery | refused128 TIMESTAMP_ADD(ts, INTERVAL '1') | refused not_stable r_paren line 1
+bigquery | refused129 IF(a > 1, , b) | refused not_stable comma line 1
+bigquery | refused130 DATE_DIFF(a, , DAY) | refused not_stable comma line 1
+bigquery | refused131 IF a THEN 1 ELSE 2 END | refused not_stable var line 1
+bigquery | refused132 if + 1 | refused not_stable var line 1
+bigquery | refused133 FLOOR(b / 10 * 10 | refused not_stable var line 1
+bigquery | refused134 a NOT NULL | refused not_stable null line 1
+bigquery | refused135 SUM(a) OVER (PARTITION BY ORDER BY ts) | refused not_stable partition_by line 1
+bigquery | refused136 CASE WHEN q = 1 b END | refused not_stable var line 1
+bigquery | refused137 a == 1 | refused not_stable eq line 1
+bigquery | refused138 TIMESTAMP_ADD(a, INTERVAL 1 WEEK(MONDAY)) | refused not_stable l_paren line 1
+bigquery | refused139 SPLIT(a) | refused not_stable r_paren line 1
+bigquery | refused140 WEEK(SUNDAY) | refused not_stable tree line None
+bigquery | refused141 a NOT IN (1) = b | refused not_stable tree line None
+bigquery | refused142  | refused empty None line None
+bigquery | refused143   | refused empty None line None
+bigquery | refused144 -- c | refused empty None line None
+bigquery | refused145 ; | refused empty None line None
+bigquery | refused146 <M>                                                      ... | refused too_long None line None
+bigquery | refused147 <M>;; | refused not_one_statement None line 1
+bigquery | refused148 ;<M> | refused not_one_statement None line 1
+bigquery | refused149 <M>; -- c | refused not_one_statement None line 1
+bigquery | refused150 <M>;\n;\n | refused not_one_statement None line 1
+bigquery | refused151 <M>; DELETE FROM t | refused not_one_statement None line 1
+bigquery | refused152 DECLARE x INT64; <M> | refused not_one_statement None line 1
+bigquery | refused153 BEGIN SELECT 1; END | refused not_one_statement None line 1
+bigquery | refused154 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused template_not_allowed None line 1
+bigquery | refused155 DELETE FROM shop.orders | refused not_a_select None line 1
+bigquery | refused156 INSERT INTO shop.t SELECT 1 AS a | refused not_a_select None line 1
+bigquery | refused157 DROP TABLE shop.t | refused not_a_select None line 1
+bigquery | refused158 GRANT SELECT ON shop.t TO x | refused not_a_select None line 1
+bigquery | refused159 SET x = 1 | refused not_a_select None line 1
+bigquery | refused160 CALL p() | refused not_a_select None line 1
+bigquery | refused161 TRUNCATE TABLE shop.t | refused not_a_select None line 1
+bigquery | refused162 COPY shop.t FROM 's3://x' | refused not_a_select None line 1
+bigquery | refused163 EXPLAIN <M> | refused not_a_select None line 1
+bigquery | refused164 SHOW TABLES | refused not_a_select None line 1
+bigquery | refused165 MERGE INTO shop.t USING shop.u ON a=b WHEN MATCHED THEN D... | refused not_a_select None line 1
+bigquery | refused166 EXPORT DATA OPTIONS(uri='gs://x') AS <M> | refused not_a_select None line 1
+bigquery | refused167 FROM <T> |> SELECT user_id AS unit_id, ts AS event_at, am... | refused not_a_select None line 1
+bigquery | refused168 (<M>) | refused not_a_select Subquery line None
+bigquery | refused169 <M> SETTINGS max_threads = 1 | refused not_parsed None line None
+bigquery | refused170 <M> FORMAT JSON | refused not_parsed None line None
+bigquery | refused171 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused not_parsed None line None
+bigquery | refused172 <M> WHERE a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 A... | refused too_nested
+bigquery | refused173 <M> WHERE a = 1 AND a = 1 AND a = 1 AND a = 1 AND a = 1 A... | refused too_nested
+bigquery | refused174 <M> LIMIT 10 | refused row_limit Select line 1
+bigquery | refused175 <M> LIMIT 10 OFFSET 5 | refused row_limit Select line 1
+bigquery | refused176 <M> FETCH FIRST 5 ROWS ONLY | refused row_limit Select line 1
+bigquery | refused177 <M> FOR UPDATE | refused construct_not_allowed Select.locks line 1
+bigquery | refused178 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused construct_not_allowed Select.into line 1
+bigquery | refused179 WITH x AS (DELETE FROM shop.orders RETURNING user_id) <M> | refused construct_not_allowed Delete line 1
+bigquery | refused180 WITH RECURSIVE x AS (SELECT 1 AS a) <M> | refused construct_not_allowed With.recursive line 1
+bigquery | refused181 <M> TABLESAMPLE BERNOULLI (10) | refused construct_not_allowed Table.sample line 1
+bigquery | refused182 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused construct_not_allowed Values line None
+bigquery | refused183 <M> NATURAL JOIN <T> | refused construct_not_allowed Join.method line 1
+bigquery | refused184 <M> LEFT SEMI JOIN <T> AS u ON u.a = b | refused construct_not_allowed Join.kind line 1
+bigquery | refused185 <M> LEFT ANTI JOIN <T> AS u ON u.a = b | refused construct_not_allowed Join.kind line 1
+bigquery | refused186 <M> STRAIGHT_JOIN <T> AS u ON u.a = b | refused construct_not_allowed Join.kind line 1
+bigquery | refused187 SELECT o.a AS unit_id, o.b AS event_at, c AS value FROM <... | refused construct_not_allowed TableAlias.columns line None
+bigquery | refused188 <M> FOR SYSTEM_TIME AS OF TIMESTAMP '2020-01-01' | refused construct_not_allowed Table.version line 1
+bigquery | refused189 <M> FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() | refused construct_not_allowed Table.version line 1
+bigquery | refused190 SELECT AS STRUCT user_id AS unit_id, ts AS event_at, amou... | refused construct_not_allowed Select.kind line 1
+bigquery | refused191 SELECT user_id AS unit_id, ts AS event_at, amount / 100 A... | refused construct_not_allowed pipe line 1
+bigquery | refused192 SELECT user_id AS unit_id, ts AS event_at, SUM(amount) AS... | refused construct_not_allowed pipe line 1
+bigquery | refused193 <M> |> DISTINCT | refused construct_not_allowed pipe line 1
+bigquery | refused194 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused construct_not_allowed pipe line 1
+bigquery | refused195 <M> |> JOIN <U> AS u USING (user_id) | refused construct_not_allowed pipe line 1
+bigquery | refused196 <M> |> ORDER BY ts | refused construct_not_allowed pipe line 1
+bigquery | refused197 WITH c AS (SELECT * FROM <T> |> WHERE amount > 5) SELECT ... | refused construct_not_allowed pipe line 1
+bigquery | refused198 <M> AS o JOIN <U> AS u | refused construct_not_allowed join_condition line 1
+bigquery | refused199 <M> AS o JOIN <U> AS u WHERE u.on = 1 | refused construct_not_allowed join_condition line 1
+bigquery | refused200 <M> AS o JOIN <U> AS u, <T> AS t ON t.a = o.a | refused construct_not_allowed Table.joins line 1
+bigquery | refused201 <M> AS o LEFT JOIN <U> AS u | refused construct_not_allowed join_condition line 1
+bigquery | refused202 <M> AS o JOIN <U> AS u JOIN <U> AS w ON w.a = u.a ON u.a ... | refused construct_not_allowed Table.joins line 1
+bigquery | refused203 <M> AS o JOIN UNNEST(o.items) AS i | refused construct_not_allowed join_condition line 1
+bigquery | refused204 <M> AS o LEFT JOIN o.items AS i | refused construct_not_allowed array_alias line 1
+bigquery | refused205 SELECT user_id AS unit_id, ts AS event_at, (SELECT MAX(u.... | refused construct_not_allowed join_condition line 1
+bigquery | refused206 SELECT user_id AS unit_id, ts AS event_at, COUNT(items) A... | refused construct_not_allowed array_alias line 1
+bigquery | refused207 SELECT user_id AS unit_id, ts AS event_at, items.price AS... | refused construct_not_allowed array_alias line 1
+bigquery | refused208 SELECT user_id AS unit_id, ts AS event_at, i.price AS val... | refused construct_not_allowed array_alias line 1
+bigquery | refused209 SELECT user_id AS unit_id, ts AS event_at, items.price AS... | refused construct_not_allowed array_alias line 1
+bigquery | refused210 <M> START WITH a = 1 CONNECT BY a = b | refused construct_not_allowed Select.connect line 1
+bigquery | refused211 <M> CONNECT BY PRIOR a = b | refused construct_not_allowed Select.connect line 1
+bigquery | refused212 SELECT user_id AS unit_id, DATE_TRUNC(DATE(ts), WEEK) AS ... | refused not_stable group_order line 1
+bigquery | refused213 SELECT user_id AS unit_id, DATE_TRUNC(DATE(ts), WEEK) AS ... | refused not_stable group_order line 1
+bigquery | refused214 <M> WHERE a BETWEEN 1 10 AND active | refused not_stable number line 1
+bigquery | refused215 <M> AS t JOIN <U> AS u USING (t.user_id) | refused not_stable var line 1
+bigquery | refused216 <M> AS a, <U> AS b FULL JOIN <T> AS c ON a.x = c.x | refused not_stable comma line 1
+bigquery | refused217 <M> AS a, (SELECT 1 AS x) AS b RIGHT OUTER JOIN <T> AS c ... | refused not_stable comma line 1
+bigquery | refused218 <M> AS cross JOIN <U> AS u | refused not_stable cross line 1
+bigquery | refused219 WITH c(a) AS (SELECT user_id FROM <T>) SELECT a AS unit_i... | refused not_stable l_paren line 1
+bigquery | refused220 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused function_not_allowed Unnest line 1
+bigquery | refused221 <M> AS o, UNNEST(o.items) AS i WITH OFFSET AS n | refused function_not_allowed Unnest.offset line 1
+bigquery | refused222 SELECT user_id AS unit_id, ts AS event_at, i AS value FRO... | refused function_not_allowed Unnest.offset line 1
+bigquery | refused223 SELECT user_id AS unit_id, ts AS event_at, i AS value FRO... | refused function_not_allowed Unnest line 1
+bigquery | refused224 SELECT `a b` AS unit_id, ts AS event_at, amount AS value ... | refused identifier_not_allowed Identifier line 1
+bigquery | refused225 SELECT `a\\`b` AS unit_id, ts AS event_at, amount AS valu... | refused identifier_not_allowed Identifier line 1
+bigquery | refused226 SELECT `a\\b` AS unit_id, ts AS event_at, amount AS value... | refused identifier_not_allowed Identifier line 1
+bigquery | refused227 SELECT `caf\xe9` AS unit_id, ts AS event_at, amount AS va... | refused identifier_not_allowed Identifier line 1
+bigquery | refused228 SELECT `1a` AS unit_id, ts AS event_at, amount AS value F... | refused identifier_not_allowed Identifier line 1
+bigquery | refused229 SELECT `a;b` AS unit_id, ts AS event_at, amount AS value ... | refused identifier_not_allowed Identifier line 1
+bigquery | refused230 WITH `a b` AS (SELECT * FROM <T>) SELECT user_id AS unit_... | refused identifier_not_allowed Identifier line 1
+bigquery | refused231 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused table_not_allowed Table line 1
+bigquery | refused232 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused table_not_allowed Table line 1
+bigquery | refused233 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused table_not_allowed Table line 1
+bigquery | refused234 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused table_not_allowed Table line 1
+bigquery | refused235 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused table_not_allowed Table line 1
+bigquery | refused236 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused table_not_allowed Table line 1
+bigquery | refused237 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused table_not_allowed Table line None
+bigquery | refused238 SELECT user_id AS unit_id, ts AS event_at, amount AS valu... | refused table_not_allowed Table line 1
+bigquery | refused239 SELECT 1 AS unit_id, 2 AS event_at, 3 AS value | refused table_not_allowed no_table line None
+bigquery | refused240 SELECT user_id AS unit_id, ts AS event_at, (SELECT COUNT(... | refused table_not_allowed Table line 1
+bigquery | refused241 WITH x AS (SELECT * FROM pg_user), pg_user AS (SELECT * F... | refused table_not_allowed Table line 1
+bigquery | refused242 WITH pg_user AS (SELECT * FROM pg_user) SELECT user_id AS... | refused table_not_allowed Table line 1
+bigquery | refused243 WITH `PG_USER` AS (SELECT * FROM <T>) SELECT user_id AS u... | refused table_not_allowed Table line 1
+bigquery | refused244 WITH c AS (SELECT * FROM <T>) SELECT c.user_id AS unit_id... | refused table_not_allowed Table line 1
+bigquery | refused245 (WITH c AS (SELECT * FROM <T>) SELECT user_id AS unit_id,... | refused table_not_allowed Table line 1
+bigquery | refused246 WITH c AS (SELECT * FROM <T>) SELECT user_id AS unit_id, ... | refused table_not_allowed Table line 1
+bigquery | refused247 WITH c AS (SELECT * FROM <T>) SELECT user_id AS unit_id, ... | refused table_not_allowed Table line 1
+bigquery | refused248 WITH x AS (SELECT * FROM <T>) SELECT user_id AS unit_id, ... | refused table_not_allowed CTE line None
+bigquery | refused249 WITH x AS (SELECT * FROM <T>) SELECT user_id AS unit_id, ... | refused table_not_allowed CTE line None
+bigquery | refused250 SELECT o.user_id AS unit_id, o.ts AS event_at, (SELECT MA... | refused table_not_allowed alias line 1
+bigquery | refused251 SELECT user_id AS unit_id, ts AS event_at, (SELECT MAX(pr... | refused table_not_allowed alias line 1
+bigquery | refused252 SELECT user_id AS unit_id, ts AS event_at, (SELECT MAX(pr... | refused table_not_allowed alias line 1
+bigquery | refused253 SELECT user_id AS unit_id, ts AS event_at, 1 AS value FRO... | refused table_not_allowed alias line 1
+bigquery | refused254 SELECT user_id AS unit_id, ts AS event_at, 1 AS value FRO... | refused table_not_allowed alias line 1
+bigquery | refused255 SELECT * FROM <T> | refused output_columns unnamed line None
+bigquery | refused256 SELECT user_id AS unit_id, ts AS event_at, amount AS val ... | refused output_columns names line None
+bigquery | refused257 SELECT user_id AS unit_id, ts, amount AS value FROM <T> | refused output_columns names line None
+bigquery | refused258 <M> UNION ALL SELECT ts AS event_at, user_id AS unit_id, ... | refused output_columns names line None
+bigquery | refused259 <M> UNION ALL SELECT user_id, ts, 1 FROM <T> | refused output_columns unnamed line None

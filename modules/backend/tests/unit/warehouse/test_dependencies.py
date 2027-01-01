@@ -82,13 +82,16 @@ def test_no_application_module_imports_duckdb():
 
 
 def test_sqlglot_is_imported_only_by_the_builder_and_only_guarded():
-    uses = [
+    uses = sorted(
         (str(path.relative_to(ROOT)), guarded)
         for path in MODULES_APP.rglob("*.py")
         for module, guarded in _imports(path)
         if module.split(".")[0] == "sqlglot"
-    ]
+    )
     assert uses == [
+        ("modules/backend/app/core/warehouse_sql_gate.py", True),
+        ("modules/backend/app/core/warehouse_sql_gate.py", True),
+        ("modules/backend/app/core/warehouse_sql_gate.py", True),
         ("modules/backend/app/services/warehouse_query_builder.py", True),
         ("modules/backend/app/services/warehouse_query_builder.py", True),
     ]

@@ -161,6 +161,7 @@ modules/backend/tests/integration/api/test_rbac_api.py
 # `warehouse_sources` and `warehouse_analysis_runs` tables, the command that
 # re-encrypts stored credentials under a new key, and the per-connection
 # daily run count.
+# The check of a metric's SQL, which nothing calls yet.
 # The analysis query builder: the identifier and literal gate, the
 # per-dialect statements, the result checks and the request schemas; the
 # runner, which admits, runs and records analyses and previews. The query
@@ -177,6 +178,11 @@ modules/backend/tests/unit/models/test_warehouse_models.py
 modules/backend/tests/unit/services/test_warehouse_run_accounting.py
 modules/backend/tests/unit/test_rotate_warehouse_credentials.py
 modules/backend/app/core/warehouse_identifiers.py
+modules/backend/app/core/warehouse_sql_allowlist.py
+modules/backend/app/core/warehouse_sql_check.py
+modules/backend/app/core/warehouse_sql_child.py
+modules/backend/app/core/warehouse_sql_gate.py
+modules/backend/app/core/warehouse_sql_types.py
 modules/backend/app/services/warehouse_query_builder.py
 modules/backend/app/services/warehouse_sufficient_stats.py
 modules/backend/app/schemas/warehouse_sources.py

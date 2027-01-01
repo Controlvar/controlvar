@@ -248,6 +248,10 @@ by = [
 ]
 
 [[unit]]
+text = "Metrics written in SQL are planned and in no release yet: with them, each API worker can use up to 384 MB more while it checks SQL."
+by = ["test:modules/backend/tests/unit/warehouse/test_sql_check.py::test_the_child_limits_its_memory"]
+
+[[unit]]
 text = "AUTH_PROVIDER=cognito switches authentication to Amazon Cognito; the compose file passes COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID and COGNITO_DOMAIN from .env to the api service, empty by default, and AWS_REGION, us-west-2 by default."
 by = [
     "test:backend/tests/unit/api/test_local_auth.py::TestGetCurrentUserLocal::test_cognito_provider_still_uses_cognito",

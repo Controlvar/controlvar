@@ -107,7 +107,9 @@ POSTGRES_PASSWORD=<random>
 
 Other useful knobs: `POSTGRES_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`,
 `FRONTEND_HOST_PORT` when a port is taken; `SEED`; `LOG_FORMAT=json`; `METRICS_TOKEN` to
-require a token on `/metrics`; `WEB_CONCURRENCY` for more uvicorn workers. `AUTH_PROVIDER=cognito`
+require a token on `/metrics`; `WEB_CONCURRENCY` for more uvicorn workers.
+Metrics written in SQL are planned and in no release yet: with them, each API worker can use up
+to 384 MB more while it checks SQL. `AUTH_PROVIDER=cognito`
 switches authentication to Amazon Cognito; the compose file passes `COGNITO_USER_POOL_ID`,
 `COGNITO_CLIENT_ID` and `COGNITO_DOMAIN` from `.env` to the `api` service, empty by default,
 and `AWS_REGION`, `us-west-2` by default. Add the AWS credentials to the `api` service's

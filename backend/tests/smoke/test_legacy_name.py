@@ -36,7 +36,7 @@ OLD = "experi" + "mently"
 #: The reviewed size of the keep-list. A new entry is a reviewed change, so it
 #: moves these numbers in the same pull request.
 ENTRIES = 605
-KEPT = 1286
+KEPT = 1287
 EXCLUDES = [
     "CHANGELOG.md",
     "backend/tests/unit/infrastructure/fixtures/branch_protection/live_main_2026-10-01.json",
