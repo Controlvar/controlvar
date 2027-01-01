@@ -10,9 +10,9 @@ import axe from 'axe-core';
 // render is mounted the way Next mounts the page (#369).
 import { APP_ROOT_ID, renderInAppRoot as render } from '@/tests/helpers/renderInAppRoot';
 import { ModulesProvider } from '@/contexts/ModulesContext';
-import type { UserMe } from '@/services/api';
+import { ApiError, type UserMe } from '@/services/api';
 import ConnectionPage from '@modules/pages/warehouse/connections/[id]';
-import { warehouseService } from '@modules/services/warehouse';
+import { type Connection, warehouseService } from '@modules/services/warehouse';
 import { shapeErrors } from '@/tests/helpers/openapiShape';
 import { DATABRICKS_TEST_COST_NOTE } from '@modules/components/warehouse/common';
 import { DATABRICKS_SAVED_TOGETHER } from '@modules/components/warehouse/validation';
@@ -193,6 +193,58 @@ describe('Snowflake keys', () => {
       expect(screen.getByTestId('warehouse-connection-test-result')).toHaveTextContent('The new key is now in use.'),
     );
     expect(screen.queryByTestId('warehouse-key-statement')).not.toBeInTheDocument();
+  });
+
+  describe('a test that fails while the page shows a new key', () => {
+    const message = 'The connection changed while it was being tested. Test it again.';
+    const changed = new ApiError({ status: 409, detail: { code: 'connection_changed', message } });
+
+    async function testWithKeyShown(failure: Error, reload?: Promise<Connection>) {
+      svc.getConnection.mockResolvedValueOnce(snowflakeConnection());
+      if (reload) svc.getConnection.mockReturnValueOnce(reload);
+      svc.regenerateKey.mockResolvedValue({
+        ...snowflakeConnection({ credentials_status: 'pending_key', pending_public_key_fingerprint: 'SHA256:new=' }),
+        public_key: { public_key: 'MIIBnew', public_key_fingerprint: 'SHA256:new=', statement: 'ALTER USER …;' },
+      });
+      svc.testConnection.mockRejectedValue(failure);
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'Generate a new key' }));
+      await screen.findByTestId('warehouse-key-statement');
+      fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    }
+
+    it('shows the connection as it is now if someone else changed it, and Edit starts from it', async () => {
+      const now = snowflakeConnection({ name: 'Snow 2', credentials_status: 'pending_key', pending_public_key_fingerprint: 'SHA256:newer=' });
+      svc.updateConnection.mockResolvedValue(now);
+      await testWithKeyShown(changed, Promise.resolve(now));
+      const result = screen.getByTestId('warehouse-connection-test-result');
+      await waitFor(() => expect(result).toHaveTextContent(`Test failed: ${message}`));
+      expect(result).toHaveFocus();
+      expect(screen.getByTestId('warehouse-connection-details')).toHaveTextContent('SHA256:newer=');
+      expect(screen.queryByTestId('warehouse-key-statement')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(svc.updateConnection).toHaveBeenCalledTimes(1));
+      expect(svc.updateConnection.mock.calls[0][1]).toMatchObject({ name: 'Snow 2' });
+    });
+
+    it('does not offer a changed connection for editing when it cannot be loaded again', async () => {
+      const gone = Promise.reject(apiError(404, 'not_found', 'Warehouse connection not found.'));
+      gone.catch(() => undefined);
+      await testWithKeyShown(changed, gone);
+      expect(await screen.findByTestId('warehouse-load-error')).toHaveTextContent('Warehouse connection not found.');
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the key statement after any other failure', async () => {
+      await testWithKeyShown(apiError(502, 'auth_failed', 'The warehouse refused the sign-in.'));
+      await waitFor(() =>
+        expect(screen.getByTestId('warehouse-connection-test-result')).toHaveTextContent('The warehouse refused the sign-in.'),
+      );
+      expect(screen.getByTestId('warehouse-key-statement')).toBeInTheDocument();
+      expect(svc.getConnection).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

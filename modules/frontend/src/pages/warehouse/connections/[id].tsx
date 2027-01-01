@@ -8,6 +8,7 @@ import { useRouter } from 'next/router';
 import { withModule } from '@/components/ModuleNotice';
 import { PageTitle } from '@/components/PageTitle';
 import { useAuth } from '@/contexts/AuthContext';
+import { isApiError } from '@/services/api';
 import {
   Connection,
   ConnectionCreated,
@@ -127,6 +128,16 @@ function ConnectionPage() {
         setConnection(await warehouseService.getConnection(connection.id));
       }
     } catch (err) {
+      if (isApiError(err) && err.code === 'connection_changed') {
+        // Show the other change: saving the settings loaded before it would undo
+        // it, and the key statement on the page may be of a key since replaced.
+        setPendingKey(null);
+        try {
+          setConnection(await warehouseService.getConnection(connection.id));
+        } catch (reloadErr) {
+          setError(errorText(reloadErr, 'The connection could not be loaded.'));
+        }
+      }
       setOutcome({ ok: false, message: `Test failed: ${errorText(err, 'the warehouse did not answer.')}` });
     } finally {
       setTesting(false);

@@ -1203,6 +1203,21 @@ text = "Of two edits saved at the same time, the later one is stored whole."
 by = ["test:modules/backend/tests/integration/warehouse/test_sources_api.py::test_two_edits_at_once_do_not_mix"]
 
 [[unit]]
+text = "While a new Snowflake key is waiting, a passing test makes it the current key."
+by = ["test:modules/backend/tests/integration/warehouse/test_snowflake_keys.py::test_snowflake_key_pair_lifecycle"]
+
+[[unit]]
+text = "If the settings or the waiting key change during that test, the change is kept, the test answers 409 connection_changed and saves nothing: test again."
+by = [
+    "test:modules/backend/tests/integration/warehouse/test_snowflake_keys.py::test_changed_settings_are_kept_and_the_test_saves_nothing",
+    "test:modules/backend/tests/integration/warehouse/test_snowflake_keys.py::test_a_second_new_key_is_kept_and_the_test_saves_nothing",
+]
+
+[[unit]]
+text = "A new name or daily limit does not count as a change."
+by = ["test:modules/backend/tests/integration/warehouse/test_snowflake_keys.py::test_a_change_the_test_does_not_use_keeps_its_result"]
+
+[[unit]]
 text = "For a metric where a fall is better, add \"lower_is_better\": true."
 by = ["exempt:instruction"]
 
