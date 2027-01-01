@@ -10,10 +10,11 @@ that went green over nothing:
   ``success() &&``), a classifier that failed or timed out skipped every
   classified job and the gate merged with nothing run. Every classified job is
   now ``${{ !cancelled() && (needs.changes.result != 'success' || <lane>) }}``
-  and the three that must never skip (``core-build-shard``, ``full-build``,
-  ``sdk-live-contract``) are ``${{ !cancelled() }}``; ``core-build``, the
-  shards' summary, is ``${{ always() }}`` and needs the classifier too, so a
-  failed classifier turns it red.
+  and the four that must never skip (``unit-shard``, ``core-build-shard``,
+  ``full-build``, ``sdk-live-contract``) are ``${{ !cancelled() }}``;
+  ``unit-tests`` and ``core-build``, the shards' summaries, are
+  ``${{ always() }}`` and need the classifier too, so a failed classifier
+  turns them red.
 * **A partial write.** ``git diff ... | classify >> "$GITHUB_OUTPUT"`` appends
   a verdict on whatever part of the list it received, and only then does
   ``pipefail`` fail the step. The step now collects the list and the verdict
@@ -76,7 +77,8 @@ Needs = Union[None, str, List[str]]
 CLASSIFIED: Dict[str, Dict[str, Tuple[Optional[str], Needs]]] = {
     "pr-qa-gate.yml": {
         "changes": (None, None),
-        "unit-tests": (RUNS_UNLESS_DOCS, "changes"),
+        "unit-shard": (NEVER_SKIPS, "changes"),
+        "unit-tests": ("${{ always() }}", ["changes", "unit-shard"]),
         "module-tests": (RUNS_UNLESS_DOCS, "changes"),
         "base-requirements-only": (RUNS_UNLESS_DOCS, "changes"),
         "smoke-tests": (RUNS_UNLESS_DOCS, "changes"),
@@ -310,6 +312,8 @@ class TestAFailedClassifierRunsEverything:
             if needs is not None and evaluate(cond, "success", "true")
         }
         assert ran == {
+            "unit-shard",
+            "unit-tests",
             "core-build-shard",
             "core-build",
             "full-build",

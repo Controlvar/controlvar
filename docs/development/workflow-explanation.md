@@ -23,4 +23,8 @@ own `gh` login: the Actions token cannot read branch protection.
   core-build (shard 5); shard 1 also runs every other step. The job named
   core-build reports once all have finished and is green only when every one
   passed and every collected test ran in exactly one of them.
+- `Unit Tests`: in CI the suite runs in four parallel jobs, Unit Tests (shard 1)
+  to Unit Tests (shard 4). The job named Unit Tests reports once all have finished
+  and is green only when every one passed and every collected test ran in exactly
+  one of them.
 - The backend and dashboard suites: see the [Testing Guide](testing-guide.md).

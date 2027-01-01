@@ -328,7 +328,7 @@ def _narrowing(words: list[str]) -> list[str]:
 @pytest.mark.parametrize(
     "workflow, job, suite",
     [
-        ("pr-qa-gate.yml", "unit-tests", "unit"),
+        ("pr-qa-gate.yml", "unit-shard", "unit"),
         ("integration-tests.yml", "shard", "integration"),
         ("pr-qa-gate.yml", "smoke-tests", "smoke"),
     ],
