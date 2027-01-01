@@ -2744,3 +2744,10 @@ by = [
     "test:modules/backend/tests/integration/api/test_sso_api.py::TestDeleteSSOConfig::test_admin_can_delete_config",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/warehouse/analysis/sources, POST /api/v1/warehouse/analysis/sources, GET/PUT /api/v1/warehouse/analysis/sources/{source_id}, POST /api/v1/warehouse/analysis/sources/{source_id}/validate (all beta, full profile) | #2688 | In the response schema, a source's table can be null, which means the source is not a table or view. No answer is null yet: every request that writes a source still requires table, and every source has one. Only the full OpenAPI document changes."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_source_direction.py::test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

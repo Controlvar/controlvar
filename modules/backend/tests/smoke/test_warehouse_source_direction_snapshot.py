@@ -8,6 +8,9 @@ document, and pins the field's contract in the committed snapshot: a JSON
 boolean, false when left out, on a metric source's request bodies; nullable
 on the response (null for an assignment source); absent from an assignment
 source's bodies.
+
+It pins ``table`` the same way (#2688): nullable and always present on the
+response, a required string on every request body.
 """
 
 from __future__ import annotations
@@ -59,6 +62,20 @@ def test_a_source_returns_a_nullable_direction(committed):
     field = committed[RESPONSE]["properties"]["lower_is_better"]
     assert field["anyOf"] == [{"type": "boolean"}, {"type": "null"}]
     assert "lower_is_better" not in committed[RESPONSE].get("required", [])
+
+
+def test_a_source_returns_a_nullable_table_that_is_always_present(committed):
+    field = committed[RESPONSE]["properties"]["table"]
+    assert field["anyOf"] == [{"type": "string"}, {"type": "null"}]
+    assert "table" in committed[RESPONSE]["required"]
+
+
+@pytest.mark.parametrize(
+    "name", [*REQUESTS, "AssignmentSourceCreate", "AssignmentSourceUpdate"]
+)
+def test_a_source_body_still_requires_a_table(committed, name):
+    assert committed[name]["properties"]["table"]["type"] == "string"
+    assert "table" in committed[name]["required"]
 
 
 @pytest.mark.parametrize("name", ["AssignmentSourceCreate", "AssignmentSourceUpdate"])

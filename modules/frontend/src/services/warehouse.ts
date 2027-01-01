@@ -186,7 +186,8 @@ export interface Source {
   connection_id: string;
   kind: SourceKind;
   name: string;
-  table: string;
+  /** Null for a source that is not a table or view. */
+  table: string | null;
   /** Role (`unit_id`, `experiment_key`, ...) -> the mapped column. */
   columns: Record<string, SourceColumn>;
   filters: SourceFilter[];

@@ -1511,3 +1511,13 @@ text = "A metric source's cap_value is the warehouse's own cap, at a fixed value
 by = [
     "test:modules/backend/tests/unit/warehouse/test_mean_sums_duckdb.py",
 ]
+
+[[unit]]
+text = "In a response, read table as nullable: null means the source is not a table or view."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_source_direction.py::test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one",
+]
+
+[[unit]]
+text = "Every source has one today."
+by = ["test:modules/backend/tests/unit/warehouse/test_source_direction.py::test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one"]

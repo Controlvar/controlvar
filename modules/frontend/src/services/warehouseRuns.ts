@@ -162,7 +162,8 @@ export interface WarehouseSourceSummary {
   connection_id: string;
   kind: 'assignment' | 'metric';
   name: string;
-  table: string;
+  /** Null for a source that is not a table or view. */
+  table: string | null;
   metric_type: string | null;
   /** Null for an assignment source; absent from an API older than the field. */
   lower_is_better?: boolean | null;
