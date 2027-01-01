@@ -1071,7 +1071,10 @@ describe('results (beta)', () => {
     ],
     ['not_activated', 'It has not been activated yet.'],
     ['too_few_users', 'Each group needs 100 users; one has fewer so far.'],
-    ['no_events', 'Neither group has sent a “signup” event. Check the name; it must match exactly.'],
+    [
+      'no_events',
+      'No “signup” event falls inside the window for either group. Check the event name, and check for events timed before the users were first seen.',
+    ],
     [
       'deleted_by_age',
       'Some of the assignments and events this holdout compares were deleted by age after it ended, so it can no longer be measured.',

@@ -227,7 +227,7 @@ export function unavailableCopy(reason: HoldoutUnavailableReason | string, metri
     case 'too_few_users':
       return 'Each group needs 100 users; one has fewer so far.';
     case 'no_events':
-      return `Neither group has sent a “${metric}” event. Check the name; it must match exactly.`;
+      return `No “${metric}” event falls inside the window for either group. Check the event name, and check for events timed before the users were first seen.`;
     case 'deleted_by_age':
       return 'Some of the assignments and events this holdout compares were deleted by age after it ended, so it can no longer be measured.';
     default:
