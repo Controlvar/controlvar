@@ -472,9 +472,6 @@ DEPENDENT_STATEMENTS = [
     "SELECT flag_prerequisites",
     "SELECT feature_flags",
     "INSERT raw_metrics",
-    "SELECT raw_metrics",
-    "INSERT raw_metrics",
-    "SELECT raw_metrics",
     "SELECT feature_flags",
 ]
 

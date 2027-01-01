@@ -13,9 +13,8 @@ Over the real routes and a real database, with real keys and
   it nor any staging evaluation is counted, by the metrics or by Prometheus;
 * the environment never enters the targeting context;
 * the ruleset's version, and so its ETag, is the environment's own;
-* one evaluation issues exactly the statements 0.48.0 issues for a production
-  key and one more, the flag's prerequisites (#2014), and the stated ones for
-  a key of another environment;
+* one evaluation issues exactly the statements stated here, for a production
+  key and for a key of another environment;
 * a staging key is answered what the contract vectors expect of a production
   one, for all of them, when the vectors' flags are staging's.
 
@@ -423,10 +422,10 @@ def test_each_environments_ruleset_has_its_own_version(
 # ---------------------------------------------------------------------------
 
 #: One evaluation's statements after the key's first use of the minute, as
-#: 0.48.0 issues them with a production key: the key and its owner, the flag,
-#: the two metric rows, and the rows their commits expired, read back. The
-#: numbers are what one request of 0.48.0 issues, measured there, and one more
-#: (#2014): the flag's prerequisites, read before it is evaluated.
+#: 0.48.0 issues them with a production key, and two changes since: the flag's
+#: prerequisites, read before it is evaluated (#2014), and the two metric rows
+#: in one INSERT and one commit, not read back (#2755: 0.48.0 inserts and reads
+#: back each). The last one reads the flag row, which the commit expired.
 PRODUCTION_STATEMENTS = {
     "GET evaluate": [
         "SELECT api_keys",
@@ -434,14 +433,11 @@ PRODUCTION_STATEMENTS = {
         "SELECT feature_flags",
         "SELECT flag_prerequisites",
         "INSERT raw_metrics",
-        "SELECT raw_metrics",
-        "INSERT raw_metrics",
-        "SELECT raw_metrics",
         "SELECT feature_flags",
     ],
 }
 #: With a key of another environment: one more statement to read the flag's
-#: side row (k = 1), and none of the five the metrics cost; then its
+#: side row (k = 1), and neither of the two the metrics cost; then its
 #: prerequisites, as with a production key.
 OTHER_STATEMENTS = {
     "GET evaluate": [
@@ -491,12 +487,11 @@ def _statements_of(client, db_session, headers, flag_key) -> List[str]:
 
 
 @pytest.mark.regression
-def test_a_production_keys_evaluation_issues_0_48_0s_statements_and_one_more(
+def test_a_production_keys_evaluation_issues_exactly_its_statements(
     client, db_session, keys, make_flag
 ):
     """k = 0: the key's environment is on the row ``get_api_key`` read, and a
-    production evaluation reads no side row, however many there are. The one
-    more is the flag's prerequisites (#2014): one indexed read of none."""
+    production evaluation reads no side row, however many there are."""
     flag = make_flag()
     counts = [_statements_of(client, db_session, keys["production"], flag.key)]
     configure(db_session, flag, "staging")
