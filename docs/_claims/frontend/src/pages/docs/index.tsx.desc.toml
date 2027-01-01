@@ -289,7 +289,7 @@ text = "Guided setup in the dashboard, and sample size guidance"
 by = ["mechanism:docs-hub"]
 
 [[unit]]
-text = "Beta: find experiments that share users, and whether their effects interact"
+text = "Find experiments that share users, and test whether two of them interact (the pair test is beta)"
 by = ["mechanism:docs-hub"]
 
 [[unit]]
