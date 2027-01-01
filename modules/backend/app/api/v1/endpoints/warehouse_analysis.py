@@ -493,8 +493,16 @@ def _own_session(bind: Any) -> Session:
 _ROW_LOCK = {"key_share": True}
 
 
-def _connection(db: Session, connection_id: uuid.UUID) -> WarehouseConnection:
-    found = db.get(WarehouseConnection, connection_id)
+def _connection(
+    db: Session, connection_id: uuid.UUID, *, for_update: bool = False
+) -> WarehouseConnection:
+    """As ``_source``, ``for_update`` included."""
+    found = db.get(
+        WarehouseConnection,
+        connection_id,
+        with_for_update=_ROW_LOCK if for_update else None,
+        populate_existing=for_update,
+    )
     if found is None:
         raise _not_found("Warehouse connection")
     return found
@@ -789,7 +797,7 @@ def update_connection(
     enabled: FrozenSet[str] = Depends(get_enabled_connectors),
 ) -> Dict[str, Any]:
     require(current_user, ADMIN, "Changing a warehouse connection")
-    connection = _connection(db, connection_id)
+    connection = _connection(db, connection_id, for_update=True)
     if body.warehouse_type != connection.warehouse_type:
         raise _error(
             422,
@@ -838,9 +846,11 @@ def update_connection(
         old=before,
         new=_connection_audit(connection),
     )
-    db.commit()
+    db.flush()
     db.refresh(connection)
-    return connection_out(connection, enabled)
+    answer = connection_out(connection, enabled)
+    db.commit()
+    return answer
 
 
 @router.delete(
@@ -944,7 +954,9 @@ async def test_connection(
 ) -> Dict[str, Any]:
     """Signs in and runs a statement that reads no table.  A pending Snowflake
     key is tested in place of the current one and, if the test passes,
-    becomes the current one.  Tests are not counted by the daily limit."""
+    becomes the current one.  If the settings or the pending key change while
+    it is being tested, nothing is saved and the answer is 409; if the
+    connection is deleted, 404.  Tests are not counted by the daily limit."""
     caller = _caller(current_user)
     bind = db.get_bind()
     release_request_sessions()
@@ -976,14 +988,29 @@ def _load_connection(bind: Any, connection_id: uuid.UUID) -> WarehouseConnection
         return _connection(db, connection_id)
 
 
-def _promote_pending_key(
-    bind: Any, connection: WarehouseConnection, user: _Caller
-) -> None:
-    """Run in a worker thread, on a session of its own.  ``connection`` is the
-    row as loaded for the test, attached again: the UPDATE writes the columns
-    changed below and no other, from the state the test used."""
+def _tested_settings(connection: WarehouseConnection) -> Tuple[Any, ...]:
+    """What a test of the pending key uses of the row.  The key is compared by
+    its fingerprint: a rotation of the operator's keys stores the same key as
+    another token."""
+    return (
+        connection.parameters,
+        connection.query_timeout_seconds,
+        connection.max_bytes_per_query,
+        connection.pending_public_key_fingerprint,
+    )
+
+
+def _promote_pending_key(bind: Any, tested: WarehouseConnection, user: _Caller) -> None:
+    """Make the pending key the current one.  ``tested`` is the row as loaded
+    for the test; the row stored now must still hold what the test used."""
     with _own_session(bind) as db:
-        db.add(connection)
+        connection = _connection(db, tested.id, for_update=True)
+        if _tested_settings(connection) != _tested_settings(tested):
+            raise _error(
+                409,
+                "connection_changed",
+                "The connection changed while it was being tested. Test it again.",
+            )
         before = _connection_audit(connection)
         parameters = dict(connection.parameters or {})
         parameters["key_slot"] = parameters.pop("pending_key_slot", "1")
@@ -1020,7 +1047,7 @@ def regenerate_key(
     with the new one passes.  The response carries the statement that
     registers the new public key in the user's other key slot."""
     require(current_user, ADMIN, "Regenerating a connection's key")
-    connection = _connection(db, connection_id)
+    connection = _connection(db, connection_id, for_update=True)
     if connection.warehouse_type != "snowflake":
         raise _error(
             422,
@@ -1047,9 +1074,11 @@ def regenerate_key(
         old=before,
         new=_connection_audit(connection),
     )
-    db.commit()
+    db.flush()
     db.refresh(connection)
-    return {**connection_out(connection, enabled), "public_key": pair.shown.to_body()}
+    answer = {**connection_out(connection, enabled), "public_key": pair.shown.to_body()}
+    db.commit()
+    return answer
 
 
 # -- sources ------------------------------------------------------------------------------

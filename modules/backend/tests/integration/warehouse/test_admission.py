@@ -12,7 +12,7 @@ import pytest
 from modules.backend.app.models.warehouse_analysis_run import WarehouseAnalysisRun
 from modules.backend.app.services import warehouse_runner as runner
 from modules.backend.app.warehouse.executor import WarehouseExecutor
-from modules.backend.tests.integration.warehouse.conftest import WA, ts
+from modules.backend.tests.integration.warehouse.conftest import ATHENA_BODY, WA, ts
 
 pytestmark = [pytest.mark.integration, pytest.mark.modules]
 
@@ -304,3 +304,33 @@ def test_a_run_with_a_recent_heartbeat_is_not_abandoned(wh):
     assert live.status == "running"
     live.status, live.error_code = "failed", "abandoned"
     wh.db.commit()
+
+
+def test_a_run_is_admitted_while_its_connection_is_being_edited(wh):
+    """A run refers to the connection's row, and admission is one at a time:
+    a run that waited for the edit would keep every other one waiting."""
+    admin = wh.as_("ADMIN")
+    experiment = wh.experiment()
+    _data(wh, experiment.key)
+    ids = wh.ready(admin)
+    row_id = ids["connection_id"]
+    held = []
+
+    def start():
+        answer = wh.start_run(admin, experiment, ids)
+        held.append(wh.row_is_held("warehouse_connections", row_id))
+        return answer
+
+    edit, started = wh.while_it_saves(
+        "_parameters",
+        "warehouse_connections",
+        row_id,
+        lambda: admin.put(
+            f"{WA}/connections/{row_id}", json={**ATHENA_BODY, "name": "Lake 2"}
+        ),
+        start,
+    )
+    assert started.status_code == 202, started.text
+    assert held == [True]
+    assert (edit.status_code, edit.json()["name"]) == (200, "Lake 2")
+    assert wh.wait_for_run(admin, started.json()["run_id"])["status"] == "succeeded"

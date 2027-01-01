@@ -559,6 +559,11 @@ validated, the edit is kept, the validation answers 409 `source_changed` and
 saves nothing: validate the source again. Of two edits saved at the same time,
 the later one is stored whole.
 
+While a new Snowflake key is waiting, a passing test makes it the current key.
+If the settings or the waiting key change during that test, the change is kept,
+the test answers 409 `connection_changed` and saves nothing: test again. A new
+name or daily limit does not count as a change.
+
 In a response, read `table` as nullable: `null` means the source is not a table
 or view. Every source has one today.
 
