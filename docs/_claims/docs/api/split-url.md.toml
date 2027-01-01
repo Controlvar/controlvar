@@ -944,6 +944,13 @@ by = [
 ]
 
 [[unit]]
+text = "The router is beta on its own: the API's split URL routes carry their own beta label."
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_every_beta_operation_belongs_to_one_item",
+    "test:modules/backend/tests/unit/split_url_router/test_split_url_edge_app.py::test_nothing_deploys_the_edge_app",
+]
+
+[[unit]]
 text = "It runs at two of the distribution's events:"
 by = ["test:modules/backend/tests/unit/split_url_router/test_split_url_edge_app.py::test_the_edge_app_runs_the_router_at_both_viewer_events"]
 

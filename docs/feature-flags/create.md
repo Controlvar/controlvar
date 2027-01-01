@@ -114,8 +114,8 @@ beside it as `status` (`"active"`/`"inactive"`). You set it with `is_active`.
 
 ### Optional: require other flags
 
-A flag can require other flags: it is then on for a user only while each flag it requires gives
-that user what it requires. Its page lists them in a **Prerequisites** section above Targeting
+A flag can require other flags (beta): it is then on for a user only while each flag it requires
+gives that user what it requires. Its page lists them in a **Prerequisites** section above Targeting
 Rules, each linking to that flag's page, and names the flags that require it after
 *Prerequisite of*.
 
