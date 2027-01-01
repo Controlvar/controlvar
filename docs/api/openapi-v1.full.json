@@ -46542,6 +46542,7 @@
         "x-stability": "beta"
       },
       "put": {
+        "description": "The body is the whole definition.  Saving it clears the source's\nvalidation, also while a validation is running: that one then answers\n409 and saves nothing.",
         "operationId": "update_source_api_v1_warehouse_analysis_sources__source_id__put",
         "parameters": [
           {
@@ -46676,7 +46677,7 @@
     },
     "/api/v1/warehouse/analysis/sources/{source_id}/validate": {
       "post": {
-        "description": "Reads the table's column names and types; no query reads data.\nValidation is not counted by the daily limit.",
+        "description": "Reads the table's column names and types; no query reads data.\nValidation is not counted by the daily limit.  A source changed or deleted\nwhile its warehouse was being read is left as it is: 409 or 404.",
         "operationId": "validate_source_api_v1_warehouse_analysis_sources__source_id__validate_post",
         "parameters": [
           {

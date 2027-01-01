@@ -129,6 +129,12 @@ def stored_definition(source: WarehouseSource) -> Dict[str, Any]:
     }
 
 
+def same_definition(loaded: Dict[str, Any], current: Dict[str, Any]) -> bool:
+    """Whether two ``stored_definition`` results differ in nothing but
+    ``validated_at``."""
+    return {**loaded, "validated_at": None} == {**current, "validated_at": None}
+
+
 def table_parts(source: WarehouseSource) -> Tuple[str, ...]:
     return tuple(source.table_reference["parts"])
 

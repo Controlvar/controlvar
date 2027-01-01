@@ -554,7 +554,10 @@ Each part of the table name and each column must match the warehouse's
 identifier rules, and a filter's text value may contain only letters, digits,
 spaces and `_ . : @ / + -`; anything else is refused with 422, never escaped.
 A source must be validated before a preview or an analysis uses it, and
-editing it clears its validation.
+editing it clears its validation. If a source is edited while it is being
+validated, the edit is kept, the validation answers 409 `source_changed` and
+saves nothing: validate the source again. Of two edits saved at the same time,
+the later one is stored whole.
 
 In a response, read `table` as nullable: `null` means the source is not a table
 or view. Every source has one today.
