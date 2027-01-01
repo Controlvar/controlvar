@@ -1,0 +1,116 @@
+name: Red scheduled run
+
+# When a scheduled test run on main finishes red, open one issue for that
+# workflow, assigned to the maintainer; comment once if the next scheduled run
+# is red too; close it when one passes. An issue left without an assignee is
+# assigned on the next red run. scripts/red_schedule.py decides, and its
+# docstring is the contract. The texts are in .github/qa-templates/.
+#
+# `workflow_run` runs this file as it is on main, with this repository's token,
+# and follows each workflow by NAME; `branches: [main]` also lets through push
+# runs, and a fork's pull request from a branch called main. So the script acts
+# only on a run whose event is the schedule, whose repository and source
+# repository are this one, and whose workflow FILE is one it watches. Nothing
+# of a pull request is checked out or run here.
+#
+# The group holds the finished run's workflow and its event. GitHub keeps one
+# waiting run per group and cancels the one before it, so in one shared group a
+# push run could replace a waiting scheduled one, and its message would be lost.
+#
+# The script only reads; every post is a command below, so the test that reads
+# what workflows post (test_qa_templates_public_text.py) sees it.
+#
+# To test delivery, dispatch this on main with `plant` set, three times: the
+# first opens a test issue, the second comments on it, the third closes it.
+
+on:
+  workflow_run:
+    workflows:
+      - API fuzzing
+      - Chart (kind)
+      - Compose Production
+      - Doc Examples
+      - Docs journeys
+      - Nightly QA Suite
+      - Performance Tests
+      - SDK Unit Tests
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      plant:
+        description: 'Send the next test message (open, then comment, then close)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: red-schedule-${{ github.event.workflow_run.workflow_id || 'plant' }}-${{ github.event.workflow_run.event || github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Report a red scheduled run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            .github/qa-templates
+
+      - name: Decide and render
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLANT: ${{ github.event.inputs.plant }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_REPOSITORY: ${{ github.event.workflow_run.repository.full_name }}
+          RUN_SOURCE_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: python3 scripts/red_schedule.py decide --out "$RUNNER_TEMP/red-schedule"
+
+      - name: Post
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSIGNEE: amarkanday
+        run: |
+          set -euo pipefail
+          POST="$RUNNER_TEMP/red-schedule"
+          if [ ! -f "$POST/action" ]; then
+            printf '%s\n' 'nothing to post'
+            exit 0
+          fi
+          ACTION="$(head -n 1 "$POST/action")"
+          case "$ACTION" in
+            open)
+              URL="$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$(head -n 1 "$POST/title.txt")" --assignee "$ASSIGNEE" --body-file "$POST/body.md")"
+              python3 scripts/red_schedule.py confirm --issue "${URL##*/}"
+              ;;
+            assign)
+              ISSUE="$(head -n 1 "$POST/issue")"
+              gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE" -f "assignees[]=$ASSIGNEE" > /dev/null
+              python3 scripts/red_schedule.py confirm --issue "$ISSUE"
+              ;;
+            comment)
+              gh issue comment "$(head -n 1 "$POST/issue")" --repo "$GITHUB_REPOSITORY" --body-file "$POST/body.md" > /dev/null
+              ;;
+            close)
+              gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$(head -n 1 "$POST/issue")" -f state=closed -f state_reason=completed > /dev/null
+              ;;
+            *)
+              printf '%s\n' '::error title=Red scheduled run::the script wrote an unknown action'
+              exit 1
+              ;;
+          esac

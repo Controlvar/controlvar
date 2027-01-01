@@ -2,8 +2,8 @@
 
 The fixed wording of everything the automated QA workflows post where anyone can
 read it: the synthetic check's issue and comments, the API fuzzing summaries and
-issue, the docs-journey summaries and per-guide report headers, and the
-docs-defect issue. This repository is public, so every workflow log, step
+issue, the docs-journey summaries and per-guide report headers, the
+docs-defect issue, and the issue for a red scheduled run. This repository is public, so every workflow log, step
 summary, issue and comment written from here is public the moment it is posted,
 and editing it afterwards does not recall the notification e-mail.
 
@@ -46,8 +46,8 @@ file in this directory on every pull request (see "The test" below).
 
 Only these names may appear. Each is one of the kinds the QA plan allows in
 public text (date, commit, run link, check name, step, HTTP status, count,
-seed, duration, and for the docs runs the guide path, step number and
-heading). A value is never a response or request body, a key or any part of
+seed, duration, for the docs runs the guide path, step number and
+heading, and for a red scheduled run the name of its workflow). A value is never a response or request body, a key or any part of
 one, a token, a user or experiment id, an e-mail address, or a hostname.
 
 | Placeholder | Kind | Value |
@@ -83,6 +83,7 @@ one, a token, a user or experiment id, an e-mail address, or a hostname.
 | `{step_number}` | step number | the guide step's number |
 | `{heading_guide}` | heading | the guide's title, its first heading |
 | `{heading_step}` | heading | the guide step's own heading, then its id in parentheses (the docs journeys: `Home page (nav-pages)`), because steps can share one heading |
+| `{workflow}` | workflow name | the name of a scheduled workflow that `red-schedule.yml` watches, or `Test message, not a real failure` for a planted message |
 
 A new placeholder is added to the test's `PLACEHOLDERS` and to this table in
 the same pull request, and its name starts with its kind.
@@ -102,6 +103,8 @@ the same pull request, and its name starts with its kind.
 | `docs-journey-issue.tmpl` | the docs journeys | one issue per failing guide (rules below); its body is `docs-guide-fail.tmpl`, and a comment when the failing step changes |
 | `docs-journeys-alarm-issue.tmpl` | the docs journeys | one issue when a run's report did not decide for every guide (rules below); its body is also each comment on it |
 | `docs-defect-issue.tmpl` | the docs journeys | one issue per measured docs defect (rules below) |
+| `red-schedule-issue.tmpl` | the red-run report | one issue per watched workflow whose scheduled run is red (rules below) |
+| `red-schedule-again.tmpl` | the red-run report | one comment on that issue when the next scheduled run is red too |
 
 Each output says what it is in its first two lines. Its first line carries its
 own verdict word (GREEN, RED, PASS, FAIL, PARTIAL, "is red", "fails"), which the
@@ -208,13 +211,37 @@ pins them.
    another branch) prints in its log what a scheduled run with its results
    would post, and posts nothing.
 
+## The issue for a red scheduled run
+
+`red-schedule.yml` follows these rules; `scripts/red_schedule.py` applies them
+and `backend/tests/unit/scripts/test_red_schedule.py` pins them. This issue
+says that a run is red; the issues above carry the detail.
+
+1. One issue per watched workflow, assigned to the maintainer, opened from
+   `red-schedule-issue.tmpl` when its latest scheduled run on `main` is red and
+   no such issue is open. Failed, timed out, cancelled and not started are red.
+   The workflow reads the issue back and fails if the assignee is missing. An
+   open issue with no assignee is assigned on the next red run, before any
+   comment, and read back the same way.
+2. While it is open, one comment (`red-schedule-again.tmpl`) is added when the
+   latest two scheduled runs are red. Later red runs add nothing.
+3. When the latest scheduled run passes, the issue is closed, without a comment.
+4. Runs are ordered by when they were created, and a re-run is the same run with
+   a new result. While the latest run is unfinished, nothing is posted.
+5. The issue is found by its exact title and the workflows' own account, and
+   the comment by that account and its last line. What a person writes changes
+   nothing.
+6. Only a scheduled run on `main` of a watched workflow file counts. A dispatch
+   on `main` with `plant` set sends a test message: the first opens an issue
+   titled as a test, the second comments on it, the third closes it.
+
 ## Rendering
 
 `scripts/qa_render.py` is the one reader of this directory. It fills a
 template's placeholders from one fixed mapping of name to kind, checks every
 value against its kind with an anchored pattern (a commit is 7 to 40 hex
-digits; a run link is a run of this repository; a check name, a step and an
-HTTP status come from fixed sets; counts and seeds are bounded digits; a
+digits; a run link is a run of this repository; a check name, a workflow name, a
+step and an HTTP status come from fixed sets; counts and seeds are bounded digits; a
 heading is one line of plain text with no URL), refuses a placeholder it has no
 value for and a value the template does not use, renders in one pass, and
 refuses output that is not ASCII. For an issue it writes the title (the
@@ -244,7 +271,8 @@ time it needs one, the way `nightly-qa.yml` creates `nightly-failure`
 | `docs-journey-failure` | `B60205` | Docs journey failed | `docs-journey-issue.tmpl`, `docs-journeys-alarm-issue.tmpl` |
 | `qa-agent` | `5319E7` | Filed by automated QA after reproduction | `docs-defect-issue.tmpl`, and public bugs filed from QA findings |
 
-`documentation`, `launch-blocking` and `post-launch` already exist. No
+The issue for a red scheduled run has no label: it is found by its title and
+author. `documentation`, `launch-blocking` and `post-launch` already exist. No
 `stats-failure` label is needed: the statistics batteries run in the unit job of
 every pull request and of the nightly run.
 

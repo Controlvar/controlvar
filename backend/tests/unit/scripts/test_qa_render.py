@@ -50,6 +50,7 @@ GOOD = {
     "guide_path": "getting-started/quick-start.md",
     "step_number": "12",
     "heading": "Create your first experiment",
+    "workflow": "Chart (kind)",
 }
 
 #: Bad values per kind: each must be refused. Shapes a value could take by
@@ -122,6 +123,14 @@ BAD = {
         "x" * 121,
         "back`tick",
     ],
+    "workflow": [
+        "API fuzzing, seed 20261006",
+        "chart (kind)",
+        "CodeQL",
+        "SDK Unit Tests ",
+        "SDK Unit Tests\nx",
+        "",
+    ],
 }
 
 #: One placeholder name of each kind.
@@ -139,6 +148,7 @@ NAME_OF_KIND = {
     "guide_path": "guide_path",
     "step_number": "step_number",
     "heading": "heading_step",
+    "workflow": "workflow",
 }
 
 

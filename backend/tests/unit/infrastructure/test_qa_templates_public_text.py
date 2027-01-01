@@ -89,6 +89,7 @@ PLACEHOLDERS: Dict[str, Tuple[str, ...]] = {
     "guide_path": ("guide_path",),
     "step_number": ("step_number",),
     "heading": ("heading_guide", "heading_step"),
+    "workflow": ("workflow",),
 }
 ALLOWED = frozenset(name for names in PLACEHOLDERS.values() for name in names)
 
@@ -241,6 +242,16 @@ TEMPLATES: Dict[str, Template] = {
                 "heading_step",
             }
         ),
+    ),
+    "red-schedule-issue.tmpl": Template(
+        "red",
+        frozenset({"workflow"}),
+        frozenset({"date_time", "count_runs", "run_link"}),
+    ),
+    "red-schedule-again.tmpl": Template(
+        "red",
+        None,
+        frozenset({"workflow", "count_runs", "date_time", "run_link"}),
     ),
 }
 
@@ -491,6 +502,7 @@ def test_every_placeholder_kind_is_one_the_plan_allows():
         "guide_path",
         "step_number",
         "heading",
+        "workflow",
     }
     for kind, names in PLACEHOLDERS.items():
         for name in names:
@@ -788,6 +800,12 @@ WORKFLOW_POSTERS: Dict[str, Tuple[str, str]] = {
         "template",
         "the fuzz-failure issue and its comments, rendered from fuzz-issue.tmpl "
         "and fuzz-red.tmpl by scripts/fuzz_report.py through scripts/qa_render.py",
+    ),
+    "workflows/red-schedule.yml": (
+        "template",
+        "the issue of each watched workflow whose scheduled run is red, and its "
+        "one comment, rendered by scripts/red_schedule.py through "
+        "scripts/qa_render.py",
     ),
 }
 POSTER_KINDS = ("template", "legacy-inline")
