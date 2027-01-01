@@ -1192,6 +1192,17 @@ by = [
 ]
 
 [[unit]]
+text = "If a source is edited while it is being validated, the edit is kept, the validation answers 409 source_changed and saves nothing: validate the source again."
+by = [
+    "test:modules/backend/tests/integration/warehouse/test_sources_api.py::test_an_edit_during_a_validation_is_kept_and_not_marked_validated",
+    "test:modules/backend/tests/integration/warehouse/test_sources_api.py::test_an_edit_is_not_marked_validated_by_a_validation_inside_it",
+]
+
+[[unit]]
+text = "Of two edits saved at the same time, the later one is stored whole."
+by = ["test:modules/backend/tests/integration/warehouse/test_sources_api.py::test_two_edits_at_once_do_not_mix"]
+
+[[unit]]
 text = "For a metric where a fall is better, add \"lower_is_better\": true."
 by = ["exempt:instruction"]
 

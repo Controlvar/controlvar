@@ -8,9 +8,11 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import text
 
+from modules.backend.app.api.v1.endpoints import warehouse_analysis as wa
 from modules.backend.app.models.warehouse_analysis_run import WarehouseAnalysisRun
 from modules.backend.app.models.warehouse_source import WarehouseSource
 from modules.backend.app.schemas.responses_warehouse import PreviewOut
+from modules.backend.app.services import warehouse_source_service as service
 from modules.backend.tests.integration.warehouse.conftest import (
     REDSHIFT_BODY,
     WA,
@@ -133,6 +135,208 @@ def test_validate_returns_columns_and_types(wh):
     )
     assert edited.status_code == 200, edited.text
     assert edited.json()["validated_at"] is None
+
+
+def _validate(client, source_id):
+    return client.post(f"{WA}/sources/{source_id}/validate")
+
+
+def _edit(client, source_id, **change):
+    """PUT the definition ``wh.metric_source`` saves, with ``change``."""
+    body = {
+        "kind": "metric",
+        "name": "Purchases",
+        "table": "main.events",
+        "columns": {"unit_id": "user_id", "event_at": "event_at"},
+        "metric_type": "proportion",
+        "conversion_window_hours": 168,
+        **change,
+    }
+    return client.put(f"{WA}/sources/{source_id}", json=body)
+
+
+REFUNDS = {
+    "table": "main.refunds",
+    "columns": {"unit_id": "user_id", "event_at": "refunded_at"},
+}
+SOURCE_CHANGED = {
+    "code": "source_changed",
+    "message": "The source changed while it was being validated. Validate it again.",
+}
+
+
+def _source_actions(wh, source_id):
+    """The audit log's actions for one source, oldest first."""
+    return [row.action for row in _audit_rows(wh, source_id)]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "change",
+    [
+        REFUNDS,
+        {"name": "Orders"},
+        {"filters": [{"column": "user_id", "operator": "ne", "value": "bot"}]},
+        {"lower_is_better": True},
+    ],
+    ids=["table-and-column", "name", "filters", "lower-is-better"],
+)
+def test_an_edit_during_a_validation_is_kept_and_not_marked_validated(wh, change):
+    """#2733: the validation wrote the column mapping it had loaded over the
+    edit's, and marked a table it had never read as validated."""
+    _tables(wh)
+    admin = wh.as_("ADMIN")
+    source = wh.metric_source(admin, wh.athena_connection(admin)["id"])
+    validation, edit = wh.while_it_reads_the_warehouse(
+        lambda: _validate(admin, source["id"]),
+        lambda: _edit(admin, source["id"], **change),
+    )
+    assert edit.status_code == 200, edit.text
+    assert edit.json()["validated_at"] is None
+    assert admin.get(f"{WA}/sources/{source['id']}").json() == edit.json()
+    assert validation.status_code == 409, validation.text
+    assert validation.json()["detail"] == SOURCE_CHANGED
+    assert _source_actions(wh, source["id"]) == ["CREATE", "UPDATE"]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "change", [REFUNDS, {"name": "Orders"}], ids=["table-and-column", "name"]
+)
+def test_an_edit_is_not_marked_validated_by_a_validation_inside_it(wh, change):
+    """#2733, the other way round: a whole validation ran between the edit's
+    read and its save, and the edit was stored as validated."""
+    _tables(wh)
+    admin = wh.as_("ADMIN")
+    source = wh.metric_source(admin, wh.athena_connection(admin)["id"])
+    edit, validation = wh.while_it_saves(
+        "_apply_source",
+        "warehouse_sources",
+        source["id"],
+        lambda: _edit(admin, source["id"], **change),
+        lambda: _validate(admin, source["id"]),
+    )
+    assert edit.status_code == 200, edit.text
+    assert edit.json()["validated_at"] is None
+    assert admin.get(f"{WA}/sources/{source['id']}").json() == edit.json()
+    assert validation.status_code == 409, validation.text
+    assert validation.json()["detail"] == SOURCE_CHANGED
+
+
+@pytest.mark.regression
+def test_two_edits_at_once_do_not_mix(wh):
+    """#2733: each edit saved only the fields it changed from the row it had
+    read, so the stored source had one edit's table and the other's name."""
+    _tables(wh)
+    admin = wh.as_("ADMIN")
+    source = wh.metric_source(admin, wh.athena_connection(admin)["id"])
+    first, second = wh.while_it_saves(
+        "_apply_source",
+        "warehouse_sources",
+        source["id"],
+        lambda: _edit(admin, source["id"], **REFUNDS),
+        lambda: _edit(admin, source["id"], name="Orders"),
+    )
+    assert (first.status_code, second.status_code) == (200, 200)
+    _, one, two = _audit_rows(wh, source["id"])
+    assert one.new_value["table_reference"] == {"parts": ["main", "refunds"]}
+    assert one.new_value["name"] == "Purchases"
+    assert two.old_value == one.new_value
+    stored = admin.get(f"{WA}/sources/{source['id']}").json()
+    assert (stored["table"], stored["name"]) == ("main.events", "Orders")
+    assert stored == second.json()
+
+
+@pytest.mark.regression
+def test_a_source_deleted_during_its_validation_answers_404(wh):
+    _tables(wh)
+    admin = wh.as_("ADMIN")
+    source = wh.metric_source(admin, wh.athena_connection(admin)["id"])
+    validation, deleted = wh.while_it_reads_the_warehouse(
+        lambda: _validate(admin, source["id"]),
+        lambda: admin.delete(f"{WA}/sources/{source['id']}"),
+    )
+    assert deleted.status_code == 204, deleted.text
+    assert validation.status_code == 404, validation.text
+    assert _source_actions(wh, source["id"]) == ["CREATE", "DELETE"]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("save", [_edit, _validate], ids=["edit", "validation"])
+def test_a_delete_waiting_for_a_save_does_not_break_its_answer(wh, save):
+    """The save read the source again after its commit, when a delete that had
+    waited for it could already have removed the row."""
+    _tables(wh)
+    admin = wh.as_("ADMIN")
+    source = wh.metric_source(admin, wh.athena_connection(admin)["id"])
+    url = f"{WA}/sources/{source['id']}"
+    saved, deleted = wh.with_a_delete_waiting(
+        "warehouse_sources",
+        lambda: save(admin, source["id"]),
+        lambda: admin.delete(url),
+    )
+    assert deleted.status_code == 204, deleted.text
+    assert saved.status_code == 200, saved.text
+    answer = saved.json()
+    answer = answer.get("source", answer)
+    assert (answer["id"], answer["name"]) == (source["id"], "Purchases")
+    assert answer["updated_at"] is not None
+    assert admin.get(url).status_code == 404
+    assert _source_actions(wh, source["id"]) == ["CREATE", "UPDATE", "DELETE"]
+
+
+@pytest.mark.parametrize(("role", "status"), [("VIEWER", 403), ("ADMIN", 200)])
+def test_an_edit_checks_the_role_before_it_holds_the_source(
+    wh, monkeypatch, role, status
+):
+    admin = wh.as_("ADMIN")
+    source = wh.metric_source(admin, wh.athena_connection(admin)["id"])
+    client = wh.as_(role)
+    require = wa.require
+    held = []
+
+    def check(*args):
+        held.append(wh.row_is_held("warehouse_sources", source["id"]))
+        return require(*args)
+
+    monkeypatch.setattr(wa, "require", check)
+    assert _edit(client, source["id"]).status_code == status
+    assert held == [False]
+
+
+def test_an_edit_of_a_source_deleted_after_its_role_check_answers_404(wh, monkeypatch):
+    admin = wh.as_("ADMIN")
+    source = wh.metric_source(admin, wh.athena_connection(admin)["id"])
+    require = wa.require
+
+    def check(*args):
+        require(*args)
+        # Fails, and does not hang, if the edit already holds the row.
+        wh.db.execute(text("SET LOCAL lock_timeout = '5s'"))
+        wh.db.query(WarehouseSource).filter_by(id=uuid.UUID(source["id"])).delete()
+        wh.db.commit()
+
+    monkeypatch.setattr(wa, "require", check)
+    assert _edit(admin, source["id"]).status_code == 404
+
+
+@pytest.mark.regression
+def test_no_edit_is_saved_while_a_validation_compares(wh, monkeypatch):
+    """No edit can commit between the comparison and the validation's own
+    commit."""
+    _tables(wh)
+    admin = wh.as_("ADMIN")
+    source = wh.metric_source(admin, wh.athena_connection(admin)["id"])
+    same_definition = service.same_definition
+    held = []
+
+    def compare(loaded, current):
+        held.append(wh.row_is_held("warehouse_sources", source["id"]))
+        return same_definition(loaded, current)
+
+    monkeypatch.setattr(service, "same_definition", compare)
+    wh.validate(admin, source["id"])
+    assert held == [True]
 
 
 @pytest.mark.parametrize(

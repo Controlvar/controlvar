@@ -20,6 +20,8 @@ Covered:
   are exact;
 * refusals: 401, 403, 404, 422 and the trailing slash assign nobody; 422
   bodies never repeat a submitted id;
+* a global holdout: the batch records the users the single route records, and
+  both count a user assigned earlier the same way;
 * mid-batch: the experiment paused part-way answers 409 and earlier users
   stay assigned; any other failure answers 500; a resend then completes.
 """
@@ -850,6 +852,111 @@ class TestHoldoutPopulation:
                 GlobalHoldout.id == holdout_id
             ).delete()
             db_session.commit()
+
+    @pytest.mark.parametrize("route", ["single", "batch", "visual"])
+    def test_who_is_first_seen_and_what_excluded_users_counts(
+        self,
+        client,
+        headers,
+        developer,
+        plain_experiment,
+        make_experiment,
+        db_session,
+        route,
+    ):
+        """Each route makes a user first seen, and only when it answers about an
+        experiment the user is not assigned to. A user assigned before
+        the holdout adds nothing to its results while asked about that same
+        experiment, and 1 to ``excluded_users``, once, when asked about
+        another (``docs/api/mutual-exclusion-groups.md``)."""
+        other = _experiment(db_session, make_experiment, "other")
+        page_key = {"X-API-Key": _create_key(client, developer)}
+        if route == "visual":
+            for shown in (plain_experiment, other):  # each on its own page
+                url = f"https://first-seen.test/{shown.key}"
+                shown.visual_config = {
+                    "version": 1,
+                    "editor_url": url,
+                    "pages": [{"match": "exact", "url": url}],
+                    "goals": [],
+                }
+            db_session.commit()
+
+        def ask(experiment, user_ids) -> None:
+            if route == "batch":
+                body = _body(experiment, user_ids)
+                assert set(_answers(client.post(URL, json=body, headers=headers))) == (
+                    set(user_ids)
+                )
+                return
+            for user_id in user_ids:
+                if route == "visual":
+                    resp = client.post(
+                        "/api/v1/tracking/visual",
+                        json={
+                            "user_id": user_id,
+                            "host": "first-seen.test",
+                            "path": f"/{experiment.key}",
+                            "format_version": 1,
+                        },
+                        headers=page_key,
+                    )
+                    assert resp.status_code == 200, resp.text
+                    answered = [e["experiment_key"] for e in resp.json()["experiments"]]
+                    assert answered == [experiment.key]
+                    continue
+                resp = client.post(
+                    SINGLE_URL,
+                    json={"experiment_key": experiment.key, "user_id": user_id},
+                    headers=headers,
+                )
+                assert resp.status_code == 200, resp.text
+
+        before = _users(10, "before")
+        ask(plain_experiment, before)
+        holdout = GlobalHoldoutService(db_session).create_holdout(
+            name=f"first-seen-{uuid.uuid4().hex[:8]}",
+            holdout_percentage=HOLDOUT_PERCENTAGE,
+            is_active=True,
+        )
+        holdout_id = holdout.id
+        token = create_local_access_token(developer)
+
+        def counted() -> Tuple[int, int, int]:
+            """Users in the two groups, ``excluded_users``, and its sum by group."""
+            resp = client.get(
+                f"/api/v1/holdout/{holdout_id}/results",
+                params={"metric": "purchase"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert resp.status_code == 200, resp.text
+            groups = resp.json()["groups"]
+            assert len(groups) == 2
+            return (
+                sum(g["users"] for g in groups),
+                resp.json()["excluded_users"],
+                sum(g["excluded_users"] for g in groups),
+            )
+
+        try:
+            ask(plain_experiment, before)
+            assert counted() == (0, 0, 0), "asked about the same experiment"
+            ask(other, before)
+            assert counted() == (0, 10, 10), "asked about another experiment"
+            ask(other, before)
+            assert counted() == (0, 10, 10), "asked about it again"
+            new = _users(10, "new")
+            ask(plain_experiment, new)
+            assert counted() == (10, 10, 10), "new users"
+            ask(other, new)
+            assert counted() == (10, 10, 10), "new users, another experiment"
+        finally:
+            db_session.rollback()
+            db_session.query(GlobalHoldout).filter(
+                GlobalHoldout.id == holdout_id
+            ).delete()
+            db_session.commit()
+            _cleanup(db_session, [other.id])
 
 
 # ---------------------------------------------------------------------------
