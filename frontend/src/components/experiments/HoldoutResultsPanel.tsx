@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnalysisNotice } from '@/components/results/shared/AnalysisNotice';
 import { HoldoutsService } from '@/services/holdouts';
 import { HoldoutResults, HoldoutResultsGroup } from '@/types/eligibility';
 import {
@@ -9,6 +10,7 @@ import {
   ratePercent,
   resultsErrorCopy,
   unavailableCopy,
+  understatedCopy,
 } from '@/utils/holdouts';
 
 /** The two arms in the API's order, under the page's own names (never the server's `label`). */
@@ -27,7 +29,8 @@ type ResultsState =
  * A holdout's results (beta, #1455): one event name, matched exactly, sent as
  * `query: {metric}`. The users the holdout kept out against everyone else
  * first seen while it was active. Each `unavailable_reason` reads as the
- * page's own sentence; the answer's `message` is never shown.
+ * page's own sentence; the answer's `message` and `analysis_notice` are never
+ * shown.
  */
 export function HoldoutResultsPanel({ holdoutId, holdoutName }: { holdoutId: string; holdoutName: string }) {
   const [metric, setMetric] = useState('');
@@ -60,6 +63,7 @@ export function HoldoutResultsPanel({ holdoutId, holdoutName }: { holdoutId: str
   const results = state.kind === 'loaded' ? state.results : null;
   const groups = results && Array.isArray(results.groups) ? results.groups : [];
   const difference = results?.difference ?? null;
+  const understated = understatedCopy(results?.holdout_users_with_assignments);
 
   return (
     <section
@@ -121,6 +125,16 @@ export function HoldoutResultsPanel({ holdoutId, holdoutName }: { holdoutId: str
           {state.message}
         </p>
       )}
+
+      {understated && (
+        <p
+          className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          data-testid="holdout-results-understated"
+        >
+          {understated}
+        </p>
+      )}
+      {results && <AnalysisNotice status={results.analysis_status} notice={HOLDOUT_COPY.measures} />}
 
       {results && groups.length > 0 && (
         <div className="overflow-x-auto">
