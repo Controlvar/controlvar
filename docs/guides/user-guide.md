@@ -942,8 +942,16 @@ With one experiment per factor:
   user to both, so that all the combinations are seen.
 - Give both the same conversion event as the primary metric.
 - The pair test needs at least 100 users in each combination, and at least 25 expected converters and
-  25 expected non-converters there: 500 users at a 5% conversion rate. Finding an interaction usually
-  takes far more, so no interaction found is weak evidence that there is none.
+  25 expected non-converters there: 500 users at a 5% conversion rate.
+- Finding an interaction as large as a change's own effect takes about four times the users of an A/B
+  test for that effect; one half as large, about sixteen times. At a 10% rate, a 2-point interaction
+  needs about 7,700 users in each combination for an 80% chance of finding it, more if the changes
+  raise the rate. No interaction found is weak evidence that there is none.
+- The two experiments' own results and the pair test are three separate tests. At 95% confidence, when
+  nothing is real, at least one gives a false alarm about 14% of the time.
+- If the pair test finds an interaction, do not choose from the averages: two changes can each win on
+  average and do worse together than one of them alone. Compare the lifts in each combination: see
+  [When an interaction is found](../api/interaction-detection.md#when-an-interaction-is-found).
 - Send each outcome for both experiments: an event sent to `POST /api/v1/tracking/track` counts only for
   the experiment its `experiment_key` names, and with no key it counts for neither.
 - With three or more factors, the pair test takes two experiments at a time.

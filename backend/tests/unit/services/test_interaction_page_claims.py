@@ -24,6 +24,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from scipy import stats
 
 from backend.app.models.experiment import MetricType
 from backend.app.services.event_matching import metric_event_name
@@ -223,3 +224,58 @@ def test_the_relative_lift_example_is_not_significant_at_200_users_per_group():
     assert round(small.statistic, 2) == 0.85
     assert round(small.p_value, 2) == 0.36
     assert small.p_value > 0.05
+
+
+def _expected(rates, n: int):
+    """Counts exactly at ``rates``: rows are A's arms, columns are B's."""
+    return [[n, n], [n, n]], [[rate * n for rate in row] for row in rates]
+
+
+def _power(rates, n: int) -> float:
+    """The chance that the pair test finds the interaction in ``rates`` at 95%.
+
+    Its statistic at the expected counts is the noncentrality of the
+    chi-square distribution it follows when that interaction is real."""
+    found = interaction_test(*_expected(rates, n)).statistic
+    return float(stats.ncx2.sf(stats.chi2.ppf(0.95, 1), 1, found))
+
+
+def _users_for_80_percent(rates) -> float:
+    """Users in each combination for an 80% chance, from the power at 10,000."""
+    needed = (stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2
+    return 10_000 * needed / interaction_test(*_expected(rates, 10_000)).statistic
+
+
+def test_the_users_a_factorial_needs():
+    """The user guide's sample sizes, from the pair test itself."""
+    two_points = [[0.10, 0.10], [0.10, 0.12]]
+    assert 0.80 <= _power(two_points, 7_700) < 0.84
+    # Both changes also lift the rate by 2 points: 7,700 users are too few.
+    assert _power([[0.10, 0.12], [0.12, 0.16]], 7_700) < 0.80
+
+    # An A/B test of 2 points at 10%: its users, over both arms.
+    needed = (stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2
+    a_b_test = 2 * needed * (0.10 * 0.90 + 0.12 * 0.88) / 0.02**2
+    assert 4 * _users_for_80_percent(two_points) / a_b_test == pytest.approx(4, abs=0.5)
+    one_point = [[0.10, 0.10], [0.10, 0.11]]
+    assert 4 * _users_for_80_percent(one_point) / a_b_test == pytest.approx(16, abs=1.5)
+
+
+def test_three_separate_tests_raise_a_false_alarm_14_percent_of_the_time():
+    """Each factor's own result and the pair test. Both experiments share the
+    metric, so the pair's two rows are one test: same statistic."""
+    n, x = [[900, 1000], [1100, 950]], [[90, 130], [140, 100]]
+    other_way = interaction_test([list(r) for r in zip(*n)], [list(r) for r in zip(*x)])
+    assert interaction_test(n, x).statistic == pytest.approx(
+        other_way.statistic, rel=1e-6
+    )
+    assert 1 - 0.95**3 == pytest.approx(0.14, abs=0.005)
+
+
+def test_two_changes_can_win_on_average_and_do_worse_together():
+    neither, colour, text, both = 0.10, 0.13, 0.13, 0.12
+    assert ((colour - neither) + (both - text)) / 2 > 0
+    assert ((text - neither) + (both - colour)) / 2 > 0
+    assert both < colour and both < text
+    found = interaction_test(*_expected([[neither, text], [colour, both]], 7_700))
+    assert found.p_value < 0.05

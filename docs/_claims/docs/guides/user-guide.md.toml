@@ -3021,8 +3021,46 @@ by = [
 ]
 
 [[unit]]
-text = "Finding an interaction usually takes far more, so no interaction found is weak evidence that there is none."
-by = ["test:backend/tests/unit/services/test_interaction_page_claims.py::test_the_relative_lift_example_is_not_significant_at_200_users_per_group"]
+text = "Finding an interaction as large as a change's own effect takes about four times the users of an A/B test for that effect; one half as large, about sixteen times."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_the_users_a_factorial_needs",
+]
+
+[[unit]]
+text = "At a 10% rate, a 2-point interaction needs about 7,700 users in each combination for an 80% chance of finding it, more if the changes raise the rate."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_the_users_a_factorial_needs",
+]
+
+[[unit]]
+text = "No interaction found is weak evidence that there is none."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_the_relative_lift_example_is_not_significant_at_200_users_per_group",
+]
+
+[[unit]]
+text = "The two experiments' own results and the pair test are three separate tests."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_three_separate_tests_raise_a_false_alarm_14_percent_of_the_time",
+]
+
+[[unit]]
+text = "At 95% confidence, when nothing is real, at least one gives a false alarm about 14% of the time."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_three_separate_tests_raise_a_false_alarm_14_percent_of_the_time",
+]
+
+[[unit]]
+text = "If the pair test finds an interaction, do not choose from the averages: two changes can each win on average and do worse together than one of them alone."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_two_changes_can_win_on_average_and_do_worse_together",
+]
+
+[[unit]]
+text = "Compare the lifts in each combination: see When an interaction is found."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_two_changes_can_win_on_average_and_do_worse_together",
+]
 
 [[unit]]
 text = "Send each outcome for both experiments: an event sent to POST /api/v1/tracking/track counts only for the experiment its experiment_key names, and with no key it counts for neither."
