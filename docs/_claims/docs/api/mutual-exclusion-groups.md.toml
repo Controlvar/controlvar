@@ -129,7 +129,7 @@ text = "A user who is not eligible is still answered by POST /api/v1/tracking/as
 by = ["test:backend/tests/integration/services/test_mutual_exclusion_sticky.py::TestPublicAssignRoute::test_m4_tracking_assign_refuses_with_no_row_and_no_event"]
 
 [[unit]]
-text = "Nothing is recorded for them."
+text = "No assignment and no view event are recorded for them."
 by = ["test:backend/tests/integration/services/test_mutual_exclusion_sticky.py::TestPublicAssignRoute::test_m4_tracking_assign_refuses_with_no_row_and_no_event"]
 
 [[unit]]

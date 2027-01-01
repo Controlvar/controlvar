@@ -321,7 +321,7 @@ curl -s -X POST "http://localhost:8000/api/v1/tracking/assign" \
 The experiment created above targets `country` US or CA and `browser` chrome or firefox,
 so the `context` says both. User `123` is enrolled in `control`. A user whose context does
 not match gets the control with `"assigned": false` and `"reason": "targeting"`, and
-nothing is recorded for them.
+no assignment and no view event are recorded for them.
 
 Step 2: Track a conversion for that experiment (variant is resolved from the assignment):
 
@@ -1598,7 +1598,7 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
   }
   ```
   `assignments` is in request order, one entry per user. `assigned: false` means the user was not
-  enrolled and nothing was recorded for them; `variant_id` is then the control, the experience to
+  enrolled and no assignment was recorded for them; `variant_id` is then the control, the experience to
   show them, and `reason` says why: `holdout` (the user is in the global holdout),
   `mutual_exclusion` (the user is enrolled in, or hashed to, another experiment of the same mutual
   exclusion group), `targeting` (the user's `context` does not match the experiment's targeting

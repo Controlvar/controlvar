@@ -415,8 +415,10 @@ async def assign_user_to_experiment(
     ``coverage_percentage``, a hash of the user id and the experiment's key).
     Ineligible users receive HTTP 200 with the control variant,
     ``assigned: false`` and ``reason`` set to ``holdout`` |
-    ``mutual_exclusion`` | ``targeting`` | ``coverage``; nothing is recorded
-    for them.  Existing assignments are always returned as-is.
+    ``mutual_exclusion`` | ``targeting`` | ``coverage``; no assignment
+    and no view event are recorded for them.  While a measurable global
+    holdout is active, the user is still recorded for its results.  Existing
+    assignments are always returned as-is.
 
     An experiment that is not ACTIVE (a draft, or paused, completed or
     archived) answers every user, enrolled or not, with HTTP 200, its control

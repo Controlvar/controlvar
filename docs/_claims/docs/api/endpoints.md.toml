@@ -419,7 +419,7 @@ text = "User 123 is enrolled in control."
 by = ["docex:docs/api/endpoints.md#\"assigned\": true"]
 
 [[unit]]
-text = "A user whose context does not match gets the control with \"assigned\": false and \"reason\": \"targeting\", and nothing is recorded for them."
+text = "A user whose context does not match gets the control with \"assigned\": false and \"reason\": \"targeting\", and no assignment and no view event are recorded for them."
 by = ["test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_dashboard_shaped_targeting_rules_gate_new_users"]
 
 [[unit]]
@@ -2436,7 +2436,7 @@ text = "assignments is in request order, one entry per user."
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestParity::test_the_order_of_the_list_changes_no_answer"]
 
 [[unit]]
-text = "assigned: false means the user was not enrolled and nothing was recorded for them; variant_id is then the control, the experience to show them, and reason says why: holdout (the user is in the global holdout), mutual_exclusion (the user is enrolled in, or hashed to, another experiment of the same mutual exclusion group), targeting (the user's context does not match the experiment's targeting rules) or coverage (the user is outside the experiment's traffic coverage)."
+text = "assigned: false means the user was not enrolled and no assignment was recorded for them; variant_id is then the control, the experience to show them, and reason says why: holdout (the user is in the global holdout), mutual_exclusion (the user is enrolled in, or hashed to, another experiment of the same mutual exclusion group), targeting (the user's context does not match the experiment's targeting rules) or coverage (the user is outside the experiment's traffic coverage)."
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestParity::test_each_user_gets_what_a_single_call_gives"]
 
 [[unit]]

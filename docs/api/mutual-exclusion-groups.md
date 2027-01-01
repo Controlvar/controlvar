@@ -43,8 +43,8 @@ their position. Each share includes its lower end, so a position exactly on the 
 two shares belongs to the upper one.
 
 A user who is not eligible is still answered by `POST /api/v1/tracking/assign`, with status
-`200`, the control variant, `"assigned": false` and `"reason": "mutual_exclusion"`. Nothing
-is recorded for them.
+`200`, the control variant, `"assigned": false` and `"reason": "mutual_exclusion"`. No
+assignment and no view event are recorded for them.
 
 **Enrolment is sticky across the group.** A user enrolled in one experiment of a group is
 never enrolled in another experiment of that group, even as experiments are activated,
