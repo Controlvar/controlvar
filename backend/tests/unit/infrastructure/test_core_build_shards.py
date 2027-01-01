@@ -1,9 +1,10 @@
 """``core-build`` runs the core profile in shards, and its summary proves they ran it all (#2126).
 
 As one job, ``core-build`` took 97 to 146 minutes against its 180-minute
-limit. It now runs as ``core-build-shard``, a matrix of four jobs named
+limit. It now runs as ``core-build-shard``, a matrix of five jobs named
 ``core-build (shard N)``, each ``scripts/core_build.sh --profile core --shard
-N/4``, and ``core-build``, the required check, is their summary. Each way this
+N/5`` (four until a shard took 67.9 minutes of its 75), and ``core-build``,
+the required check, is their summary. Each way this
 can be green over less than the single job proved is pinned here:
 
 * a matrix that is not a typed list ``1..n``, a total typed beside it, or
@@ -53,7 +54,7 @@ if not GATE.is_file():
 
 SHARD_JOB = "core-build-shard"
 SUMMARY = "core-build"
-SHARDS = [1, 2, 3, 4]
+SHARDS = [1, 2, 3, 4, 5]
 BUILD_STEP = "core build"
 UPLOAD_STEP = "Upload the shard reports"
 DOWNLOAD_STEP = "Collect the shard reports"
@@ -106,8 +107,9 @@ def test_the_shards_are_a_static_matrix_that_does_not_fail_fast():
 
 def test_a_shard_has_75_minutes():
     """75: as one job core-build took up to 146 minutes, and a shard is about
-    a quarter of its two pytest sessions. A shard over 60 minutes adds a
-    shard to the matrix, not minutes here."""
+    a fifth of its two pytest sessions. A shard over 60 minutes adds a
+    shard to the matrix, not minutes here (four shards became five when
+    shards took 61.0 to 67.9 minutes, #2126)."""
     assert _jobs()[SHARD_JOB].get("timeout-minutes") == 75
 
 
@@ -379,7 +381,7 @@ TREE = """
 
 
 def _shard_reports(tmp_path: Path, env: Dict[str, str] | None = None) -> Path:
-    """Four shards of each suite, each a real pytest session with the shard
+    """One real pytest session per shard of each suite, with the shard
     plugin and the script's `-p no:cov`, the two reports of shard N laid out
     as download-artifact writes the artifact core-build-shard-report-N."""
     root = tmp_path / "tree"
@@ -451,12 +453,13 @@ def _run_checker(tmp_path: Path, temp: Path) -> subprocess.CompletedProcess:
     return _run_step(_step(SUMMARY, CHECKER_STEP), work, {"RUNNER_TEMP": str(temp)})
 
 
-def test_the_checker_step_passes_four_real_shards_of_both_suites(tmp_path):
+def test_the_checker_step_passes_every_real_shard_of_both_suites(tmp_path):
     done = _run_checker(tmp_path, _shard_reports(tmp_path, {"FIXTURE_SKIP": "1"}))
     assert done.returncode == 0, done.stdout + done.stderr
     for suite in SUITES:
-        assert f"{suite}: 4 shards, 22 collected, each ran exactly once" in (
-            done.stdout
+        assert (
+            f"{suite}: {len(SHARDS)} shards, 22 collected, each ran exactly once"
+            in done.stdout
         ), done.stdout
 
 
@@ -486,7 +489,10 @@ def test_a_shard_with_no_report_is_refused(tmp_path):
     done = _run_checker(tmp_path, temp)
     assert done.returncode == 1, done.stdout + done.stderr
     for suite in SUITES:
-        assert f"PROBLEM: {suite}: shard(s) [3] of 4 have no report" in done.stdout
+        assert (
+            f"PROBLEM: {suite}: shard(s) [3] of {len(SHARDS)} have no report"
+            in done.stdout
+        ), done.stdout
     assert "::error::" in done.stdout
 
 

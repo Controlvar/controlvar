@@ -13,13 +13,22 @@ import { ModulesProvider } from '@/contexts/ModulesContext';
 import type { UserMe } from '@/services/api';
 import ConnectionPage from '@modules/pages/warehouse/connections/[id]';
 import { warehouseService } from '@modules/services/warehouse';
+import { shapeErrors } from '@/tests/helpers/openapiShape';
+import { DATABRICKS_TEST_COST_NOTE } from '@modules/components/warehouse/common';
+import { DATABRICKS_SAVED_TOGETHER } from '@modules/components/warehouse/validation';
 import {
+  CLIENT_SECRET_SENTINEL,
+  DATABRICKS_CLIENT_ID,
+  DATABRICKS_HOST,
+  DATABRICKS_OTHER_HOST,
+  DATABRICKS_WAREHOUSE_ID,
   KEY_SENTINEL,
   SERVICE_ACCOUNT_JSON,
   WAREHOUSE_INFO,
   apiError,
   connection,
   connectors,
+  databricksConnection,
   snowflakeConnection,
   user,
 } from './fixtures';
@@ -211,6 +220,137 @@ describe('edit', () => {
     expect(svc.updateConnection.mock.calls[1][1]).toMatchObject({ service_account_json: SERVICE_ACCOUNT_JSON });
     await screen.findByTestId('warehouse-connection-details');
     expect(document.body.innerHTML).not.toContain(KEY_SENTINEL);
+  });
+});
+
+describe('a Databricks connection', () => {
+  beforeEach(() => {
+    svc.getConnection.mockResolvedValue(databricksConnection());
+    svc.listConnectors.mockResolvedValue(connectors({ databricks: true }));
+    svc.testConnection.mockResolvedValue({ ok: true, warehouse_type: 'databricks', promoted_pending_key: false });
+    svc.updateConnection.mockImplementation(async (_id, body) =>
+      databricksConnection({
+        name: body.name,
+        parameters: {
+          workspace_host: (body as { workspace_host: string }).workspace_host,
+          warehouse_id: (body as { warehouse_id: string }).warehouse_id,
+          client_id: (body as { client_id: string }).client_id,
+        },
+      }),
+    );
+  });
+
+  async function edit() {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    return screen.getByLabelText(/^Replace the client secret/);
+  }
+
+  function saveChanges() {
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  }
+
+  it('shows its workspace host, SQL warehouse ID and client ID, and what a test costs', async () => {
+    renderPage();
+    const details = await screen.findByTestId('warehouse-connection-details');
+    for (const [label, value] of [
+      ['Workspace host', DATABRICKS_HOST],
+      ['SQL warehouse ID', DATABRICKS_WAREHOUSE_ID],
+      ['Client ID', DATABRICKS_CLIENT_ID],
+    ]) {
+      const term = within(details).getByText(label);
+      expect(term.nextElementSibling).toHaveTextContent(value);
+    }
+    expect(details).not.toHaveTextContent('Most data per query');
+    expect(screen.getByRole('button', { name: 'Test connection' })).toHaveAccessibleDescription(DATABRICKS_TEST_COST_NOTE);
+  });
+
+  it('keeps Edit and Test disabled while the deployment has not enabled Databricks', async () => {
+    svc.getConnection.mockResolvedValue(databricksConnection({ enabled: false }));
+    svc.listConnectors.mockResolvedValue(connectors());
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+  });
+
+  it.each([
+    ['workspace host', /^Workspace host/, DATABRICKS_OTHER_HOST],
+    ['client ID', /^Client ID/, '9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f'],
+  ])('refuses a changed %s without the secret, at the secret, before sending anything', async (_what, label, value) => {
+    const secret = await edit();
+    expect(secret).toHaveValue('');
+    expect(secret).toHaveAccessibleDescription(expect.stringContaining('Leave empty to keep the stored secret.'));
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    saveChanges();
+    expect(secret).toHaveAttribute('aria-invalid', 'true');
+    expect(secret).toHaveAccessibleDescription(expect.stringContaining(DATABRICKS_SAVED_TOGETHER));
+    expect(secret).toHaveFocus();
+    expect(svc.updateConnection).not.toHaveBeenCalled();
+  });
+
+  it('sends a changed host together with the new secret, as the API’s update body', async () => {
+    const secret = await edit();
+    fireEvent.change(screen.getByLabelText(/^Workspace host/), { target: { value: DATABRICKS_OTHER_HOST } });
+    fireEvent.change(secret, { target: { value: CLIENT_SECRET_SENTINEL } });
+    await act(async () => saveChanges());
+    await waitFor(() => expect(svc.updateConnection).toHaveBeenCalledTimes(1));
+    const sent = svc.updateConnection.mock.calls[0][1];
+    expect(sent).toMatchObject({ workspace_host: DATABRICKS_OTHER_HOST, client_secret: CLIENT_SECRET_SENTINEL });
+    expect(shapeErrors('DatabricksConnectionUpdate', sent)).toEqual([]);
+    expect(await screen.findByText('Changes saved.')).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(CLIENT_SECRET_SENTINEL);
+  });
+
+  it('sends a secret alone, with the host and client ID unchanged', async () => {
+    const secret = await edit();
+    fireEvent.change(secret, { target: { value: CLIENT_SECRET_SENTINEL } });
+    await act(async () => saveChanges());
+    await waitFor(() => expect(svc.updateConnection).toHaveBeenCalledTimes(1));
+    const sent = svc.updateConnection.mock.calls[0][1];
+    expect(sent).toEqual({
+      warehouse_type: 'databricks',
+      name: 'Lakehouse',
+      workspace_host: DATABRICKS_HOST,
+      warehouse_id: DATABRICKS_WAREHOUSE_ID,
+      client_id: DATABRICKS_CLIENT_ID,
+      client_secret: CLIENT_SECRET_SENTINEL,
+      query_timeout_seconds: 20,
+      max_runs_per_day: 20,
+    });
+    expect(shapeErrors('DatabricksConnectionUpdate', sent)).toEqual([]);
+    expect(await screen.findByText('Changes saved.')).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(CLIENT_SECRET_SENTINEL);
+  });
+
+  it('sends no client_secret when the secret is left empty and the host and client ID are unchanged', async () => {
+    await edit();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Renamed' } });
+    saveChanges();
+    await waitFor(() => expect(svc.updateConnection).toHaveBeenCalledTimes(1));
+    const sent = svc.updateConnection.mock.calls[0][1];
+    expect(sent).not.toHaveProperty('client_secret');
+    expect(sent).not.toHaveProperty('max_bytes_per_query');
+    expect(shapeErrors('DatabricksConnectionUpdate', sent)).toEqual([]);
+  });
+
+  it('shows the API’s client_secret_required at the secret field', async () => {
+    // The API's body, copied from its own test (test_connections_api.py).
+    svc.updateConnection.mockRejectedValue(
+      apiError(
+        422,
+        'client_secret_required',
+        'Changing the workspace host or client ID needs the new client secret in the same request.',
+        'client_secret',
+      ),
+    );
+    const secret = await edit();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Renamed' } });
+    saveChanges();
+    await waitFor(() => expect(secret).toHaveAttribute('aria-invalid', 'true'));
+    expect(secret).toHaveAccessibleDescription(
+      expect.stringContaining('Changing the workspace host or client ID needs the new client secret in the same request.'),
+    );
+    expect(secret).toHaveFocus();
   });
 });
 

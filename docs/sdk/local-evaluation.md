@@ -208,10 +208,11 @@ of `"{userId}:{flagKey}"` read as a big-endian integer, mod 100). This is **not*
 
 A change made in the dashboard (turning a flag off, a rollout step, a safety rollback) reaches a
 process evaluating locally at its next successful refresh: by default within 33 seconds (the
-30-second interval plus up to 10%) while the API is reachable. For a flag with a split or a
-rule's own value, which the SDK asks the server about, a change other than turning it off follows
-the cache lifetime instead (above). How long each client takes, in local evaluation and out of
-it: [Turning a Flag Off](../feature-flags/kill-switch.md).
+30-second interval plus up to 10%) while the API is reachable. The default refresh interval may
+get shorter in a later release. For a flag with a split or a rule's own value, which the SDK asks
+the server about, a change other than turning it off follows the cache lifetime instead (above).
+How long each client takes, in local evaluation and out of it: [Turning a Flag
+Off](../feature-flags/kill-switch.md).
 
 While the API is unreachable (errors, timeouts), the SDK keeps serving the last ruleset it received,
 so **a flag turned off during an outage stays on in that process until the API is reachable again**.

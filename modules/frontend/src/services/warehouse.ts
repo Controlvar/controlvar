@@ -4,10 +4,11 @@
  * Connections and sources (W5a). Every call goes through `apiFetch`, so a
  * refusal arrives as an `ApiError` whose `detail` is `{code, message, field?}`.
  *
- * Credentials: the only secret a request can carry is a BigQuery
- * service-account key, and it travels in the JSON body of a create, an update
- * or a test -- never in a URL. No response carries it back, and nothing here
- * keeps a copy: the caller's form owns the value and clears it after a save.
+ * Credentials: a request can carry one of two secrets, a BigQuery
+ * service-account key or a Databricks client secret, and either travels in the
+ * JSON body of a create, an update or a test -- never in a URL. No response
+ * carries it back, and nothing here keeps a copy: the caller's form owns the
+ * value and clears it after a save.
  */
 import { LONG_REQUEST_TIMEOUT_MS, apiFetch } from '@/services/api';
 
@@ -20,9 +21,9 @@ import { LONG_REQUEST_TIMEOUT_MS, apiFetch } from '@/services/api';
 export const PREVIEW_REQUEST_TIMEOUT_MS = (1800 + 30 + 30) * 1000;
 
 
-export type WarehouseType = 'bigquery' | 'snowflake' | 'athena' | 'redshift';
+export type WarehouseType = 'bigquery' | 'snowflake' | 'athena' | 'redshift' | 'databricks';
 
-export const WAREHOUSE_TYPES: readonly WarehouseType[] = ['bigquery', 'snowflake', 'athena', 'redshift'];
+export const WAREHOUSE_TYPES: readonly WarehouseType[] = ['bigquery', 'snowflake', 'athena', 'redshift', 'databricks'];
 
 /** The names the API uses in its own copy. */
 export const WAREHOUSE_NAMES: Record<WarehouseType, string> = {
@@ -30,6 +31,7 @@ export const WAREHOUSE_NAMES: Record<WarehouseType, string> = {
   snowflake: 'Snowflake',
   athena: 'Amazon Athena',
   redshift: 'Amazon Redshift',
+  databricks: 'Databricks',
 };
 
 export function warehouseName(type: string): string {
@@ -141,7 +143,27 @@ export interface RedshiftClusterBody extends RedshiftCommon {
  */
 export type RedshiftBody = RedshiftServerlessBody | RedshiftClusterBody;
 
-export type ConnectionBody = SnowflakeBody | BigQueryBody | AthenaBody | RedshiftBody;
+/**
+ * A Databricks workspace hosted on AWS, its SQL warehouse, and the service
+ * principal the connection signs in as. Capped in time only: there is no
+ * `max_bytes_per_query`. Tested before it is saved, as BigQuery is.
+ */
+export interface DatabricksBody extends LimitsBody {
+  warehouse_type: 'databricks';
+  workspace_host: string;
+  warehouse_id: string;
+  client_id: string;
+  /**
+   * Write-only. Required on create and test. Left out on update to keep the
+   * stored secret; the host, client ID and secret are saved together.
+   */
+  client_secret?: string;
+}
+
+export type ConnectionBody = SnowflakeBody | BigQueryBody | AthenaBody | RedshiftBody | DatabricksBody;
+
+/** The bodies the API can test before they are saved. */
+export type UnsavedTestBody = BigQueryBody | AthenaBody | DatabricksBody;
 
 export type SourceKind = 'assignment' | 'metric';
 export type MetricType = 'proportion' | 'mean';
@@ -164,7 +186,8 @@ export interface Source {
   connection_id: string;
   kind: SourceKind;
   name: string;
-  table: string;
+  /** Null for a source that is not a table or view. */
+  table: string | null;
   /** Role (`unit_id`, `experiment_key`, ...) -> the mapped column. */
   columns: Record<string, SourceColumn>;
   filters: SourceFilter[];
@@ -258,10 +281,10 @@ export const warehouseService = {
     apiFetch<void>(`/api/v1/warehouse/analysis/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   /**
-   * Test before saving (BigQuery, Athena). The body is held in memory by the API, not stored.
+   * Test before saving (BigQuery, Athena, Databricks). The body is held in memory by the API, not stored.
    * A test (and a validate) may use the API's whole 30 s budget, so it waits longer than that.
    */
-  testUnsavedConnection: (body: BigQueryBody | AthenaBody) =>
+  testUnsavedConnection: (body: UnsavedTestBody) =>
     apiFetch<ConnectionTestResult>(`/api/v1/warehouse/analysis/connections/test`, {
       method: 'POST',
       json: body,

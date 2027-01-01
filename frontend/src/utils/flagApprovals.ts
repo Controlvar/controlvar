@@ -10,6 +10,7 @@
  * (202) is still shown as waiting, because it is told apart by its body.
  */
 import type { ApprovalChangeSummary, ApprovalRequest } from '@/services/approvalRequests';
+import { unknownValueText } from '@/types/experiments';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import {
   FLAG_ENVIRONMENTS,
@@ -123,10 +124,10 @@ export const PAUSE_APPROVAL_NOTE =
 
 /**
  * On the flag page in Production while Production requires approval, for a
- * user who may change flags and is not a superuser: who can turn it off at once.
+ * user who may change flags and is not a superuser: who can turn it off in an emergency.
  */
 export const EMERGENCY_OFF_NOTE =
-  'To turn this flag off at once, ask a superuser to roll it back to 0% on this page. A rollback needs no approval.';
+  'To turn this flag off in an emergency, ask a superuser to roll it back to 0% on this page. A rollback needs no approval.';
 
 // ---------------------------------------------------------------------------
 // Words: the flag page's emergency rollback (EmergencyRollback). It is the
@@ -138,9 +139,20 @@ export const EMERGENCY_OFF_NOTE =
 // docs test that holds the guide's bold names to it reads the label itself.
 // ---------------------------------------------------------------------------
 
+/**
+ * Turning a flag off changes the server's answer; an app keeps an answer it
+ * already has (#2747). The 5 minutes are the SDKs' default cache lifetime:
+ * backend/tests/unit/sdk/test_kill_switch_numbers.py reads both.
+ */
+export const APP_KEEPS_ANSWER_NOTE =
+  'An app that already has an answer can keep it, usually for up to 5 minutes, and longer on an open screen or an offline device.';
+
+/** On a rollback's confirmation: when the server's answer changes, and the apps'. */
+export const ROLL_BACK_REACH = `Once you confirm, the server answers off. ${APP_KEEPS_ANSWER_NOTE}`;
+
 /** Beside the control, for a superuser. */
 export const ROLL_BACK_NOTE =
-  "To turn this flag off at once, roll it back to 0%. A rollback needs no approval and is recorded in the flag's history.";
+  "To turn this flag off in an emergency, roll it back to 0%. A rollback needs no approval and is recorded in the flag's history.";
 
 /** The control, and the docs' name for it. */
 export const ROLL_BACK_LABEL = 'Roll back to 0%';
@@ -154,7 +166,7 @@ export const ROLL_BACK_TITLE = 'Confirm Rollback';
  * schedule the flag may not have.
  */
 export const ROLL_BACK_EFFECT =
-  "The flag will be turned off for every user, including users matched by a targeting rule. They get the flag's off value. Its global rollout percentage goes to 0%. Any active rollout schedule of the flag is paused.";
+  `The flag will be turned off for every user, including users matched by a targeting rule. They get the flag's off value. Its global rollout percentage goes to 0%. Any active rollout schedule of the flag is paused. ${ROLL_BACK_REACH}`;
 
 /** Turning it on again, while Production requires approval. */
 export const ROLL_BACK_TURN_ON =
@@ -168,7 +180,7 @@ export const ROLL_BACK_PENDING = 'The change waiting for approval fails if it is
 
 /** The rollback answered `success: true`. */
 export function rolledBackText(name: string): string {
-  return `${name} is off for every user. Turning it on again needs an approved request, and it comes back at 0%.`;
+  return `${name} is off: the server answers off now. ${APP_KEEPS_ANSWER_NOTE} Turning the flag on again needs an approved request, and it comes back at 0%.`;
 }
 
 /** Only when the answer's `details.paused_schedules` names one or more (#2615's rule). */
@@ -276,8 +288,14 @@ export const ROLLOUT_REFUSED =
   'be activated, resumed, advanced by hand or changed while it is active. A ' +
   'superuser can turn approval off. Nothing was changed.';
 
-/** `approver_refusal_text`: someone who may not decide a request in *environment*. */
+/**
+ * `approver_refusal_text`: someone who may not decide a request in *environment*.
+ * An approver role this dashboard does not know is said as unknown.
+ */
 export function approverRefusalText(environment: string, role: string): string {
+  if (role !== 'ADMIN' && role !== 'DEVELOPER') {
+    return `Only an approver for ${environment} can approve or reject this change. ${unknownValueText('approver role')}.`;
+  }
   const who = role === 'DEVELOPER' ? 'the DEVELOPER or ADMIN role' : 'the ADMIN role';
   return `Only an approver for ${environment} can approve or reject this change: a user with ${who}, or a superuser.`;
 }

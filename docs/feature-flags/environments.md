@@ -382,8 +382,9 @@ request that waited (**Cancel request**), or the next change to that flag answer
 
 ### Turning a flag off in an emergency
 
-A superuser turns the flag off at once with **Roll back to 0%** on the flag's page in Production, or
-turns approval off. The rollback needs no approval, is recorded in the flag's audit history and
+A superuser turns the flag off with **Roll back to 0%** on the flag's page in Production, or turns
+approval off. Apps follow as for any change: see
+[How long each client takes](kill-switch.md#how-long-each-client-takes). The rollback needs no approval, is recorded in the flag's audit history and
 turns the flag off for every user. Its global rollout percentage goes to 0%, so the flag comes back
 at 0% when it is turned on again. Through the API it is the
 [manual rollback](safety.md#manual-rollback). **Admin → Safety** offers **Roll back** only for a

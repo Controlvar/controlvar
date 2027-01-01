@@ -4,6 +4,7 @@
  * identifier gate) so a mistake is named next to its field; the API applies
  * them again and is the one that decides. Nothing here makes a network call.
  */
+import { unknownValueText } from '@/types/experiments';
 import type { SourceKind, WarehouseType } from '@modules/services/warehouse';
 
 export type FieldErrors = Record<string, string>;
@@ -47,6 +48,28 @@ export const REDSHIFT_CLUSTER_HELP = 'Use a lower-case letter, then lower-case l
 export const REDSHIFT_DATABASE_HELP = 'Use lower-case letters, digits, _ and $, starting with a letter or _.';
 export const REDSHIFT_DB_USER_HELP =
   'Use lower-case letters, digits and _ + . @ -, starting with a letter (up to 64).';
+/**
+ * Databricks: each is the connector's own pattern (modules/backend/app/warehouse/databricks.py),
+ * anchored at both ends as the API anchors it. A value is checked exactly as typed.
+ */
+export const DATABRICKS_WORKSPACE_HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloud\.databricks\.com)$/;
+export const DATABRICKS_WAREHOUSE_ID = /^(?:[0-9a-f]{16})$/;
+export const DATABRICKS_CLIENT_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+export const DATABRICKS_CLIENT_SECRET = /^(?:[!-~]{16,512})$/;
+/** Workspaces hosted outside AWS (Azure, Google Cloud, government clouds): only the message depends on it. */
+const DATABRICKS_OTHER_CLOUD = /\.(?:azuredatabricks\.net|databricks\.azure\.(?:us|cn)|gcp\.databricks\.com|cloud\.databricks\.us)\.*\s*$/i;
+/** A Databricks statement's longest time limit, in seconds: the API's maximum and its default. */
+export const DATABRICKS_MAX_QUERY_SECONDS = 20;
+export const DATABRICKS_AWS_ONLY =
+  'Only Databricks workspaces hosted on AWS can be connected: the workspace host ends in .cloud.databricks.com.';
+export const DATABRICKS_HOST_HELP =
+  'Use the workspace’s own host: one label, then .cloud.databricks.com, in lower case, with no scheme, port or path.';
+export const DATABRICKS_WAREHOUSE_ID_HELP = 'Use the SQL warehouse’s ID: 16 characters, digits and a-f.';
+export const DATABRICKS_CLIENT_ID_HELP = 'Use the service principal’s Application ID, a UUID in lower case.';
+export const DATABRICKS_CLIENT_SECRET_HELP =
+  'Use the OAuth secret: 16 to 512 letters, digits and punctuation, with no spaces.';
+export const DATABRICKS_SAVED_TOGETHER =
+  'The host, client ID and secret are saved together: enter the client secret to change the host or client ID.';
 export const MAX_SERVICE_ACCOUNT_JSON_CHARS = 16 * 1024;
 /** Athena's workgroup cutoff cannot be below 10 MB; the API applies the same floor to BigQuery. */
 export const MIN_BYTES_PER_QUERY = 10_000_000;
@@ -104,6 +127,25 @@ export function checkSnowflakeRole(value: string): string | null {
   const shape = checkSnowflakeObject(value, 'Role');
   if (shape) return shape;
   return SNOWFLAKE_ADMIN_ROLES.includes(value.toUpperCase()) ? SNOWFLAKE_ROLE_REFUSED : null;
+}
+
+/**
+ * A Databricks workspace host, as typed (nothing is trimmed or lower-cased). A workspace hosted
+ * outside AWS gets its own message; the message never repeats the value.
+ */
+export function checkDatabricksHost(value: string): string | null {
+  if (!value.trim()) return 'Workspace host is required.';
+  if (DATABRICKS_OTHER_CLOUD.test(value)) return DATABRICKS_AWS_ONLY;
+  if (!DATABRICKS_WORKSPACE_HOST.test(value) || value.startsWith('accounts.') || value.includes('xn--')) {
+    return DATABRICKS_HOST_HELP;
+  }
+  return null;
+}
+
+/** A Databricks client secret, as typed. Empty means none was given; the caller decides if one is needed. */
+export function checkDatabricksSecret(value: string): string | null {
+  if (!value) return 'Client secret is required.';
+  return DATABRICKS_CLIENT_SECRET.test(value) ? null : DATABRICKS_CLIENT_SECRET_HELP;
 }
 
 export function checkPattern(value: string, pattern: RegExp, what: string, help: string): string | null {
@@ -165,6 +207,14 @@ const ATHENA_PART = /^[a-z0-9_]{1,255}$/;
  * identifier gate decides, and this only names a mistake next to its field.
  */
 const REDSHIFT_PART = /^[A-Za-z_][A-Za-z0-9_$]{0,126}$/;
+/**
+ * A Databricks catalog, schema or table name, and a column: the API's identifier gate
+ * (modules/backend/app/core/warehouse_identifiers.py), anchored. The catalogs the API does not
+ * read are refused there, by name.
+ */
+export const DATABRICKS_PART =
+  /^(?:(?=[A-Za-z0-9_-]{1,255}(?![A-Za-z0-9_-]))[A-Za-z0-9_](?:-?[A-Za-z0-9_]){0,254})$/;
+export const DATABRICKS_COLUMN = /^(?:[A-Za-z_][A-Za-z0-9_]{0,254})$/;
 
 export const DIALECTS: Record<WarehouseType, Dialect> = {
   snowflake: {
@@ -199,9 +249,25 @@ export const DIALECTS: Record<WarehouseType, Dialect> = {
     column: REDSHIFT_PART,
     columnHelp: 'Use letters, digits, _ and $, starting with a letter or _.',
   },
+  databricks: {
+    shape: 'catalog.schema.table',
+    example: 'analytics.experiments.exposures',
+    parts: 3,
+    part: () => DATABRICKS_PART,
+    column: DATABRICKS_COLUMN,
+    columnHelp: 'Use letters, digits and _, starting with a letter or _.',
+  },
 };
 
+/** Why a form for a warehouse type this dashboard does not know is not sent. */
+export const UNKNOWN_WAREHOUSE_TYPE = `${unknownValueText('warehouse type')}, so this form can't be saved here.`;
+
+export function isKnownWarehouseType(type: string): type is WarehouseType {
+  return Object.prototype.hasOwnProperty.call(DIALECTS, type);
+}
+
 export function checkTable(value: string, type: WarehouseType): string | null {
+  if (!isKnownWarehouseType(type)) return UNKNOWN_WAREHOUSE_TYPE;
   const d = DIALECTS[type];
   if (!value.trim()) return 'Table or view is required.';
   const parts = value.split('.');
@@ -213,6 +279,8 @@ export function checkTable(value: string, type: WarehouseType): string | null {
 
 export function checkColumn(value: string, type: WarehouseType, what: string): string | null {
   if (!value.trim()) return `${what} is required.`;
+  // checkTable has said it, once for the form.
+  if (!isKnownWarehouseType(type)) return null;
   return DIALECTS[type].column.test(value) ? null : DIALECTS[type].columnHelp;
 }
 

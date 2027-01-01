@@ -128,6 +128,13 @@ LATER = "t2599_metric_kinds"
 #: of 0.52.0's, so the start drops it with this revision's.
 LATER_METRIC_COLUMNS = ("kind", "definition", "delay_hours", "lookback_hours")
 LATER_EXPERIMENT_COLUMN = "activation_event_name"
+#: The modules revision 0.53.0's run applies first in a full tree (#1605): it
+#: widens ``ck_warehouse_connections_type``, which the start narrows back.
+DATABRICKS_REVISION = "modules_0008_databricks"
+#: The modules row of 0.53.0's start, from the lock map: what a full database
+#: at 0.52.0's heads records, and still records after an upgrade to this
+#: revision alone.
+(START_MODULES_ROW,) = [h for h in RELEASE.start_heads if h.startswith("modules_")]
 
 PARENT_ROWS = {CORE: {PARENT}, FULL: {PARENT, MODULES_HEAD}}
 BELOW_THE_PARENT_ROWS = {
@@ -138,6 +145,10 @@ ROWS = {CORE: {CORE_HEAD}, FULL: {CORE_HEAD, MODULES_HEAD}}
 #: Where every downgrade leg starts: this revision's own rows, whatever later
 #: revision the tree's head is.
 REVISION_ROWS = {CORE: {REVISION}, FULL: {REVISION, MODULES_HEAD}}
+#: 0.53.0's start upgraded to this revision and no further: its modules row
+#: is the start's, as ``upgrade t2598_decision_criteria`` applies no modules
+#: revision.
+UPGRADED_TO_REVISION_ROWS = {CORE: {REVISION}, FULL: {REVISION, START_MODULES_ROW}}
 
 TABLE = "experiments"
 CRITERIA = "decision_criteria"
@@ -301,10 +312,14 @@ COLUMNS_AT_THE_START = frozenset(
 def _to_the_start(engine, profile, schema) -> None:
     """Turn a bootstrapped *schema* into what 0.52.0 left: ``experiments``
     with 0.52.0's columns and no other, 0.53.0's start heads."""
-    assert set(RELEASE.declared) == {REVISION, LATER}, (
+    assert set(RELEASE.declared) == {REVISION, LATER, DATABRICKS_REVISION}, (
         f"0.53.0's run now applies {sorted(RELEASE.declared)}: drop what each of "
         "them adds, here, before the start is stamped"
     )
+    if profile == FULL:
+        # ``modules_0008_databricks``' widened type list, which the same run
+        # applies first: back to 0.52.0's.
+        tree_profiles.warehouse_types_at_0_52_0(engine, schema)
     assert PARENT in RELEASE.start_heads
     assert len(COLUMNS_AT_THE_START) == 34
     assert not set(COLUMNS) & COLUMNS_AT_THE_START
@@ -433,10 +448,11 @@ def test_an_earlier_database_gains_both_columns_and_no_data(
     upgrade = _upgrade(tree, scratch_schema)
     assert upgrade.returncode == 0, upgrade.stderr[-3000:]
     _report(profile, "after upgrade heads", test_db, scratch_schema)
-    assert re.findall(r"Running upgrade (\S+) -> (\S+),", upgrade.stderr) == [
-        (PARENT, REVISION),
-        (REVISION, LATER),
-    ]
+    expected = [(PARENT, REVISION), (REVISION, LATER)]
+    if profile == FULL:
+        # alembic applies the modules branch's revision of the run first.
+        expected = [(START_MODULES_ROW, DATABRICKS_REVISION), *expected]
+    assert re.findall(r"Running upgrade (\S+) -> (\S+),", upgrade.stderr) == expected
     assert _rows(test_db, scratch_schema) == ROWS[profile]
     assert _decision_columns(test_db, scratch_schema) == dict.fromkeys(
         COLUMNS, EXPECTED_COLUMN
@@ -497,7 +513,7 @@ def _upgraded_to_this_revision(test_db, profile, schema, tmp_path):
     tree = _at_the_start(test_db, profile, schema, tmp_path)
     upgrade = tree_profiles.alembic(tree, schema, "upgrade", REVISION)
     assert upgrade.returncode == 0, upgrade.stderr[-3000:]
-    assert _rows(test_db, schema) == REVISION_ROWS[profile]
+    assert _rows(test_db, schema) == UPGRADED_TO_REVISION_ROWS[profile]
     return tree
 
 
@@ -679,7 +695,7 @@ def test_the_upgrade_runs_exactly_its_statements(
     captured = _captured(tree, scratch_schema, tmp_path, "upgrade", REVISION)
     for statement in captured:
         print(f"[{profile}] captured: {statement[:200]}")
-    assert _rows(test_db, scratch_schema) == REVISION_ROWS[profile]
+    assert _rows(test_db, scratch_schema) == UPGRADED_TO_REVISION_ROWS[profile]
     assert _set_aside(captured) == _added(scratch_schema)
     first = captured.index(_added(scratch_schema)[1])
     assert captured[first - 1 : first + 3] == _added(scratch_schema)
@@ -726,7 +742,7 @@ def test_the_upgrade_holds_exactly_experiments_before_its_commit(
     print(f"[{profile}] captured: {found}")
     assert held.process.returncode == 0, held.output()[-3000:]
     lock_capture.assert_locks(found, DECLARED)
-    assert _rows(test_db, scratch_schema) == REVISION_ROWS[profile]
+    assert _rows(test_db, scratch_schema) == UPGRADED_TO_REVISION_ROWS[profile]
 
 
 # ---------------------------------------------------------------------------

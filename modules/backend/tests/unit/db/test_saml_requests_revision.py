@@ -62,7 +62,12 @@ def test_the_modules_branch_head_extends_it():
     assert REVISION not in heads
     assert len(heads) == 2, heads
     head = script.get_revision("modules_0007_sso_client_secret")
-    assert head.revision in heads
+    # modules_0007_sso_client_secret is no longer the head: the head descends
+    # from it.
+    (modules_head,) = [h for h in heads if h.startswith("modules_")]
+    assert head.revision in {
+        r.revision for r in script.walk_revisions("base", modules_head)
+    }
     assert head.down_revision == REVISION
 
 

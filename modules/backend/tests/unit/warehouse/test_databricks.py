@@ -527,11 +527,14 @@ def test_the_adapter_refuses_a_secret_saved_for_another_host():
     assert err.value.code is C.CREDENTIALS_UNAVAILABLE
 
 
-def test_databricks_is_not_available_anywhere_yet():
-    assert "databricks" not in connectors.KNOWN_CONNECTORS
-    assert "databricks" not in connectors.ENABLED_CONNECTORS
-    assert "databricks" not in connectors._NAMES
-    assert "databricks" not in WAREHOUSE_TYPES
+def test_databricks_is_a_known_type_and_enabled():
+    """A deployment knows the type and may use it: its check against a real
+    warehouse passed, so a connection of it is no longer 422
+    ``connector_disabled``."""
+    assert "databricks" in connectors.KNOWN_CONNECTORS
+    assert "databricks" in connectors.ENABLED_CONNECTORS
+    assert connectors._NAMES["databricks"] == "Databricks"
+    assert "databricks" in WAREHOUSE_TYPES
 
 
 def test_the_databricks_parameter_fields():

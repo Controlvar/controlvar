@@ -22,7 +22,7 @@
  *   target above 0, at most 10 (+1,000%) when relative, and when absolute at
  *   most 1 for a conversion lead metric (a share of users), else at most 1e9.
  */
-import { NEWER_READ_ONLY, type DecisionCriteria } from '@/types/experiments';
+import { NEWER_READ_ONLY, unknownValueText, type DecisionCriteria } from '@/types/experiments';
 
 // --- the API's defaults and bounds ---------------------------------------------
 
@@ -102,6 +102,16 @@ export const DEFAULT_CRITERIA_FORM: CriteriaFormState = {
 /** A number without float noise: 0.07 * 100 -> "7", not "7.000000000000001". */
 function plain(value: number): string {
   return String(Number(value.toPrecision(12)));
+}
+
+/**
+ * Whether the stored target is of a kind this dashboard does not know. The
+ * section then shows the criteria and offers no form: a save sends them
+ * whole, so it would replace the target with one of another kind.
+ */
+export function hasUnknownTargetKind(stored: DecisionCriteria | null | undefined): boolean {
+  const kind: unknown = stored?.target_effect?.kind;
+  return kind !== undefined && kind !== 'relative' && kind !== 'absolute';
 }
 
 /** The form a stored value starts from; the defaults when there is none. */
@@ -223,6 +233,7 @@ export function targetWords(
   if (target === null) {
     return `no target: any significant improvement${on} can ship once the other checks are met`;
   }
+  if (target.kind !== 'relative' && target.kind !== 'absolute') return unknownValueText('target kind');
   if (target.kind === 'relative') {
     return `a variant ships at a lift of at least +${plain(target.value * 100)}%${on}`;
   }

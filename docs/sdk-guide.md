@@ -46,8 +46,8 @@ On `/tracking/track`, `/tracking/batch` and `/tracking/events` an event's `metad
 
 An assign call for a user who is not eligible (global holdout, mutual exclusion group, targeting
 rules or traffic coverage) still answers 200 with the control variant, `assigned: false` and
-`reason` set to `holdout`, `mutual_exclusion`, `targeting` or `coverage`; nothing is recorded for
-that user. An experiment that is not
+`reason` set to `holdout`, `mutual_exclusion`, `targeting` or `coverage`; no assignment and no view
+event are recorded for that user. An experiment that is not
 ACTIVE answers every user the same way, with `reason` set to its status (`draft`, `paused`,
 `completed` or `archived`). Otherwise `assigned` is `true`,
 `reason` is `assigned`, and every call, sticky ones included, records that the user saw the experiment.

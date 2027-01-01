@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ConnectorOut(BaseModel):
-    warehouse_type: Literal["bigquery", "snowflake", "athena", "redshift"]
+    warehouse_type: Literal["bigquery", "snowflake", "athena", "redshift", "databricks"]
     name: str
     enabled: bool
 
@@ -40,7 +40,8 @@ class ConnectionOut(BaseModel):
     #: The non-secret parameters (account, user, role, warehouse; billing
     #: project, location, service-account e-mail; region, role ARN,
     #: workgroup, database; for Amazon Redshift, workgroup_name or
-    #: cluster_identifier and db_user).
+    #: cluster_identifier and db_user; for Databricks, workspace_host,
+    #: warehouse_id and client_id).
     parameters: Dict[str, str]
     credentials_status: Literal[
         "ok", "unavailable", "needs_new_credentials", "pending_key"
@@ -94,7 +95,13 @@ class SourceOut(BaseModel):
     connection_id: uuid.UUID
     kind: Literal["assignment", "metric"]
     name: str
-    table: str
+    #: Nullable before any source is: a stable field cannot become so later.
+    table: Optional[str] = Field(
+        description=(
+            "The table or view, named in full. Null when the source is not a "
+            "table or view; every source has one today."
+        ),
+    )
     columns: Dict[str, SourceColumnOut]
     filters: List[Dict[str, Any]]
     metric_type: Optional[str] = None

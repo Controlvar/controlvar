@@ -1,10 +1,10 @@
 /**
  * Create or edit a warehouse connection (ADMIN only; the page decides).
  *
- * The one secret, a BigQuery service-account key, lives in this component's
- * state and nowhere else: it is sent in the request body, it is cleared the
- * moment a save succeeds, and nothing renders it except the textarea it was
- * typed into. The API never returns it.
+ * The two secrets, a BigQuery service-account key and a Databricks client
+ * secret, each live in this component's state and nowhere else: each is sent
+ * in the request body, cleared the moment a save succeeds, and rendered by
+ * nothing except the field it was typed into. The API never returns either.
  *
  * Only enabled connectors can be chosen. A connector the deployment has not
  * enabled is listed, marked "Not yet available", and its option is disabled;
@@ -21,8 +21,10 @@ import {
   ConnectionBody,
   ConnectionCreated,
   Connector,
+  DatabricksBody,
   RedshiftBody,
   SnowflakeBody,
+  UnsavedTestBody,
   WarehouseType,
   warehouseName,
   warehouseService,
@@ -31,6 +33,7 @@ import {
   ActionError,
   BUTTON_PRIMARY,
   BUTTON_SECONDARY,
+  DATABRICKS_TEST_COST_NOTE,
   Field,
   INPUT_CLASS,
   errorField,
@@ -44,7 +47,14 @@ import {
   BIGQUERY_LOCATION_HELP,
   BIGQUERY_PROJECT,
   BIGQUERY_PROJECT_HELP,
+  DATABRICKS_CLIENT_ID,
+  DATABRICKS_CLIENT_ID_HELP,
+  DATABRICKS_MAX_QUERY_SECONDS,
+  DATABRICKS_SAVED_TOGETHER,
+  DATABRICKS_WAREHOUSE_ID,
+  DATABRICKS_WAREHOUSE_ID_HELP,
   FieldErrors,
+  isKnownWarehouseType,
   REDSHIFT_CLUSTER,
   REDSHIFT_CLUSTER_HELP,
   REDSHIFT_DATABASE,
@@ -56,6 +66,8 @@ import {
   ROLE_ARN,
   ROLE_ARN_HELP,
   checkBytesPerQuery,
+  checkDatabricksHost,
+  checkDatabricksSecret,
   checkInteger,
   checkName,
   checkPattern,
@@ -65,6 +77,7 @@ import {
   checkSnowflakeRole,
   formatBytes,
   gigabytesToBytes,
+  UNKNOWN_WAREHOUSE_TYPE,
 } from '@modules/components/warehouse/validation';
 
 type Values = Record<string, string>;
@@ -74,6 +87,22 @@ export type RedshiftShape = 'serverless' | 'provisioned';
 
 /** The types whose queries are capped in bytes; the others are capped in time. */
 export const BYTE_CAPPED: ReadonlySet<WarehouseType> = new Set<WarehouseType>(['bigquery', 'athena']);
+
+/**
+ * The types tested before they are saved: such a connection is saved only once a test has passed
+ * with exactly the values being saved. A role's trust policy (Athena, Redshift) needs the external
+ * ID generated on save, and a Snowflake key pair is generated on save, so those are tested after.
+ */
+export const TEST_BEFORE_SAVE: ReadonlySet<WarehouseType> = new Set<WarehouseType>(['bigquery', 'databricks']);
+
+/** The Databricks time-limit help: Controlvar asks Databricks to cancel, and the limit is at most 20 s. */
+export const DATABRICKS_TIME_LIMIT_HELP =
+  'Seconds each statement may run, 10 to 20. Controlvar asks Databricks to cancel a statement still running at ' +
+  'this limit, so each statement must finish within 20 seconds: use a serverless or already-running SQL ' +
+  'warehouse, because time spent starting the warehouse counts. Default 20.';
+
+/** Whether a Databricks secret must be given: on create; on edit once the host or client ID changes. */
+type SecretRule = 'required' | 'together' | 'optional';
 
 const REDSHIFT_SHAPES: { value: RedshiftShape; label: string; help: string }[] = [
   { value: 'serverless', label: 'Serverless workgroup', help: 'Amazon Redshift Serverless.' },
@@ -108,7 +137,15 @@ const DEFAULTS: Values = {
   cluster_identifier: '',
   db_user: '',
   database: '',
+  workspace_host: '',
+  warehouse_id: '',
+  client_id: '',
 };
+
+/** The time limit a new connection starts with: the API's default for its type. */
+function defaultTimeLimit(type: WarehouseType | null): string {
+  return type === 'databricks' ? String(DATABRICKS_MAX_QUERY_SECONDS) : DEFAULTS.query_timeout_seconds;
+}
 
 /** Where an API `field` lands in this form. */
 const FIELD_ORDER = [
@@ -127,13 +164,17 @@ const FIELD_ORDER = [
   'db_user',
   'database',
   'service_account_json',
+  'workspace_host',
+  'warehouse_id',
+  'client_id',
+  'client_secret',
   'max_bytes_per_query',
   'query_timeout_seconds',
   'max_runs_per_day',
 ];
 
-function initialValues(connection?: Connection | null): Values {
-  if (!connection) return { ...DEFAULTS };
+function initialValues(connection: Connection | null | undefined, type: WarehouseType | null): Values {
+  if (!connection) return { ...DEFAULTS, query_timeout_seconds: defaultTimeLimit(type) };
   const values: Values = { ...DEFAULTS, ...connection.parameters };
   values.name = connection.name;
   values.query_timeout_seconds = String(connection.query_timeout_seconds);
@@ -147,13 +188,23 @@ function initialShape(connection?: Connection | null): RedshiftShape {
   return connection?.parameters?.cluster_identifier ? 'provisioned' : 'serverless';
 }
 
-function check(type: WarehouseType, v: Values, key: string, keyRequired: boolean, shape: RedshiftShape): FieldErrors {
+function check(
+  type: WarehouseType,
+  v: Values,
+  key: string,
+  keyRequired: boolean,
+  shape: RedshiftShape,
+  secret: string,
+  secretRule: SecretRule,
+): FieldErrors {
   const e: FieldErrors = {};
   const put = (field: string, message: string | null) => {
     if (message) e[field] = message;
   };
   put('name', checkName(v.name));
-  put('query_timeout_seconds', checkInteger(v.query_timeout_seconds, 'Query time limit', 10, 86400));
+  // The API's bound per type: a Databricks statement may run for at most 20 s.
+  const maxSeconds = type === 'databricks' ? DATABRICKS_MAX_QUERY_SECONDS : 86400;
+  put('query_timeout_seconds', checkInteger(v.query_timeout_seconds, 'Query time limit', 10, maxSeconds));
   put('max_runs_per_day', checkInteger(v.max_runs_per_day, 'Analyses per day', 1, 10000));
   const role = () => {
     put('region', checkPattern(v.region, AWS_REGION, 'Region', 'Use an AWS region code such as eu-west-1.'));
@@ -191,12 +242,19 @@ function check(type: WarehouseType, v: Values, key: string, keyRequired: boolean
       }
       put('database', checkPattern(v.database, REDSHIFT_DATABASE, 'Database', REDSHIFT_DATABASE_HELP));
       return e;
+    case 'databricks':
+      put('workspace_host', checkDatabricksHost(v.workspace_host));
+      put('warehouse_id', checkPattern(v.warehouse_id, DATABRICKS_WAREHOUSE_ID, 'SQL warehouse ID', DATABRICKS_WAREHOUSE_ID_HELP));
+      put('client_id', checkPattern(v.client_id, DATABRICKS_CLIENT_ID, 'Client ID', DATABRICKS_CLIENT_ID_HELP));
+      if (secret || secretRule === 'required') put('client_secret', checkDatabricksSecret(secret));
+      else if (secretRule === 'together') put('client_secret', DATABRICKS_SAVED_TOGETHER);
+      return e;
     default:
       return assertNever(type);
   }
 }
 
-function buildBody(type: WarehouseType, v: Values, key: string, shape: RedshiftShape): ConnectionBody {
+function buildBody(type: WarehouseType, v: Values, key: string, shape: RedshiftShape, secret: string): ConnectionBody {
   const limits = {
     name: v.name,
     query_timeout_seconds: Number(v.query_timeout_seconds),
@@ -253,9 +311,26 @@ function buildBody(type: WarehouseType, v: Values, key: string, shape: RedshiftS
           : { ...common, cluster_identifier: v.cluster_identifier, db_user: v.db_user };
       return body;
     }
+    case 'databricks': {
+      // No byte cap. An empty secret is left out, which keeps the stored one on an update.
+      const body: DatabricksBody = {
+        ...limits,
+        warehouse_type: 'databricks',
+        workspace_host: v.workspace_host,
+        warehouse_id: v.warehouse_id,
+        client_id: v.client_id,
+      };
+      if (secret) body.client_secret = secret;
+      return body;
+    }
     default:
       return assertNever(type);
   }
+}
+
+/** Whether the API can test this body before it is saved, and the form asks for that. */
+function testsBeforeSave(body: ConnectionBody): body is UnsavedTestBody {
+  return TEST_BEFORE_SAVE.has(body.warehouse_type);
 }
 
 /** The help under the Region field, per role-based type. */
@@ -286,13 +361,14 @@ export interface ConnectionFormProps {
 
 export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel }: ConnectionFormProps) {
   const enabledTypes = connectors.filter((c) => c.enabled).map((c) => c.warehouse_type);
-  const [type, setType] = useState<WarehouseType | null>(
-    mode === 'edit' && connection ? connection.warehouse_type : enabledTypes[0] ?? null,
-  );
-  const [values, setValues] = useState<Values>(() => initialValues(connection));
+  const initialType = mode === 'edit' && connection ? connection.warehouse_type : enabledTypes[0] ?? null;
+  const [type, setType] = useState<WarehouseType | null>(initialType);
+  const [values, setValues] = useState<Values>(() => initialValues(connection, initialType));
   const [shape, setShape] = useState<RedshiftShape>(() => initialShape(connection));
   // The service-account key: this state, the textarea, the request body. Nothing else.
   const [serviceAccountJson, setServiceAccountJson] = useState('');
+  // The Databricks client secret: this state, its password field, the request body. Nothing else.
+  const [clientSecret, setClientSecret] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -303,11 +379,20 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
 
   const typeEnabled = type !== null && enabledTypes.includes(type);
   const keyRequired = mode === 'create';
-  // BigQuery only: a role's trust policy (Athena, Redshift) needs the external ID generated on
-  // save, and a Snowflake key pair is generated on save, so all three are tested after saving.
-  const testable = mode === 'create' && type === 'bigquery';
-  // The UX rule: a BigQuery key is saved only once a test has passed with exactly these values.
-  const testRequired = mode === 'create' && type === 'bigquery';
+  // The host, client ID and secret are saved together: an edit that changes the host or the
+  // client ID needs the secret again, as the API's client_secret_required says.
+  const stored = connection?.parameters ?? {};
+  const secretRule: SecretRule =
+    mode === 'create'
+      ? 'required'
+      : values.workspace_host !== stored.workspace_host || values.client_id !== stored.client_id
+        ? 'together'
+        : 'optional';
+  // TEST_BEFORE_SAVE (BigQuery, Databricks) only: a role's trust policy (Athena, Redshift) needs the
+  // external ID generated on save, and a Snowflake key pair is generated on save, so those are tested after saving.
+  const testable = mode === 'create' && type !== null && TEST_BEFORE_SAVE.has(type);
+  // The UX rule: such a connection is saved only once a test has passed with exactly these values.
+  const testRequired = mode === 'create' && type !== null && TEST_BEFORE_SAVE.has(type);
   const testCurrent = test !== null && test.version === version;
   const testPassed = testCurrent && test?.status === 'passed';
   const byteCapped = type !== null && BYTE_CAPPED.has(type);
@@ -352,14 +437,18 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
       setSubmitError(type ? `${warehouseName(type)} isn't available on this deployment yet.` : 'Choose a warehouse.');
       return null;
     }
-    const found = check(type, values, serviceAccountJson, keyRequired, shape);
+    if (!isKnownWarehouseType(type)) {
+      setSubmitError(UNKNOWN_WAREHOUSE_TYPE);
+      return null;
+    }
+    const found = check(type, values, serviceAccountJson, keyRequired, shape, clientSecret, secretRule);
     setErrors(found);
     if (Object.keys(found).length > 0) {
       setSubmitError(null);
       focusFirstError(found);
       return null;
     }
-    return buildBody(type, values, serviceAccountJson, shape);
+    return buildBody(type, values, serviceAccountJson, shape, clientSecret);
   };
 
   const applyServerError = (err: unknown, fallback: string) => {
@@ -378,7 +467,7 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
   const runTest = async () => {
     setSubmitError(null);
     const body = validate();
-    if (!body || body.warehouse_type !== 'bigquery') return;
+    if (!body || !testsBeforeSave(body)) return;
     const at = version;
     setTest({ status: 'running', message: 'Testing the connection…', version: at });
     try {
@@ -410,8 +499,9 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
         mode === 'create'
           ? await warehouseService.createConnection(body)
           : await warehouseService.updateConnection(connection!.id, body);
-      // The key has been sent; keep no copy of it.
+      // The key or secret has been sent; keep no copy of it.
       setServiceAccountJson('');
+      setClientSecret('');
       onSaved(saved);
     } catch (err) {
       applyServerError(err, 'The connection was not saved.');
@@ -484,6 +574,12 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
                   aria-describedby={c.enabled ? undefined : `${id}-status`}
                   onChange={() => {
                     setType(c.warehouse_type);
+                    // A time limit left at the old type's default becomes the new type's default.
+                    setValues((v) =>
+                      v.query_timeout_seconds === defaultTimeLimit(type)
+                        ? { ...v, query_timeout_seconds: defaultTimeLimit(c.warehouse_type) }
+                        : v,
+                    );
                     setErrors({});
                     setTest(null);
                     edited();
@@ -624,6 +720,51 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
             </>
           )}
 
+          {type === 'databricks' && (
+            <>
+              {input(
+                'workspace_host',
+                'Workspace host',
+                'The Server hostname on the SQL warehouse’s Connection details tab. Only workspaces hosted on AWS can be connected: the host ends in .cloud.databricks.com.',
+              )}
+              {input('warehouse_id', 'SQL warehouse ID', 'The ID of the SQL warehouse queries run on.')}
+              {input('client_id', 'Client ID', 'The Application ID of the service principal Controlvar signs in as.')}
+              <Field
+                id="wh-conn-client_secret"
+                label={mode === 'create' ? 'Client secret' : 'Replace the client secret'}
+                required={mode === 'create'}
+                error={errors.client_secret}
+                help={
+                  mode === 'create'
+                    ? 'An OAuth secret generated for that service principal. It is stored encrypted and never shown again.'
+                    : 'Leave empty to keep the stored secret. The host, client ID and secret are saved together, so changing the host or client ID needs the secret too. It is never shown again.'
+                }
+              >
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="password"
+                    data-testid="wh-conn-client-secret"
+                    value={clientSecret}
+                    onChange={(e) => {
+                      setClientSecret(e.target.value);
+                      setErrors((prev) => {
+                        if (!prev.client_secret) return prev;
+                        const next = { ...prev };
+                        delete next.client_secret;
+                        return next;
+                      });
+                      edited();
+                    }}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    className={INPUT_CLASS}
+                  />
+                )}
+              </Field>
+            </>
+          )}
+
           <fieldset className="space-y-4 rounded-md border border-slate-200 p-4">
             <legend className="px-1 text-sm font-medium text-slate-800">Limits</legend>
             {byteCapped &&
@@ -635,9 +776,12 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
                   : 'Must be at least your workgroup’s per-query data limit; runs are refused otherwise.',
                 { inputMode: 'decimal' },
               )}
-            {input('query_timeout_seconds', 'Query time limit (seconds)', 'The warehouse stops a query that runs longer. Default 300.', {
-              inputMode: 'numeric',
-            })}
+            {input(
+              'query_timeout_seconds',
+              'Query time limit (seconds)',
+              type === 'databricks' ? DATABRICKS_TIME_LIMIT_HELP : 'The warehouse stops a query that runs longer. Default 300.',
+              { inputMode: 'numeric' },
+            )}
             {input(
               'max_runs_per_day',
               'Analyses per day',
@@ -664,9 +808,20 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
 
           {testable && (
             <div className="space-y-2">
-              <button type="button" onClick={runTest} disabled={test?.status === 'running'} className={BUTTON_SECONDARY}>
+              <button
+                type="button"
+                onClick={runTest}
+                disabled={test?.status === 'running'}
+                aria-describedby={type === 'databricks' ? 'wh-conn-test-cost' : undefined}
+                className={BUTTON_SECONDARY}
+              >
                 Test connection
               </button>
+              {type === 'databricks' && (
+                <p id="wh-conn-test-cost" className="text-xs text-slate-600">
+                  {DATABRICKS_TEST_COST_NOTE}
+                </p>
+              )}
               <div
                 ref={resultRef}
                 tabIndex={-1}
@@ -702,7 +857,7 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
           </div>
           {testRequired && !testPassed && (
             <p id="wh-conn-save-note" className="text-xs text-slate-600">
-              A BigQuery connection is saved once a test has passed with exactly these values.
+              A {warehouseName(type)} connection is saved once a test has passed with exactly these values.
             </p>
           )}
         </>

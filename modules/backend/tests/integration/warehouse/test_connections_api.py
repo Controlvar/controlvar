@@ -95,11 +95,13 @@ def test_a_connector_disabled_after_creation_is_refused_at_use(wh):
 def test_the_connector_list_follows_the_enabled_set(wh):
     viewer = wh.as_("VIEWER")
     listed = viewer.get(f"{WA}/connectors").json()["connectors"]
+    # Databricks is a known type now, listed and not enabled.
     assert {c["warehouse_type"]: c["enabled"] for c in listed} == {
         "bigquery": True,
         "snowflake": False,
         "athena": True,
         "redshift": False,
+        "databricks": False,
     }
     # Without the test's override: what this code ships with.
     app.dependency_overrides.pop(wa.get_enabled_connectors)
@@ -109,6 +111,7 @@ def test_the_connector_list_follows_the_enabled_set(wh):
         "snowflake": True,
         "athena": False,
         "redshift": True,
+        "databricks": True,
     }
     assert {c["warehouse_type"]: c["name"] for c in shipped}["redshift"] == (
         "Amazon Redshift"
@@ -461,6 +464,468 @@ def test_once_enabled_a_redshift_connection_changes_shape_and_keeps_its_external
     assert "workgroup_name" not in updated.json()["parameters"]
     assert updated.json()["parameters"]["cluster_identifier"] == "prod-cluster-1"
     assert updated.json()["external_id"] == created["external_id"]
+
+
+# -- Databricks (#1605): enabled as shipped ------------------------------------------
+
+DATABRICKS_DISABLED = {
+    "code": "connector_disabled",
+    "message": "Databricks isn't available on this deployment yet.",
+}
+DBX_HOST = "dbc-0a1b2c3d-4e5f.cloud.databricks.com"
+DBX_OTHER_HOST = "dbc-9f8e7d6c-5b4a.cloud.databricks.com"
+DBX_CLIENT_ID = "0a1b2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d"
+DBX_OTHER_CLIENT_ID = "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f"
+
+
+def _dbx_secret() -> str:
+    """A secret made at run time, distinct in every test, so a needle found
+    anywhere can only have come from the request that sent it."""
+    return "dbxsentinel-" + uuid.uuid4().hex
+
+
+def databricks_body(**overrides) -> dict:
+    return {
+        "warehouse_type": "databricks",
+        "name": "Lakehouse",
+        "workspace_host": DBX_HOST,
+        "warehouse_id": "0a1b2c3d4e5f6a7b",
+        "client_id": DBX_CLIENT_ID,
+        "client_secret": _dbx_secret(),
+        **overrides,
+    }
+
+
+def _stored_secret(wh, connection_id: str) -> dict:
+    """The stored blob of a connection, opened with the deployment's key."""
+    row = wh.db.get(WarehouseConnection, uuid.UUID(connection_id))
+    wh.db.refresh(row)
+    return json.loads(row.get_credentials())
+
+
+def _ciphertext(wh, connection_id: str) -> bytes:
+    row = wh.db.get(WarehouseConnection, uuid.UUID(connection_id))
+    wh.db.refresh(row)
+    return bytes(row.credentials_ciphertext)
+
+
+@pytest.mark.regression
+def test_as_shipped_databricks_is_listed_and_every_use_is_allowed(wh):
+    """With no override: Databricks is listed as available, and create, the
+    test before saving, update and the test of a saved connection each
+    succeed; one row is written, and no response carries a secret."""
+    admin = wh.as_("ADMIN")
+    app.dependency_overrides.pop(wa.get_enabled_connectors)
+    before = _connection_count(wh)
+
+    listed = admin.get(f"{WA}/connectors").json()["connectors"]
+    assert {
+        "warehouse_type": "databricks",
+        "name": "Databricks",
+        "enabled": True,
+    } in listed
+    body = databricks_body()
+    created = admin.post(f"{WA}/connections", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["enabled"] is True
+    connection_id = created.json()["id"]
+    tested_body = databricks_body()
+    tested = admin.post(f"{WA}/connections/test", json=tested_body)
+    updated_body = databricks_body()
+    updated = admin.put(f"{WA}/connections/{connection_id}", json=updated_body)
+    tested_saved = admin.post(f"{WA}/connections/{connection_id}/test")
+
+    assert tested.status_code == 200, tested.text
+    assert tested.json()["ok"] is True
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["enabled"] is True
+    assert tested_saved.status_code == 200, tested_saved.text
+    assert tested_saved.json()["ok"] is True
+    for response, sent in (
+        (created, body),
+        (tested, tested_body),
+        (updated, updated_body),
+    ):
+        assert sent["client_secret"] not in response.text
+    assert _connection_count(wh) == before + 1
+    row = wh.db.get(WarehouseConnection, uuid.UUID(connection_id))
+    assert row.warehouse_type == "databricks"
+    assert wh.specs and {spec.warehouse_type for spec in wh.specs} == {"databricks"}
+    shown = admin.get(f"{WA}/connections/{connection_id}").json()
+    assert shown["enabled"] is True
+
+
+@pytest.mark.regression
+def test_the_harness_deployment_also_refuses_databricks(wh):
+    response = wh.as_("ADMIN").post(f"{WA}/connections", json=databricks_body())
+    assert response.status_code == 422
+    assert response.json()["detail"] == DATABRICKS_DISABLED
+
+
+@pytest.mark.regression
+def test_once_enabled_a_databricks_connection_is_saved_with_its_secret_encrypted(wh):
+    """What enabling the connector will expose, held now: the parameters are
+    the host, the warehouse and the client id; the secret is stored only as
+    ciphertext of the five-key blob, and no response returns it."""
+    wh.enabled = frozenset({"databricks"})
+    admin = wh.as_("ADMIN")
+    body = databricks_body()
+
+    created = admin.post(f"{WA}/connections", json=body)
+
+    assert created.status_code == 201, created.text
+    shown = created.json()
+    parameters = {
+        "workspace_host": DBX_HOST,
+        "warehouse_id": "0a1b2c3d4e5f6a7b",
+        "client_id": DBX_CLIENT_ID,
+    }
+    assert shown["parameters"] == parameters
+    assert shown["credentials_status"] == "ok"
+    assert shown["external_id"] is None and shown["public_key"] is None
+    assert shown["max_bytes_per_query"] is None
+    # 20 runs a day, 11 statements each, at the default limit of 20 s.
+    assert shown["query_timeout_seconds"] == 20
+    assert shown["worst_case_seconds_per_day"] == 20 * 11 * 20
+    read = admin.get(f"{WA}/connections/{shown['id']}")
+    listed = admin.get(f"{WA}/connections")
+    for response in (created, read, listed):
+        assert body["client_secret"] not in response.text
+    assert read.json()["parameters"] == parameters
+    assert _stored_secret(wh, shown["id"]) == {
+        "v": 1,
+        "auth": "oauth_m2m",
+        "host": DBX_HOST,
+        "client_id": DBX_CLIENT_ID,
+        "client_secret": body["client_secret"],
+    }
+    assert body["client_secret"].encode() not in _ciphertext(wh, shown["id"])
+
+
+def _dbx_state(wh, connection_id: str) -> tuple:
+    """What a refused change must leave as it was: the parameters, the
+    ciphertext and the audit rows."""
+    row = wh.db.get(WarehouseConnection, uuid.UUID(connection_id))
+    wh.db.refresh(row)
+    return (
+        dict(row.parameters),
+        bytes(row.credentials_ciphertext),
+        len(_audit(wh, "warehouse_connection", connection_id)),
+    )
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"workspace_host": DBX_OTHER_HOST},
+        {"client_id": DBX_OTHER_CLIENT_ID},
+        {"workspace_host": DBX_OTHER_HOST, "client_id": DBX_OTHER_CLIENT_ID},
+    ],
+    ids=["host", "client-id", "both"],
+)
+def test_changing_the_host_or_client_id_without_the_secret_is_refused(wh, change):
+    """The host, client ID and secret are saved together: a body that moves
+    either without a new secret is 422 ``client_secret_required`` before
+    anything is changed."""
+    wh.enabled = frozenset({"databricks"})
+    admin = wh.as_("ADMIN")
+    created = admin.post(f"{WA}/connections", json=databricks_body()).json()
+    before = _dbx_state(wh, created["id"])
+    secret = _stored_secret(wh, created["id"])
+    body = {k: v for k, v in databricks_body(**change).items() if k != "client_secret"}
+
+    response = admin.put(f"{WA}/connections/{created['id']}", json=body)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {
+        "code": "client_secret_required",
+        "message": (
+            "Changing the workspace host or client ID needs the new client "
+            "secret in the same request."
+        ),
+        "field": "client_secret",
+    }
+    assert _dbx_state(wh, created["id"]) == before
+    assert _stored_secret(wh, created["id"]) == secret
+
+
+@pytest.mark.regression
+def test_a_new_host_with_a_new_secret_is_saved_together(wh):
+    wh.enabled = frozenset({"databricks"})
+    admin = wh.as_("ADMIN")
+    created = admin.post(f"{WA}/connections", json=databricks_body()).json()
+    body = databricks_body(workspace_host=DBX_OTHER_HOST, client_id=DBX_OTHER_CLIENT_ID)
+
+    response = admin.put(f"{WA}/connections/{created['id']}", json=body)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["parameters"]["workspace_host"] == DBX_OTHER_HOST
+    assert response.json()["parameters"]["client_id"] == DBX_OTHER_CLIENT_ID
+    assert body["client_secret"] not in response.text
+    stored = _stored_secret(wh, created["id"])
+    assert (stored["host"], stored["client_id"], stored["client_secret"]) == (
+        DBX_OTHER_HOST,
+        DBX_OTHER_CLIENT_ID,
+        body["client_secret"],
+    )
+
+
+@pytest.mark.regression
+def test_a_secret_alone_replaces_the_secret_and_keeps_the_host_and_client_id(wh):
+    wh.enabled = frozenset({"databricks"})
+    admin = wh.as_("ADMIN")
+    first = databricks_body()
+    created = admin.post(f"{WA}/connections", json=first).json()
+    renamed = databricks_body(name="Renamed")
+    kept = {k: v for k, v in renamed.items() if k != "client_secret"}
+
+    # Without a secret and with the same host and client id: the secret stays.
+    response = admin.put(f"{WA}/connections/{created['id']}", json=kept)
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == "Renamed"
+    kept_secret = _stored_secret(wh, created["id"])["client_secret"]
+    assert kept_secret == first["client_secret"]
+
+    response = admin.put(f"{WA}/connections/{created['id']}", json=renamed)
+    assert response.status_code == 200, response.text
+    stored = _stored_secret(wh, created["id"])
+    assert (stored["host"], stored["client_id"], stored["client_secret"]) == (
+        DBX_HOST,
+        DBX_CLIENT_ID,
+        renamed["client_secret"],
+    )
+
+
+@pytest.mark.regression
+def test_a_databricks_connection_can_be_tested_before_it_is_saved(wh):
+    """The blob is built in memory and handed to the client; no row is
+    written."""
+    wh.enabled = frozenset({"databricks"})
+    before = _connection_count(wh)
+    body = databricks_body()
+
+    response = wh.as_("ADMIN").post(f"{WA}/connections/test", json=body)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["ok"] is True
+    assert response.json()["warehouse_type"] == "databricks"
+    assert body["client_secret"] not in response.text
+    (spec,) = wh.specs
+    assert spec.warehouse_type == "databricks"
+    assert json.loads(spec.credential) == {
+        "v": 1,
+        "auth": "oauth_m2m",
+        "host": DBX_HOST,
+        "client_id": DBX_CLIENT_ID,
+        "client_secret": body["client_secret"],
+    }
+    assert spec.parameters == {
+        "workspace_host": DBX_HOST,
+        "warehouse_id": "0a1b2c3d4e5f6a7b",
+        "client_id": DBX_CLIENT_ID,
+    }
+    assert _connection_count(wh) == before
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("role", ["DEVELOPER", "ANALYST", "VIEWER"])
+def test_only_an_admin_changes_or_tests_a_databricks_connection(wh, role):
+    wh.enabled = frozenset({"databricks"})
+    created = wh.as_("ADMIN").post(f"{WA}/connections", json=databricks_body())
+    assert created.status_code == 201, created.text
+    connection_id = created.json()["id"]
+    before = _dbx_state(wh, connection_id)
+    count = _connection_count(wh)
+    client = wh.as_(role)
+
+    responses = [
+        client.post(f"{WA}/connections", json=databricks_body()),
+        client.put(f"{WA}/connections/{connection_id}", json=databricks_body()),
+        client.delete(f"{WA}/connections/{connection_id}"),
+        client.post(f"{WA}/connections/test", json=databricks_body()),
+        client.post(f"{WA}/connections/{connection_id}/test"),
+    ]
+    if role == "VIEWER":
+        responses += [
+            client.get(f"{WA}/connections"),
+            client.get(f"{WA}/connections/{connection_id}"),
+        ]
+
+    for response in responses:
+        assert response.status_code == 403, (response.request.url, response.text)
+        assert response.json()["detail"]["code"] == "role_required"
+    assert _connection_count(wh) == count
+    assert _dbx_state(wh, connection_id) == before
+    assert wh.specs == []
+
+
+@pytest.mark.regression
+def test_a_databricks_body_outside_the_contract_is_422_and_stores_nothing(wh):
+    wh.enabled = frozenset({"databricks"})
+    admin = wh.as_("ADMIN")
+    before = _connection_count(wh)
+    token = "da" + "pi" + uuid.uuid4().hex
+    cases = [
+        (
+            {"workspace_host": "adb-1234567890123456.7.azuredatabricks.net"},
+            "value_error",
+            "workspace_host",
+        ),
+        (
+            {"workspace_host": "x.cloud.databricks.com.example.com"},
+            "value_error",
+            "workspace_host",
+        ),
+        (
+            {"workspace_host": "accounts.cloud.databricks.com"},
+            "value_error",
+            "workspace_host",
+        ),
+        ({"client_secret": token}, "personal_access_token", "client_secret"),
+        ({"password": "x"}, "extra_forbidden", "password"),
+    ]
+    for change, error_type, field in cases:
+        body = databricks_body(**change)
+        response = admin.post(f"{WA}/connections", json=body)
+        assert response.status_code == 422, response.text
+        refusals = [
+            e
+            for e in response.json()["detail"]
+            if "DatabricksConnectionCreate" in str(e["loc"][1])
+        ]
+        assert [(e["type"], e["loc"][-1]) for e in refusals] == [(error_type, field)], (
+            response.json()
+        )
+        # No value sent comes back: the host, the ids and the secret.
+        for field in ("workspace_host", "warehouse_id", "client_id", "client_secret"):
+            assert body[field] not in response.text, field
+    assert _connection_count(wh) == before
+
+
+@pytest.mark.regression
+def test_a_databricks_limit_above_20_seconds_is_refused_and_nothing_is_stored(wh):
+    """Each statement waits on the server for at most 20 s, so a longer limit
+    is refused at its field, on create, the test before saving and update,
+    and is never shortened: nothing is written and the stored limit stays."""
+    wh.enabled = frozenset({"databricks"})
+    admin = wh.as_("ADMIN")
+    created = admin.post(
+        f"{WA}/connections", json=databricks_body(query_timeout_seconds=15)
+    )
+    assert created.status_code == 201, created.text
+    connection_id = created.json()["id"]
+    before = (_connection_count(wh), _dbx_state(wh, connection_id))
+
+    responses = [
+        admin.post(f"{WA}/connections", json=databricks_body(query_timeout_seconds=21)),
+        admin.post(
+            f"{WA}/connections/test", json=databricks_body(query_timeout_seconds=21)
+        ),
+        admin.put(
+            f"{WA}/connections/{connection_id}",
+            json=databricks_body(query_timeout_seconds=21),
+        ),
+    ]
+    for response in responses:
+        assert response.status_code == 422, response.text
+        refusals = [
+            e for e in response.json()["detail"] if "Databricks" in str(e["loc"][1])
+        ]
+        # These routes answer a refusal with its type, place and message only;
+        # the message names the bound.
+        assert [(e["type"], e["loc"][-1], e["msg"]) for e in refusals] == [
+            (
+                "less_than_equal",
+                "query_timeout_seconds",
+                "Input should be less than or equal to 20",
+            )
+        ], response.json()
+    assert (_connection_count(wh), _dbx_state(wh, connection_id)) == before
+    row = wh.db.get(WarehouseConnection, uuid.UUID(connection_id))
+    wh.db.refresh(row)
+    assert row.query_timeout_seconds == 15
+    assert wh.specs == []
+
+    defaulted = admin.post(f"{WA}/connections", json=databricks_body(name="Default"))
+    assert defaulted.status_code == 201, defaulted.text
+    assert defaulted.json()["query_timeout_seconds"] == 20
+    row = wh.db.get(WarehouseConnection, uuid.UUID(defaulted.json()["id"]))
+    wh.db.refresh(row)
+    assert row.query_timeout_seconds == 20
+
+
+def test_databricks_secret_sentinels_absent(wh, caplog):
+    """A client secret never comes back: not in a response (a refused one
+    included), a log record, an access-log line, the audit log, or any column
+    of the warehouse tables in any encoding."""
+    caplog.set_level(logging.DEBUG)
+    wh.enabled = frozenset({"databricks"})
+    admin = wh.as_("ADMIN")
+    body = databricks_body()
+    responses = [admin.post(f"{WA}/connections", json=body)]
+    connection_id = responses[0].json()["id"]
+    renamed = {**body, "name": "Renamed"}
+    responses += [
+        admin.get(f"{WA}/connections"),
+        admin.get(f"{WA}/connections/{connection_id}"),
+        admin.post(f"{WA}/connections/{connection_id}/test"),
+        admin.put(f"{WA}/connections/{connection_id}", json=renamed),
+        admin.post(f"{WA}/connections/test", json=body),
+        # Refused bodies that carry the secret.
+        admin.post(f"{WA}/connections", json={**body, "warehouse_id": "BAD"}),
+        admin.post(f"{WA}/connections", json={**body, "extra_field": 1}),
+        admin.post(
+            f"{WA}/connections",
+            json={**body, "workspace_host": "x.gcp.databricks.com"},
+        ),
+        admin.put(
+            f"{WA}/connections/{connection_id}",
+            json={
+                k: v
+                for k, v in {**body, "client_id": DBX_OTHER_CLIENT_ID}.items()
+                if k != "client_secret"
+            },
+        ),
+        admin.post(
+            f"{WA}/connections",
+            content=json.dumps(body)[:-5],
+            headers={"Content-Type": "application/json"},
+        ),
+    ]
+    assert [r.status_code for r in responses] == [
+        201,
+        200,
+        200,
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+    ]
+
+    secrets = [body["client_secret"]]
+    haystacks = {
+        "responses": "\n".join(r.text for r in responses),
+        "headers": "\n".join(repr(dict(r.headers)) for r in responses),
+        "logs": "\n".join(_record_text(r) for r in caplog.records),
+        "access log": "\n".join(_uvicorn_access_line(r) for r in responses),
+        "database": _module_rows_text(wh),
+        "audit": repr(_audit(wh, "warehouse_connection", connection_id)),
+    }
+    found = [
+        (where, secret[:12])
+        for where, haystack in haystacks.items()
+        for secret in secrets
+        for form in _forms(secret)
+        if form in haystack
+    ]
+    assert found == []
+    # The probe is not vacuous: the secret is in what was sent.
+    assert any(form in json.dumps(body) for form in _forms(secrets[0]))
 
 
 # -- credentials never come back ---------------------------------------------------

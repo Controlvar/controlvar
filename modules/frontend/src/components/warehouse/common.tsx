@@ -9,6 +9,7 @@ import React, { ReactNode, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Connection, CredentialsStatus } from '@modules/services/warehouse';
 import { warehouseName } from '@modules/services/warehouse';
+import { unknownValueText } from '@/types/experiments';
 import { Dialog } from '@/components/ui/Dialog';
 import { MODULES } from '@/services/modules';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
@@ -18,11 +19,14 @@ export const WAREHOUSE_MODULE_NOTICE = {
   title: 'Warehouse',
   module: MODULES.WAREHOUSE,
   description:
-    'Analyse experiments with assignment and metric data that stays in your own warehouse (BigQuery, Snowflake, Amazon Athena, Amazon Redshift).',
+    'Analyse experiments with assignment and metric data that stays in your own warehouse (BigQuery, Snowflake, Amazon Athena, Amazon Redshift, Databricks).',
 };
 
 export const NO_CONNECTOR_TEXT =
-  "No warehouse connector is available on this deployment yet. BigQuery, Snowflake, Amazon Athena and Amazon Redshift are each made available once they have been checked against a real account; until then, connections can't be created.";
+  "No warehouse connector is available on this deployment yet. BigQuery, Snowflake, Amazon Athena, Amazon Redshift and Databricks are each made available once they have been checked against a real account; until then, connections can't be created.";
+
+/** Beside a Databricks connection's Test button: the test runs a statement on the SQL warehouse. */
+export const DATABRICKS_TEST_COST_NOTE = 'A stopped SQL warehouse starts for the test, which Databricks bills.';
 
 export const BETA_TEXT =
   'Warehouse analysis is in beta: its settings and API may change. The statistics are computed by the same engine as every other result.';
@@ -319,6 +323,17 @@ export const CREDENTIALS_STATUS_TEXT: Record<CredentialsStatus, string> = {
   needs_new_credentials: "Needs new credentials: the stored ones can't be read with this deployment's keys",
   pending_key: 'New key waiting: test the connection to switch to it',
 };
+
+/** A metric source's type; one this dashboard does not know says so. */
+export function metricTypeText(type: string | null | undefined): string {
+  if (type === 'mean') return 'Mean';
+  return type && type !== 'proportion' ? unknownValueText('metric type') : 'Proportion';
+}
+
+/** The credentials line; a status this dashboard does not know says so. */
+export function credentialsStatusText(status: CredentialsStatus): string {
+  return CREDENTIALS_STATUS_TEXT[status] ?? unknownValueText('credentials status');
+}
 
 export function notAvailableText(connection: Pick<Connection, 'warehouse_type'>): string {
   return `${warehouseName(connection.warehouse_type)} isn't available on this deployment yet.`;

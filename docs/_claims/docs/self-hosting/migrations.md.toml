@@ -253,7 +253,15 @@ text = "The modules branch, back to a named revision:"
 by = ["exempt:label"]
 
 [[unit]]
-text = "downgrade modules_0006_saml_requests unapplies modules_0007_sso_client_secret only, which puts each OIDC client secret back into sso_configs.client_secret and drops the column sso_configs.client_secret_ciphertext; it refuses while any of those secrets cannot be opened with the deployment's SECRET_KEY."
+text = "downgrade modules_0007_sso_client_secret unapplies modules_0008_databricks only, which puts back the previous release's constraint on warehouse_connections and changes no row; it refuses while any Databricks connection is stored."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_downgrade_narrows_the_type_and_keeps_every_row",
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_downgrade_refuses_while_a_databricks_connection_is_stored",
+]
+
+[[unit]]
+text = "downgrade modules_0006_saml_requests also unapplies modules_0007_sso_client_secret, which puts each OIDC client secret back into sso_configs.client_secret and drops the column sso_configs.client_secret_ciphertext; it refuses while any of those secrets cannot be opened with the deployment's SECRET_KEY."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
@@ -319,13 +327,14 @@ by = [
 ]
 
 [[unit]]
-text = "modules_0004_rbac_activation drops its two columns on every database in the same way, modules_0005_redshift puts back its three constraints on every database, modules_0006_saml_requests drops its table on every database, and modules_0007_sso_client_secret puts the client secrets back and drops its column on every database."
+text = "modules_0004_rbac_activation drops its two columns on every database in the same way, modules_0005_redshift puts back its three constraints on every database, modules_0006_saml_requests drops its table on every database, modules_0007_sso_client_secret puts the client secrets back and drops its column on every database, and modules_0008_databricks puts back its constraint on every database."
 by = [
     "test:backend/tests/integration/database/test_profile_migrations.py::test_downgrade_keeps_the_tables_the_bootstrap_created",
     "test:backend/tests/integration/database/test_modules_0004_transitions.py::test_downgrade_drops_both_columns_and_keeps_every_row",
     "test:backend/tests/integration/database/test_modules_0005_transitions.py::test_downgrade_narrows_the_constraints_and_keeps_every_row",
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else",
     "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_downgrade_narrows_the_type_and_keeps_every_row",
 ]
 
 [[unit]]
@@ -561,6 +570,55 @@ text = "The previous release starts on the downgraded database, and an upgrade a
 by = [
     "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_the_previous_release_refuses_the_database_until_it_is_downgraded",
     "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+]
+
+[[unit]]
+text = "modules_0008_databricks adds databricks to the warehouse connection types"
+by = ["test:backend/tests/integration/database/test_modules_0008_transitions.py::test_the_database_accepts_a_databricks_row_and_every_previous_type"]
+
+[[unit]]
+text = "This revision changes one constraint of warehouse_connections, ck_warehouse_connections_type, so that the table accepts the warehouse type databricks, and no column or row."
+by = [
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_a_0_52_0_database_upgrades_in_one_run_that_applies_this_revision_first",
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_the_migrated_table_has_the_models_constraints",
+    "test:modules/backend/tests/unit/db/test_databricks_revision.py::test_the_upgrade_widens_the_one_constraint_inside_the_bound",
+]
+
+[[unit]]
+text = "Every connection already stored is kept as it is, and the previous release keeps saving BigQuery, Snowflake, Athena and Amazon Redshift connections against the upgraded schema."
+by = [
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_a_0_52_0_database_upgrades_in_one_run_that_applies_this_revision_first",
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_the_database_accepts_a_databricks_row_and_every_previous_type",
+]
+
+[[unit]]
+text = "It waits at most 0.5 s for its lock on warehouse_connections, and a lock it cannot take stops the upgrade with nothing applied: run the upgrade again."
+by = [
+    "test:modules/backend/tests/unit/db/test_databricks_revision.py::test_the_upgrade_widens_the_one_constraint_inside_the_bound",
+    "test:modules/backend/tests/unit/db/test_databricks_revision.py::test_a_lock_it_cannot_take_refuses_with_the_rerun_message",
+]
+
+[[unit]]
+text = "0.53.0's upgrade runs this revision first, before t2598_decision_criteria, in the same transaction, and it holds warehouse_connections until the upgrade commits, through every wait of the core chain: a read of warehouse_connections may wait up to 1.75 s in all, 0.5 s while this revision waits for its lock and then 1.25 s while the core chain waits for its own."
+by = [
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_53_0_starts_at_0_51_0s_heads_runs_modules_0008_then_t2598_then_t2599_and_declares_two_and_a_quarter_seconds",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_53_0_modules_0008_databricks_declares_its_bound_and_a_read_of_warehouse_connections_waits_at_most_one_and_three_quarter_seconds",
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_a_0_52_0_database_upgrades_in_one_run_that_applies_this_revision_first",
+]
+
+[[unit]]
+text = "Only the warehouse analysis routes, their runs and the credential rotation command read that table; no SDK route does."
+by = ["test:modules/backend/tests/unit/db/test_databricks_revision.py::test_only_the_warehouse_analysis_routes_read_warehouse_connections"]
+
+[[unit]]
+text = "Downgrading this revision (downgrade modules_0007_sso_client_secret) puts back the previous release's constraint and changes no row."
+by = ["test:backend/tests/integration/database/test_modules_0008_transitions.py::test_downgrade_narrows_the_type_and_keeps_every_row"]
+
+[[unit]]
+text = "It refuses while any Databricks connection is stored, names them, and changes nothing:"
+by = [
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_downgrade_refuses_while_a_databricks_connection_is_stored",
+    "test:modules/backend/tests/unit/db/test_databricks_revision.py::test_the_downgrade_refuses_names_the_connections_and_runs_nothing_else",
 ]
 
 [[unit]]
@@ -2729,11 +2787,12 @@ by = [
 ]
 
 [[unit]]
-text = "Three refuse and change nothing: t2012_flag_split while any flag has a split or a rule value, t2014_flag_prerequisites while any flag requires another flag, and modules_0007_sso_client_secret while a client secret cannot be opened with the deployment's SECRET_KEY."
+text = "Four refuse and change nothing: t2012_flag_split while any flag has a split or a rule value, t2014_flag_prerequisites while any flag requires another flag, modules_0007_sso_client_secret while a client secret cannot be opened with the deployment's SECRET_KEY, and modules_0008_databricks while any Databricks connection is stored."
 by = [
     "test:backend/tests/integration/database/test_flag_split_migration.py::test_the_downgrade_refuses_while_a_flag_is_in_use_and_changes_nothing",
     "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
     "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+    "test:backend/tests/integration/database/test_modules_0008_transitions.py::test_downgrade_refuses_while_a_databricks_connection_is_stored",
 ]
 
 [[unit]]
@@ -3230,7 +3289,7 @@ text = "CI runs this page's exec blocks as written against the Quick Start stack
 by = ["mechanism:migration-pages-environments"]
 
 [[unit]]
-text = "The modules branch has seven revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests, then modules_0007_sso_client_secret."
+text = "The modules branch has eight revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests, then modules_0007_sso_client_secret, then modules_0008_databricks."
 by = [
     "mechanism:alembic-plan-branch",
     "mechanism:alembic-plan-unapply",
@@ -3241,7 +3300,7 @@ text = "Name the modules revision to end at rather than counting back: a relativ
 by = ["mechanism:alembic-plan-relative-downgrade"]
 
 [[unit]]
-text = "modules@-7 unapplies all seven, newest first."
+text = "modules@-8 unapplies all eight, newest first."
 by = ["mechanism:alembic-plan-unapply"]
 
 [[unit]]
@@ -4151,7 +4210,7 @@ by = ["test:backend/tests/integration/database/test_decision_criteria_migration.
 text = "This upgrade waits at most 0.5 s for the lock it needs on experiments, behind any session that has read that table and not ended its transaction, an assignment among them."
 by = [
     "test:backend/tests/unit/db/test_decision_criteria_revision.py::test_the_bound_is_half_a_second_and_the_declared_one",
-    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_53_0_starts_at_0_51_0s_heads_runs_t2598_then_t2599_and_declares_one_and_three_quarter_seconds",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_53_0_starts_at_0_51_0s_heads_runs_modules_0008_then_t2598_then_t2599_and_declares_two_and_a_quarter_seconds",
     "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_a_session_reading_experiments_ends_the_upgrade_with_the_refusal",
 ]
 
@@ -4308,7 +4367,7 @@ by = ["test:backend/tests/integration/database/test_metric_kinds_migration.py::t
 text = "This upgrade waits for three locks, each with its own bound: at most 0.5 s for experiments, then at most 0.5 s for metrics, then at most 0.25 s for library_metrics, each behind any session that has read that table and not ended its transaction: 1.25 s in all."
 by = [
     "test:backend/tests/unit/db/test_metric_kinds_revision.py::test_the_bounds_and_the_declared_one_and_a_quarter_seconds",
-    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_53_0_starts_at_0_51_0s_heads_runs_t2598_then_t2599_and_declares_one_and_three_quarter_seconds",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_53_0_starts_at_0_51_0s_heads_runs_modules_0008_then_t2598_then_t2599_and_declares_two_and_a_quarter_seconds",
     "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_a_session_reading_a_table_ends_the_upgrade_at_that_tables_bound",
 ]
 

@@ -1,6 +1,6 @@
 # Warehouse analysis (beta)
 
-!!! note "Beta: Snowflake, BigQuery and Amazon Redshift are available"
+!!! note "Beta: Snowflake, BigQuery, Amazon Redshift and Databricks are available"
     Warehouse analysis runs an experiment's analysis on tables in your own
     data warehouse instead of on events sent to Controlvar. The API below is
     part of the **full profile** and every route is `x-stability: beta`: its
@@ -10,6 +10,7 @@
     BigQuery is available (see [Setting up BigQuery](#setting-up-bigquery)).
     Amazon Redshift is available (see
     [Setting up Amazon Redshift](#setting-up-amazon-redshift)).
+    Databricks is available (see [Setting up Databricks](#setting-up-databricks)).
     Amazon Athena isn't available yet.
     `GET /api/v1/warehouse/analysis/connectors` says which are available on
     your deployment; creating a connection of any other type answers
@@ -343,6 +344,96 @@ refused `AssumeRole` call in your CloudTrail beside each one that succeeds with
 the external ID: it is the check working, not a fault. Statements run in the
 role session named `controlvar-warehouse`.
 
+## Setting up Databricks
+
+Controlvar signs in to Databricks as a service principal, with an OAuth secret
+made for it (OAuth machine-to-machine), and runs every statement on one SQL
+warehouse through the Statement Execution API. A personal access token is not
+accepted: one entered as the secret is refused. Only workspaces hosted on AWS
+can be connected: a workspace on Azure or Google Cloud is refused. Checked on
+a serverless SQL warehouse in an AWS-hosted workspace.
+
+Each statement must finish within 20 seconds. So the connection needs a
+serverless SQL warehouse, or one that is already running: time spent starting
+a stopped warehouse counts against the 20 seconds.
+
+1. **In Databricks, add a service principal for Controlvar** (Settings ›
+   Identity and access › Service principals) and give it the **Databricks SQL
+   access** entitlement and no other. Its application ID is the connection's
+   client ID.
+
+2. **Generate an OAuth secret for it** on its **Secrets** tab. Under Scopes,
+   add the SQL scope with the access level **Restricted query**, and no other
+   scope: that is the scope `sql:restricted-query`, the only one Controlvar
+   asks for. Databricks shows the secret only once. Before the secret's
+   lifetime ends, generate a new one and enter it with **Replace the client
+   secret**.
+
+3. **Give the service principal CAN USE on the SQL warehouse** (the
+   warehouse's **Can use** permission).
+
+4. **Grant the service principal read access** in the SQL editor, with these
+   four statements and nothing wider:
+
+    ```sql
+    GRANT USE CATALOG ON CATALOG `<catalog>` TO `<application-id>`;
+    GRANT USE SCHEMA ON SCHEMA `<catalog>`.`<schema>` TO `<application-id>`;
+    GRANT SELECT ON TABLE `<catalog>`.`<schema>`.`<assignment-table>` TO `<application-id>`;
+    GRANT SELECT ON TABLE `<catalog>`.`<schema>`.`<metric-table>` TO `<application-id>`;
+    ```
+
+    `<application-id>` is the service principal's application ID. Add one
+    more `GRANT SELECT ON TABLE` for each other table a source reads. Name
+    tables in full in a source: `catalog.schema.table`. The catalogs
+    `hive_metastore`, `system`, `samples`, `spark_catalog` and
+    `__databricks_internal` are never read, in any letter case.
+
+5. **Set the SQL warehouse's own statement timeout.** Each statement is sent
+   with its limit, at most 20 seconds, and Controlvar asks Databricks to
+   cancel it at that limit, which holds even if Controlvar stops. A statement
+   Databricks still reports running after that wait is not known to stop, so
+   set the warehouse's statement timeout with the call below.
+
+    A workspace admin makes the two calls, with a credential of their own that
+    may edit the warehouse, never the service principal's secret. The first
+    reads the warehouse. The second sends back its seven settings as the first
+    returned them, with `statement_timeout` in seconds:
+
+    ```text
+    GET  https://<workspace-host>/api/2.0/sql/warehouses/<warehouse-id>
+    POST https://<workspace-host>/api/2.0/sql/warehouses/<warehouse-id>/edit
+         {"name": …, "cluster_size": …, "min_num_clusters": …,
+          "max_num_clusters": …, "auto_stop_mins": …,
+          "enable_serverless_compute": …, "warehouse_type": …,
+          "statement_timeout": 300}
+    ```
+
+    The edit call does not say whether a setting left out keeps its value, so
+    send all seven back. Changing the timeout restarts a running warehouse.
+    Read the warehouse again and check that only `statement_timeout` changed;
+    `SET STATEMENT_TIMEOUT;` in the SQL editor shows the value too.
+
+6. **Create the connection** in Warehouse › Connections (ADMIN): **Workspace
+   host**, **SQL warehouse ID**, **Client ID** and **Client secret**
+   (`workspace_host`, `warehouse_id`, `client_id` and `client_secret` in the
+   API). The workspace host is one label followed by `.cloud.databricks.com`,
+   in lower case, with no scheme, port or path. The secret is sent only in
+   the request body and stored encrypted, and it is never shown again. The
+   host, client ID and secret are saved together: changing the host or the
+   client ID needs the secret again. Its `query_timeout_seconds` is 10 to 20
+   seconds, default 20, and a larger value is refused with 422.
+
+7. **Test the connection**, before or after saving it. The test signs in and
+   runs one statement that reads no table, and that statement must also
+   finish within 20 seconds. It starts a stopped warehouse, which Databricks
+   bills, and the start counts against the 20 seconds. The session must be in
+   UTC: Controlvar does not set Databricks' session time zone, so a workspace
+   admin sets the SQL warehouse's session time zone to UTC.
+
+Every statement carries the query tag `controlvar: analysis`. A Databricks
+connection is limited in time, not in bytes. Databricks bills the SQL
+warehouse's running time.
+
 ## Who can do what
 
 | Action | ADMIN | DEVELOPER | ANALYST | VIEWER |
@@ -375,7 +466,9 @@ Every connection has limits, and each connection in the API shows its worst
 case per day (`worst_case_bytes_per_day` or `worst_case_seconds_per_day`):
 
 - **Per query**: a byte limit where the warehouse bills by bytes read, and a
-  time limit (`query_timeout_seconds`, default 300) everywhere.
+  time limit (`query_timeout_seconds`) everywhere, default 300. On Databricks
+  the time limit is 10 to 20 seconds, default 20, and a larger value is
+  refused with 422.
 - **Per run**: a run is one diagnostics statement plus one statement per
   metric, at most 10 metrics. A run can cost at most (1 + metrics) × the
   per-query limit.
@@ -463,6 +556,9 @@ spaces and `_ . : @ / + -`; anything else is refused with 422, never escaped.
 A source must be validated before a preview or an analysis uses it, and
 editing it clears its validation.
 
+In a response, read `table` as nullable: `null` means the source is not a table
+or view. Every source has one today.
+
 For a metric where a fall is better, add `"lower_is_better": true`. A PUT
 without `lower_is_better` sets it back to `false`, so send it on every PUT of a
 source marked lower is better. An assignment source has no direction: its
@@ -511,20 +607,20 @@ a route that answers with the code directly.
 
 | Code | Status | What it means | What to check |
 |---|---|---|---|
-| `credentials_unavailable` | 503 | `WAREHOUSE_CREDENTIALS_KEYS` is not set, so no stored credential can be used. | An operator sets it: see [For operators](#for-operators). |
-| `aws_identity_unavailable` | 503 | This deployment has no AWS identity to assume a connection's AWS role from. Not raised for Snowflake or BigQuery, which use no AWS role. | An operator runs the API with an AWS identity that may call `sts:AssumeRole` on the connection's role. |
-| `auth_failed` | 502 | The warehouse did not accept the connection's credentials. | Snowflake: the public key registered on the user is the one Controlvar shows, and the account identifier is right. BigQuery: the service account and its JSON key still exist. Redshift: the role's trust policy names the identity the API runs as and requires the external ID shown on the connection. Then test the connection. |
+| `credentials_unavailable` | 503 | `WAREHOUSE_CREDENTIALS_KEYS` is not set, so no stored credential can be used. On Databricks it also means the stored credential is not one this release can use with the connection's host and client ID. | An operator sets it: see [For operators](#for-operators). Databricks: enter the client secret again with **Replace the client secret**. |
+| `aws_identity_unavailable` | 503 | This deployment has no AWS identity to assume a connection's AWS role from. Not raised for Snowflake, BigQuery or Databricks, which use no AWS role. | An operator runs the API with an AWS identity that may call `sts:AssumeRole` on the connection's role. |
+| `auth_failed` | 502 | The warehouse did not accept the connection's credentials. | Snowflake: the public key registered on the user is the one Controlvar shows, and the account identifier is right. BigQuery: the service account and its JSON key still exist. Redshift: the role's trust policy names the identity the API runs as and requires the external ID shown on the connection. Databricks: the client ID is the service principal's application ID, and the client secret is one of its secrets, not expired, made with the one scope `sql:restricted-query`; the vendor code `invalid_scope` means Databricks refused that scope. Then test the connection. |
 | `key_revoked` | 502 | BigQuery reports that the key's service account client was disabled or deleted. | Enable the service account or create a new JSON key, and paste it into the connection. Snowflake does not report this. |
-| `permission_denied` | 502 | The role may not run this query. | Snowflake: `USAGE` on the warehouse, database and schema, and `SELECT` on the table. BigQuery: BigQuery Job User on the billing project, and BigQuery Data Viewer on each dataset. Redshift: the role's policy names this connection's own workgroup or cluster as the resource of `BatchExecuteStatement` and `DescribeTable`; with a policy scoped that way, a connection that names a cluster the policy does not list answers `permission_denied` with the vendor code `AccessDeniedException`. |
-| `object_not_found` | 502 | A table, view or column the query names was not found. | The table is named in full, with each part as the warehouse stores it, and every mapped column exists. On Snowflake a table the role may not see is reported the same way. On Redshift the table is `schema.table` in the connection's database; a table the database user may not read is not reported this way (see `unrecognised_warehouse_error`). |
+| `permission_denied` | 502 | The role may not run this query. | Snowflake: `USAGE` on the warehouse, database and schema, and `SELECT` on the table. BigQuery: BigQuery Job User on the billing project, and BigQuery Data Viewer on each dataset. Redshift: the role's policy names this connection's own workgroup or cluster as the resource of `BatchExecuteStatement` and `DescribeTable`; with a policy scoped that way, a connection that names a cluster the policy does not list answers `permission_denied` with the vendor code `AccessDeniedException`. Databricks: the SQL warehouse ID, and CAN USE on it; and `SELECT` on the table. |
+| `object_not_found` | 502 | A table, view or column the query names was not found. | The table is named in full, with each part as the warehouse stores it, and every mapped column exists. On Snowflake a table the role may not see is reported the same way. On Redshift the table is `schema.table` in the connection's database; a table the database user may not read is not reported this way (see `unrecognised_warehouse_error`). On Databricks the table is `catalog.schema.table`, and one that does not exist is reported this way. |
 | `not_a_select` | 502 | The statement was not a single `SELECT`, so it was not run. | Controlvar writes the SQL itself, so this is unexpected: report it. |
 | `bytes_limit` | 502 | The query would read more than the connection's bytes cap, by Controlvar's dry-run check or BigQuery's own limit, so it was not run. | Raise "Most data a query may read" (up to `WAREHOUSE_MAX_BYTES_PER_QUERY`), or point the source at a smaller or partitioned table. Snowflake has no byte limit. |
-| `time_limit` | 504 | The warehouse did not finish within `query_timeout_seconds`. | Raise it (up to `WAREHOUSE_MAX_QUERY_TIMEOUT_SECONDS`), or give the source a smaller table or a shorter window. |
+| `time_limit` | 504 | The warehouse did not finish within `query_timeout_seconds`. On Databricks, Databricks cancelled the statement at that limit, at most 20 seconds, as Controlvar asked, or too little of the operation's time was left to send it. | Give the source a smaller table or a shorter window, or raise the limit (up to `WAREHOUSE_MAX_QUERY_TIMEOUT_SECONDS`), except on Databricks, where it cannot go past 20 seconds: there, use a serverless or already-running SQL warehouse, since starting a stopped one counts. |
 | `cancelled` | 502 | The warehouse cancelled the query. | Whether someone, or a resource monitor, cancelled it: see the warehouse's own query history. |
-| `workgroup_unsafe` | 502 | Not raised for Snowflake, BigQuery or Amazon Redshift. | Nothing. |
-| `role_trust_unsafe` | 502 | The trust policy of a connection's AWS role admits this deployment without the connection's external ID, so the role is refused. Not raised for Snowflake or BigQuery, which use no AWS role. | The role's trust policy has a condition that requires `sts:ExternalId` to equal the external ID shown on the connection's page. |
-| `timezone_not_utc` | 502 | Snowflake or Redshift reported a session time zone other than UTC, after Controlvar set it. The run is refused because times would be compared in another zone. | Start the analysis again; if it recurs, report it. BigQuery does not report this. |
-| `result_invalid` | 502 | The warehouse returned a result in a shape Controlvar does not accept, or one that was too large. | Start the analysis again; if it recurs, check that the source maps the columns you mean, and report it. |
+| `workgroup_unsafe` | 502 | Not raised for Snowflake, BigQuery, Amazon Redshift or Databricks. | Nothing. |
+| `role_trust_unsafe` | 502 | The trust policy of a connection's AWS role admits this deployment without the connection's external ID, so the role is refused. Not raised for Snowflake, BigQuery or Databricks, which use no AWS role. | The role's trust policy has a condition that requires `sts:ExternalId` to equal the external ID shown on the connection's page. |
+| `timezone_not_utc` | 502 | Snowflake or Redshift reported a session time zone other than UTC after Controlvar set it, or Databricks reported one, where Controlvar does not set it. The run is refused because times would be compared in another zone. | Snowflake or Redshift: start the analysis again; if it recurs, report it. Databricks: a workspace admin sets the SQL warehouse's session time zone to UTC; then test the connection. BigQuery does not report this. |
+| `result_invalid` | 502 | The warehouse returned a result in a shape Controlvar does not accept, or one that was too large. On Databricks this includes a result cut short or no longer held, and a statement still running when the wait ended. | Start the analysis again; if it recurs, check that the source maps the columns you mean, and report it. |
 | `too_many_variant_values` | 502 | The variant column has more distinct values than allowed. | The assignment source's variant column holds a variant label, not an id that differs per unit. |
 | `join_key_mismatch` | 502 | The metric source has rows in the window, but none has the unit id of an exposed unit. | Both sources map the same identifier, with the same type and form. |
 | `no_units` | 502 | No exposed units were found in the window. | The experiment key in the assignment source, the window, and the source's filters. |
@@ -532,7 +628,7 @@ a route that answers with the code directly.
 | `abandoned` | 502 | The run stopped reporting progress and was marked as failed. | Start the analysis again. The run still counts toward the daily limit. |
 | `warehouse_busy` | 429 | This deployment is already running as many warehouse jobs as it allows. For Redshift, Controlvar also answers it for the Data API's `ActiveStatementsExceededException`, `ActiveSessionsExceededException`, `ActiveWaitingRequestsExceededException` and `ThrottlingException`, and for STS `Throttling` when it assumes your role; those are how the code maps them, and none of them was provoked in the live check. | Try again after the `Retry-After` seconds; see [Limits and cost](#limits-and-cost). |
 | `run_in_progress` | 409 | An analysis or preview on this connection has not finished. | Wait for it to finish, then start yours. |
-| `destination_not_allowed` | 502 | The warehouse address is not one this deployment connects to. | Snowflake: the account is the organisation-account identifier, not a locator or a URL. An address that resolves to a private network is refused. Redshift: `redshift-data.<region>.amazonaws.com` and `sts.<region>.amazonaws.com` must resolve to public addresses. An interface VPC endpoint with private DNS resolves them to private ones, so we expect it to be refused; we have not run one. |
+| `destination_not_allowed` | 502 | The warehouse address is not one this deployment connects to. | Snowflake: the account is the organisation-account identifier, not a locator or a URL. An address that resolves to a private network is refused. Redshift: `redshift-data.<region>.amazonaws.com` and `sts.<region>.amazonaws.com` must resolve to public addresses. An interface VPC endpoint with private DNS resolves them to private ones, so we expect it to be refused; we have not run one. Databricks: the workspace host is the workspace's own, ending in `.cloud.databricks.com`, and resolves to a public address. |
 | `redirect_refused` | 502 | The warehouse answered with a redirect, which Controlvar does not follow. | The account identifier or the location in the connection. |
 | `unreachable` | 502 | The warehouse could not be reached. | That the API can open an outbound HTTPS connection to the warehouse, and that its firewall or network policy allows the API's address. Redshift: Data API not offered in that region; the endpoint is `redshift-data.<region>.amazonaws.com`, so pick a region where AWS offers the Data API. |
 | `unrecognised_warehouse_error` | 502 | The warehouse sent an error code that Controlvar has no entry for. | The vendor code, as described below. |
@@ -560,6 +656,15 @@ The `request_id` is the Data API id of the first sub-statement that failed
 whether a principal other than the connector's own live session can describe
 it, or for how long after the run it can be described, so treat both as
 suggestions.
+
+For Databricks the `vendor_code` is the API's own `error_code`. Databricks
+answers a statement it ran and that failed, such as one refused for a missing
+grant or table, with the vendor code `BAD_REQUEST`. Controlvar reports
+a table without `SELECT` as `permission_denied` and a table that does not exist
+as `object_not_found`; a refusal whose SQL state it has no entry for shows as
+`unrecognised_warehouse_error` with that vendor code. `BAD_REQUEST` does not say
+why, so check the source's tables, columns and column types, and the service
+principal's grants (step 4 of [Setting up Databricks](#setting-up-databricks)).
 
 ## If you ran an earlier full-profile release
 

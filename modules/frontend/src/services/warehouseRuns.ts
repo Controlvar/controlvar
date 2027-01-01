@@ -162,7 +162,8 @@ export interface WarehouseSourceSummary {
   connection_id: string;
   kind: 'assignment' | 'metric';
   name: string;
-  table: string;
+  /** Null for a source that is not a table or view. */
+  table: string | null;
   metric_type: string | null;
   /** Null for an assignment source; absent from an API older than the field. */
   lower_is_better?: boolean | null;
@@ -211,6 +212,7 @@ export const WAREHOUSE_NAMES: Record<string, string> = {
   snowflake: 'Snowflake',
   athena: 'Amazon Athena',
   redshift: 'Amazon Redshift',
+  databricks: 'Databricks',
 };
 
 export function warehouseName(type: string | null | undefined): string {
@@ -294,9 +296,14 @@ const FAILURE_COPY: Record<string, (c: CopyContext) => FailureCopy> = {
   }),
   time_limit: (c) => ({
     title: `Analysis stopped: ${c.warehouse} did not finish within the time limit of ${c.connection}.`,
+    // Databricks: Controlvar asks Databricks to cancel at the limit, and the limit is at most 20 s.
     fix:
-      'The warehouse may bill for the work done before it stopped. Shorten the analysis window, ' +
-      'or ask an admin to raise the limit.',
+      c.warehouse === WAREHOUSE_NAMES.databricks
+        ? 'Controlvar asks Databricks to cancel a statement still running at the limit, and Databricks may ' +
+          'bill for the work done before then. The limit can’t be more than 20 seconds: shorten the analysis ' +
+          'window, or use a serverless or already-running SQL warehouse.'
+        : 'The warehouse may bill for the work done before it stopped. Shorten the analysis window, ' +
+          'or ask an admin to raise the limit.',
   }),
   cancelled: () => ({
     title: 'The query was cancelled.',
@@ -314,7 +321,12 @@ const FAILURE_COPY: Record<string, (c: CopyContext) => FailureCopy> = {
   }),
   timezone_not_utc: (c) => ({
     title: `The ${c.warehouse} session was not in UTC, so the results were refused.`,
-    fix: 'Report this with the run ID.',
+    // Databricks: the session time zone is the customer's setting, so their admin fixes it.
+    fix:
+      c.warehouse === WAREHOUSE_NAMES.databricks
+        ? 'An admin of the Databricks workspace sets the SQL warehouse’s session time zone to UTC; ' +
+          'then start the analysis again.'
+        : 'Report this with the run ID.',
   }),
   result_invalid: (c) => ({
     title: `${c.warehouse} returned a result in an unexpected shape, so no number is shown.`,

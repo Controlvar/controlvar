@@ -25,8 +25,9 @@ in a fresh interpreter and compares them with the snapshots:
   operation object — parameters, request body, responses, and every component
   schema those reference, transitively — must be identical. Any difference
   **fails** the smoke suite.
-- A path/method marked **beta** may change or disappear: the test **warns**
-  instead.
+- A path/method marked **beta** may change shape or disappear: the test
+  **warns** instead. One the snapshot marks beta that is still served without
+  the mark **fails**.
 - A path/method that exists but is not in the snapshot yet is a warning too:
   run `make openapi`, commit the result, and decide whether it is beta.
 - `openapi-v1.full.json` must be a superset of `openapi-v1.stable.json`, and the
@@ -35,14 +36,15 @@ in a fresh interpreter and compares them with the snapshots:
   cannot drift apart. That fixture is maintained by hand.
 
 Every route is stable by default. Stability is a promise about the *shape* of
-the route — its URL, parameters, request and response schemas — not about its
-behaviour.
+the route — its URL, parameters, request and response schemas — and about what
+its existing fields mean. What may still change is in
+[Changing a stable route](#changing-a-stable-route).
 
 ## Marking a route beta
 
 Stability is declared on the route, in the OpenAPI document itself, with the
-`x-stability` extension, so the snapshot carries it and the test can read it
-without a side table:
+`x-stability` extension, so the snapshot carries it and the comparison
+reads it there:
 
 ```python
 @router.post(
@@ -56,56 +58,89 @@ def something_new(...):
 
 `openapi_extra` is merged into the operation object by FastAPI, so the
 snapshot shows `"x-stability": "beta"` on that method. Only the value `beta`
-means anything; leave the key off a stable route. Promoting a route is deleting
-the line and regenerating the snapshots.
+means anything; leave the key off a stable route.
+`backend/tests/smoke/beta_items.py` lists every beta route under one item, and
+the smoke suite fails when that list and the full snapshot disagree. Promoting a
+route is deleting the line, taking the route out of that list and regenerating
+the snapshots.
 
-Use beta for a route whose request or response is still being shaped by real
-use — a new analysis endpoint, a first cut of a bulk operation. Beta means the
-shape may change; the SDKs and the dashboard call some beta routes.
+Use beta for the routes of a new feature — a new analysis endpoint, a first cut
+of a bulk operation — until the feature passes the bar in
+[Leaving beta](#leaving-beta). Beta means the shape may change; the SDKs and
+the dashboard call some beta routes. A field whose description says it is beta
+may change too, even on a stable operation, as an exception to
+[Changing a stable route](#changing-a-stable-route); the smoke test still pins
+it.
+
+## What beta means
+
+The word is used for three things:
+
+| What is beta | How it is marked | What it means |
+|---|---|---|
+| A feature or a route | "(beta)" beside the feature; `x-stability: beta` on the route | Its requests, responses and settings may change in any release. |
+| An analysis's numbers | `analysis_status: "beta"` in the response, with an `analysis_notice` | Part of the analysis is not yet computed as its fields describe. |
+| An SDK | A version that starts with 0, such as 0.3.0 | The SDK has not reached 1.0, and its own interface may change in a later release. |
 
 ### `x-stability` and `analysis_status` are different promises
 
-`x-stability` is about the **shape** of a route. An analysis response's
+`x-stability` is about a route's **shape** and what its fields mean. An analysis response's
 `analysis_status` field (`ga` or `beta`, with an `analysis_notice` exactly when
 it is `beta`) is about its **numbers**: `beta` there means part of the analysis
 is not yet computed as its fields describe, and the notice says which part and
 links the issue. The values come from one table,
-`backend/app/core/analysis_status.py`. A route whose numbers are beta is also
-marked `x-stability: beta` (the interaction-pair route, #219), because fixing the
-numbers will change its response. The CUPED route's numbers are `ga` (#217), and
-the route stays `x-stability: beta` while its response is still being shaped:
-CUPED and winsorization cannot yet be set on one experiment;
-`/interactions/scan` stays stable, and its items keep their shape with the
-interaction, novelty and SUTVA sub-results `null`: the scan reports overlap only,
-and novelty and SUTVA are not offered.
-`GET /api/v1/holdout/{holdout_id}/results` is beta in both senses (#445): its
-numbers carry `analysis_status: "beta"` and the route is `x-stability: beta`.
-`POST /api/v1/results/{id}/post-stratification` is beta as well (#443), and is
-in neither API document (#963): it answers 501 for every existing experiment,
-404 for an unknown one and 422 for a malformed body, rather than report numbers
-that do not come from an experiment's own assignments and events.
-`GET /api/v1/results/{id}/balanced-groups` is beta too (#448): it answers for
-an experiment that balances its split within groups, and its response may
-still change.
-`GET /api/v1/results/{id}/segments/{segment_id}` is beta too (#1933): it
-answers for one ID-list segment's members, and its response may still change.
-`POST /api/v1/admin/app-users/erase` is beta too (#2042): it erases one app user's
-data for a superuser, and its response may still change
-([Erase one app user's data](erase-user-data.md)).
-`POST /api/v1/experiments/{experiment_id}/unarchive` is beta too (#2278): it brings an
-archived experiment that has ended back to completed, and its response may still change
-([Unarchive Experiment](endpoints.md#unarchive-experiment-beta)).
+`backend/app/core/analysis_status.py`. The two are set separately:
+
+- The interaction-pair route (#219) and `GET /api/v1/holdout/{holdout_id}/results`
+  (#445) are beta in both senses.
+- The CUPED route's numbers are `ga` (#217), and the route is `x-stability: beta`.
+- The sequential analysis is the other way round: see
+  [Beta numbers on a stable route](#beta-numbers-on-a-stable-route).
+- `/interactions/scan` is stable and has no `analysis_status`. Its items keep
+  their shape with the interaction, novelty and SUTVA sub-results `null`: the scan
+  reports overlap only, and novelty and SUTVA are not offered.
+
+`POST /api/v1/results/{id}/post-stratification` is beta (#443) and is in neither
+API document (#963): it answers 501 for every existing experiment, 404 for an
+unknown one and 422 for a malformed body, rather than report numbers that do not
+come from an experiment's own assignments and events.
+
+## Leaving beta
+
+A feature leaves beta when it has passed a soak: the release's code runs for at
+least 72 hours on simulated traffic shaped like real use, including failures
+planned in advance, and its results are checked against expected results worked
+out separately. A soak is not use by customers. An outside service, such as a
+data warehouse or an identity provider, may be replaced by a stand-in; the
+feature's page then says so. The maintainers decide, in the pull request that
+promotes the feature, which gives the soak's result. A feature that does not pass
+stays beta and can try again in a later release. After a release, a promoted
+feature does not go back to beta.
 
 ## Changing a stable route
 
-Do not. Add a new route (mark it beta while it settles) or bump the API
-version. If a change to a stable route is unavoidable — a security fix that
-has to remove a field, say — regenerate the snapshots with `make openapi`,
-and say in the pull request which stable operations changed and why; the
-smoke test's failure message lists them by method and path, with the first
-differing keys.
+A stable route keeps its path, its method, its existing fields and what they
+mean. It may gain:
 
-Stable operations changed this way:
+- optional request fields; leaving one out changes nothing;
+- response fields;
+- enum values and error codes, only for something new that a request or a stored
+  object uses. What worked before gets the same values and is not newly refused.
+
+Clients should ignore fields they do not know, and handle an unknown enum value
+or error code without failing. The flag ruleset is stricter: a flag that its
+format cannot express is marked for the server to evaluate, or the format gets a
+new `schema` number.
+
+Any other change needs a new route (mark it beta) or a new API version, unless it
+is unavoidable: a security fix that has to remove a field, say, or a fix for a
+wrong result. For every change to a stable route, one that only adds included,
+add a row to the table below, regenerate the snapshots with `make openapi`, and
+say in the pull request which stable operations changed and why; the smoke
+test's failure message lists them by method and path, with the first differing
+keys.
+
+Changes made to stable operations so far, some before this rule was written:
 
 | Operations | Changed by | What changed |
 |---|---|---|
@@ -294,13 +329,16 @@ Stable operations changed this way:
 | `POST /api/v1/api-keys` | #2608 | An `expires_at` sent with a zone (`Z` or an offset) is stored as that moment in UTC, whatever the database session's time zone; one with no zone is taken as UTC, as before. On a session that was not in UTC, such a value used to be stored and answered shifted by the session's offset. Deployments whose sessions run in UTC see no change. Expiries stored before the upgrade are not changed. The OpenAPI document does not change. |
 | `POST /api/v1/tracking/track`, `POST /api/v1/tracking/batch`, `POST /api/v1/tracking/events` | #2599 | An event whose `event_type` or `event_name` starts with `reserved::` is refused, where it was stored: `/track` and `/events` answer 422 with the detail `Invalid event: event_type must not start with 'reserved::'; event names that start with it are reserved` (naming `event_name` instead when only the name starts with it), and `/batch` reports the entry in `errors` with the same sentence, without the `Invalid event:` prefix, and stores the others. The comparison is exact, on the name as sent: a name with `reserved::` anywhere but at its start, or in another letter case, is stored as before. Nothing is stored for a refused event, no `event_id` claim either, and events already stored are not changed. The OpenAPI document does not change. See [Track Event](endpoints.md#track-event). |
 | `GET /api/v1/feature-flags/user/{user_id}`, `GET /api/v1/tracking/assignments/{user_id}` | #2583 (user id with a slash) | Not additive: the user id is everything after `/user/` (`/assignments/`), slashes included. An id holding `/`, sent percent-encoded (`team%2F42`) as the SDKs send it, answers 200 for that id, where it answered 404 `Not Found`: the server decodes `%2F` before routing. A raw trailing `/` is part of the id: `/user/alice/` answers for the id `alice/`, where a 307 redirected it to `/user/alice` and so answered for `alice`; an encoded one, `alice%2F`, likewise. An empty id (`/user/`, `/assignments/`) answers 422 at `["path", "user_id"]`, where the first was redirected (307) to another route and the second answered 404. Every other id answers as before, and the responses have the same fields; the flags route still takes at most 255 characters, the `/` counted, and the assignments route still has no upper bound. Through the flag relay an id holding `/` still answers 404 ([Flag relay](../self-hosting/flag-relay.md#troubleshooting)). The OpenAPI document changes in both snapshots: each operation's `user_id` gains `minLength: 1`, and the assignments operation's description no longer says that an id with no assignments answers 404; it answers `[]`, as it did before. |
-| `GET /api/v1/results/{experiment_id}`, `GET /api/v1/experiments/{experiment_id}/results`, `GET /api/v1/results/{experiment_id}/segments/{segment_id}` (beta), `GET /api/v1/export/experiments`, `GET /api/v1/export/reports/experiments/{experiment_id}` | #2598 (engine 1.25.0) | The summary carries `decision`, null for an experiment without decision criteria, whose answer is otherwise unchanged. An experiment with decision criteria (a target effect, or none, and a minimum runtime in days) is decided from them: `summary.recommendation` and `recommendation_reason` are the verdict, and `summary.decision` carries the criteria, the verdict, the variant to ship, which check decided, and every check (sample ratio, each guardrail, runtime, users, each treatment's effect) with what was measured, what is needed, what is missing and a sentence. The first rule that holds decides: a failed sample-ratio check is `INCONCLUSIVE`; a breached guardrail is `KEEP_CONTROL`; a runtime below the minimum is pending; every treatment below the target (with none, significantly worse) is `KEEP_CONTROL`; a sample-ratio check that was not made while users are assigned (the check raised, or fewer than two variants have a traffic allocation above 0) is pending; a variant below the lead metric's minimum sample size, or a guardrail not measured, is pending; a treatment that reaches the target (significant, with its point estimate at or above the target) is `SHIP_VARIANT`; anything else is pending. Pending is `CONTINUE_TESTING` until the experiment ends, then what an ended experiment answers without criteria. With sequential testing on, the effect of the first treatment is read from the always-valid confidence sequence of `sequential_testing`, and every other treatment is not assessed. With no target and a 0-day minimum, no guardrail and no sequential testing, the verdict is the one without criteria, but for a sample-ratio check not made while users are assigned: without criteria that changes nothing, so a variant can ship, and with them it is pending. This narrows #880's "When `srm` is `null` (a bandit, fewer than two variants, no assignments, or a check that could not run) the recommendation is unchanged" for an experiment with criteria. Criteria that cannot be read, and a decision that cannot be computed, are `INCONCLUSIVE`. `has_winner` and `winning_variant_id` do not change. The export's recommendation column and the report's say the same. A segment's results are not decided from the criteria: their `summary.decision` is null. `/results` serves no answer cached before the upgrade. The OpenAPI documents change in `summary.decision` and its four schemas, the description of a segment's `summary`, and the four `engine_version` defaults. |
+| `GET /api/v1/results/{experiment_id}`, `GET /api/v1/experiments/{experiment_id}/results`, `GET /api/v1/results/{experiment_id}/segments/{segment_id}` (beta), `GET /api/v1/export/experiments`, `GET /api/v1/export/reports/experiments/{experiment_id}` | #2598 (engine 1.25.0) | The summary carries `decision` (beta), null for an experiment without decision criteria, whose answer is otherwise unchanged. An experiment with decision criteria (a target effect, or none, and a minimum runtime in days) is decided from them: `summary.recommendation` and `recommendation_reason` are the verdict, and `summary.decision` carries the criteria, the verdict, the variant to ship, which check decided, and every check (sample ratio, each guardrail, runtime, users, each treatment's effect) with what was measured, what is needed, what is missing and a sentence. The first rule that holds decides: a failed sample-ratio check is `INCONCLUSIVE`; a breached guardrail is `KEEP_CONTROL`; a runtime below the minimum is pending; every treatment below the target (with none, significantly worse) is `KEEP_CONTROL`; a sample-ratio check that was not made while users are assigned (the check raised, or fewer than two variants have a traffic allocation above 0) is pending; a variant below the lead metric's minimum sample size, or a guardrail not measured, is pending; a treatment that reaches the target (significant, with its point estimate at or above the target) is `SHIP_VARIANT`; anything else is pending. Pending is `CONTINUE_TESTING` until the experiment ends, then what an ended experiment answers without criteria. With sequential testing on, the effect of the first treatment is read from the always-valid confidence sequence of `sequential_testing`, and every other treatment is not assessed. With no target and a 0-day minimum, no guardrail and no sequential testing, the verdict is the one without criteria, but for a sample-ratio check not made while users are assigned: without criteria that changes nothing, so a variant can ship, and with them it is pending. This narrows #880's "When `srm` is `null` (a bandit, fewer than two variants, no assignments, or a check that could not run) the recommendation is unchanged" for an experiment with criteria. Criteria that cannot be read, and a decision that cannot be computed, are `INCONCLUSIVE`. `has_winner` and `winning_variant_id` do not change. The export's recommendation column and the report's say the same. A segment's results are not decided from the criteria: their `summary.decision` is null. `/results` serves no answer cached before the upgrade. The OpenAPI documents change in `summary.decision` and its four schemas, the description of a segment's `summary`, and the four `engine_version` defaults. |
 | `POST /api/v1/experiments/`, `GET /api/v1/experiments/`, `GET`/`PUT /api/v1/experiments/{experiment_id}`, `PUT /api/v1/experiments/{experiment_id}/schedule`, `POST /api/v1/experiments/{experiment_id}/start`, `POST /api/v1/experiments/{experiment_id}/pause`, `POST /api/v1/experiments/{experiment_id}/complete`, `POST /api/v1/experiments/{experiment_id}/archive`, `POST /api/v1/experiments/{experiment_id}/clone`, `POST /api/v1/experiments/{experiment_id}/unarchive` (beta), `GET /api/v1/experiments/decision-defaults` (beta) | #2598 (decision criteria) | Additive. The experiment schemas gain `decision_criteria` (beta), how the results judge the experiment: a target effect, or none, and a minimum runtime in days. A create or a draft's `PUT` sets it; a key left out takes its default (no target, 7 days), and both keys are stored. Left out or `null` on a create, it is `null`, and the results answer as before. Every response carries it as stored, and a clone copies it with the experiment's `optimization_type`. A value outside its bounds (a minimum runtime that is not a whole number from 0 to 365; a target that is not a number above 0, a relative one above 10, an absolute one above 1e9, or above 1 when the lead metric is a conversion metric; a key it does not name), and criteria on a bandit, answer 422 at `["body", "decision_criteria"]` or inside it, and nothing is stored; a bandit `optimization_type` sent to a draft that has criteria answers the same 422 at `["body", "optimization_type"]`. Once the experiment has left draft, a `PUT` that includes it, even the stored value or `null`, answers 400 `Cannot update decision_criteria for experiments in <status> status`; it comes after #2532's `optimization_type` in the order the 400 names fields. On a draft, `null` removes them, and a `PUT` that sends them clears the experiment's cached results. A request without it is answered as before, plus the key. The new beta operation `GET /api/v1/experiments/decision-defaults` answers the defaults. The OpenAPI documents change in `ExperimentCreate`, `ExperimentUpdate`, `ExperimentResponse` and `ExperimentDetailResponse`, which gain the property, in the new `DecisionCriteria`, `TargetEffect` and `DecisionCriteriaDefaults` schemas, and in the descriptions of the create, update and clone operations, in both snapshots. See [Decision criteria](endpoints.md#decision-criteria-beta). |
 | `GET /api/v1/results/{experiment_id}/sequential`, `GET /api/v1/results/{experiment_id}`, `GET /api/v1/experiments/{experiment_id}/results` | #2627 (engine 1.26.0) | The sequential analysis (`/sequential`, and `sequential_testing` in the results) counts an experiment's days as `summary.duration_days` does: the full days from `start_date` to now, or to `end_date` once that has passed, and 0 while `start_date` is still ahead or not set. It counted to now whatever the `end_date`, so an ended experiment kept counting: one that ran 35 days and ended 11 days earlier read 46 of its 30 expected days, more than 1.5 times, so `at_risk` and `long_running_risk.is_at_risk` were `true` and `long_running_risk.recommendation` said it had exceeded 1.5x its expected duration. It now reads 35: `long_running_risk.actual_duration_days` and `risk_ratio` stop at the end date, and `at_risk`, `is_at_risk` and `recommendation` are worked out from them as before, so that experiment is on track and not at risk. `recommended_action` is the mSPRT's own decision and does not change. An experiment with no `end_date`, or one whose `end_date` is still ahead, reads as before. The live results stream's `days_running` counts the same days, where it also counted to now; it is still `null` without a `start_date`. `/results` serves no answer cached before the upgrade. The OpenAPI documents change only in the four `engine_version` defaults. |
 | `GET /api/v1/results/{experiment_id}/sequential`, `GET /api/v1/results/{experiment_id}`, `GET /api/v1/experiments/{experiment_id}/results` | #2583 (sequential arms) | Additive. The sequential analysis (`/sequential`, and `sequential_testing` in the results) names the two arms it compared: `control_variant_id` and `control_variant_name`, the experiment's first control, and `treatment_variant_id` and `treatment_variant_name`, the variant other than the control created first, the only one an experiment with three or more variants is compared on. Each pair is null when the experiment has no such variant, and a two-variant experiment carries them too. They move no number, recommendation or engine version. An upgrade from 0.52.0 also moves the engine version, so `/results` serves no answer cached before it; an answer cached without the four fields would be served with them null. The OpenAPI documents change only in these four properties of `SequentialTestingResponse`. See [Sequential Testing](sequential-testing.md#in-the-results-response). |
 | `GET /api/v1/mcp/manifest` | #2598 (MCP) | The `get_experiment_results` entry's `description` asks for `summary.decision` too: for an experiment with decision criteria, `recommendation` is the verdict from them and `recommendation_reason` the sentence of the check that decided it, and each of the decision's `reasons` is one check, with its `status`, what is `missing` and a `sentence`; without criteria `decision` is null. It equals what the MCP server's source answers to `tools/list`. No other entry, and no `parameters`, change. The response schema and the OpenAPI document do not change. See [The MCP Server and the AI Endpoints](../mcp-server.md). |
 | `POST /api/v1/experiments/{experiment_id}/decision` (beta), `GET /api/v1/audit-logs/`, `GET /api/v1/audit-logs/export` (beta) | #2598 (recording a decision) | Additive. The new beta operation records a decision on an experiment, ship one treatment or keep the control, with the verdict the results answer at that moment, as the experiment's latest decision and as an `experiment_decision` audit entry. It changes no status and no traffic, and no experiment response carries the record. The audit log lists those entries, and `action_type=experiment_decision`, which answered 400, now filters them. No stable operation's request or response changes: the OpenAPI documents gain only the new operation and its `DecisionRecordRequest` and `DecisionRecord` schemas, in both snapshots. See [Record a decision](endpoints.md#record-a-decision-beta). |
 | `POST /api/v1/feature-flags/bulk-toggle` | #2504 | For a caller the route admits, a list holding an id that is not a UUID could answer 500 with nothing saved, or report the flags after that id as failed although nothing was wrong with them. Now that id is a failed result with `flag_key` "unknown" and the error "Not a valid feature flag id", and every other id gets its own result. The OpenAPI document does not change. |
+| `POST /api/v1/api-keys`, `POST /api/v1/rollout-schedules/`, `PUT /api/v1/rollout-schedules/{schedule_id}` | #2607 | A date-time sent with an offset whose moment in UTC is outside the years 1 to 9999, such as `9999-12-31T23:00:00-05:00`, answers 422 at its field with the `msg` `Value error, the date-time must be in the years 1 to 9999 once converted to UTC`, and nothing is stored. The fields are an API key's `expires_at`, which answered 500, and a rollout schedule's `start_date` and `end_date`, which answered 400. The message does not repeat the value sent. A value with no zone, and one whose moment in UTC is within those years, is answered as before. The OpenAPI document does not change. |
+| `POST /api/v1/auth/sso/configs`, `PUT /api/v1/auth/sso/configs/{config_id}` (full profile) | #2619 | An `azure_ad` configuration is saved only when `entity_id` is an application (client) ID, `sso_url` is `https://login.microsoftonline.com/<directory (tenant) ID>/v2.0` for one tenant, not a tenant of personal Microsoft accounts, and it has a `client_secret`. Any other answers 400 with `A Microsoft Entra ID configuration needs entity_id, the application (client) ID; sso_url, https://login.microsoftonline.com/<directory (tenant) ID>/v2.0; and client_secret`, where it answered 201 or 200, and nothing is saved. An update is judged on the configuration it would leave, whichever fields it sends, so one stored earlier with other values answers 400 to any update that leaves it so, turning it off included; complete it in one update, or delete it. `sso_url` and `entity_id` are stored and answered in lower case. The OpenAPI document does not change. See [Microsoft Entra ID](../auth/sso.md#microsoft-entra-id). |
+| `GET /api/v1/warehouse/analysis/sources`, `POST /api/v1/warehouse/analysis/sources`, `GET`/`PUT /api/v1/warehouse/analysis/sources/{source_id}`, `POST /api/v1/warehouse/analysis/sources/{source_id}/validate` (all beta, full profile) | #2688 | In the response schema, a source's `table` can be `null`, which means the source is not a table or view. No answer is `null` yet: every request that writes a source still requires `table`, and every source has one. Only the full OpenAPI document changes. |
 | `POST /api/v1/experiments/`, `GET /api/v1/experiments/`, `GET`/`PUT /api/v1/experiments/{experiment_id}`, `POST /api/v1/experiments/{experiment_id}/start`, `POST /api/v1/experiments/{experiment_id}/clone`, the metric library's operations (beta) | #2599 (delay, lookback, retention) | A metric takes and answers `delay_hours` and `lookback_hours` (beta), each a whole number of hours from 1 to 8760 or null, and `metric_type` takes `retention` (beta), which needs both a delay and a conversion window. Every metric answer carries the two and `unavailable_reason`, null unless the metric's definition was lost; `event_name` and `metric_type` answer what was sent. Refused with 422 at the field, nothing stored: a lookback with a conversion window; a retention metric without its delay or window, with a lookback, as a guardrail or as a bandit's lead metric; a guardrail on a metric with a delay or a lookback; and an `event_name` that starts with `reserved::`, which was taken. Also refused with 422, nothing stored, on a create, a draft's `PUT` and the visual editor's design save, in either order, the lead metric judged as the save would store it: a bandit's lead metric with a delay or a lookback (at that field, or at `optimization_type`); and, when the lead metric has a delay, a lookback or is a retention metric, an absolute `target_effect` (at `decision_criteria`) or a `bayesian_config.rope` (at `bayesian_config`). A relative target and no target are taken. On a draft's `PUT` a metric sent without `delay_hours` or `lookback_hours` keeps the stored metric's of the same name, and `null` clears it. A metric whose definition an older version lost answers `event_name` `""` and `unavailable_reason` `metric_definition_lost`, and starting its experiment answers 422 with that `unavailable_reason`. Decision criteria whose lead metric the results do not decide from answer 422 at `decision_criteria`. The metric library takes, answers and compares (`differing_fields`) the same fields. A request without them is answered as before, plus the keys. The OpenAPI documents change in `MetricBase`, `MetricResponse`, `MetricType`, `LibraryMetricCreate`, `LibraryMetricUpdate`, `LibraryMetricResponse` and `LibraryMetricUse`, in both snapshots. |
 | `GET /api/v1/results/{experiment_id}`, `GET /api/v1/experiments/{experiment_id}/results`, `GET /api/v1/results/{experiment_id}/segments/{segment_id}` (beta), `GET /api/v1/export/experiments`, `GET /api/v1/export/variants`, `GET /api/v1/export/reports/experiments/{experiment_id}` | #2599 (engine 1.27.0) | Each metric result carries `delay_hours`, `lookback_hours` and `unavailable_reason`, each null for a metric with none of them, whose result is otherwise unchanged. A metric with a delay counts a user's events from that many hours after the assignment; one with a lookback, only the events in that many hours before the experiment's counting stopped; a retention metric is the share of the users whose window has closed who sent its event inside it (`metric_type` `retention`, `analysis` `proportion`), and a retention lead metric is decided from as a share. `/results/{experiment_id}`, its MCP route and the export answer per metric: a metric they cannot analyse (a kind this version does not know, `metric_kind_not_analysed`; a lost definition, `metric_definition_lost`; a lookback or retention window while the experiment is paused or archived without an `end_date`, `metric_window_not_computed`) answers its own entry, with no variants and never a winner, and the other metrics are answered; a primary metric not analysed makes the recommendation `INCONCLUSIVE`, with decision criteria or without. The segment results, like every view that analyses one metric, refuse such a metric with 422 and its `unavailable_reason`; the interaction pair (`GET /api/v1/interactions/{exp_a_id}/{exp_b_id}`, beta) answers a conversion metric whose lookback has no end with the row reason `metric_window_not_computed`. The export's variant rows gain `unavailable_reason`, the primary metric's, last. `/results` serves no answer cached before the upgrade. The OpenAPI documents change in `MetricResult`, `VariantResult`'s `open_window_users` description and the four `engine_version` defaults. |
 | `POST /api/v1/experiments/`, `GET /api/v1/experiments/`, `GET`/`PUT /api/v1/experiments/{experiment_id}`, `POST /api/v1/experiments/{experiment_id}/clone`, `GET /api/v1/results/{experiment_id}/sample-size`, the metric library's operations (beta) | #2599 (ratio) | A metric's `metric_type` takes `ratio` (beta), with a `definition`: its `numerator` and `denominator`, each an `event_name` and a `value`, `count` or `sum`; `event_name` must be the numerator's. Every metric answer carries `definition`, a ratio's numerator and denominator, null for every other type; a ratio answers its numerator's `event_name` and `metric_type` `ratio`. Refused with 422 at the field, nothing stored: a ratio without its definition, with two equal sides, or with another `event_name`; a `definition` with any other type, or with a key or a `value` it does not take; a ratio as a guardrail or as a bandit's lead metric. On a draft's `PUT` a ratio sent without `definition` keeps the stored ratio's of the same name; a change of type carries none. The sample size of a ratio lead metric answers 422 with `unavailable_reason` `metric_kind_not_analysed`. The metric library takes, answers and compares (`differing_fields`) `definition` too, and its audit entries record it. A request without it is answered as before, plus the key. The OpenAPI documents change in `MetricBase`, `MetricResponse`, `MetricType`, `RatioDefinition`, `RatioSide`, `LibraryMetricCreate`, `LibraryMetricUpdate`, `LibraryMetricResponse` and `LibraryMetricUse`, in both snapshots. |

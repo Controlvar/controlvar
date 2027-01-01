@@ -812,9 +812,9 @@ class ExperimentSummary(BaseModel):
     decision: Optional[DecisionBlock] = Field(
         None,
         description=(
-            "For an experiment with decision criteria, how the recommendation "
-            "was decided from them. Null without criteria, and for a "
-            "segment's results."
+            "Beta. For an experiment with decision criteria, how the "
+            "recommendation was decided from them. Null without criteria, and "
+            "for a segment's results."
         ),
     )
 

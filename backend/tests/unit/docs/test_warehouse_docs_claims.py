@@ -45,6 +45,15 @@ def _text() -> str:
         # VIEWER does not read analyses or previews (D50).
         "| Read analyses and their results | yes | yes | yes | no |",
         "a VIEWER gets 403 `role_required` from both (D50).",
+        # Databricks (#1605): where it was checked, the time every statement
+        # has, and what the server's wait does and does not stop.
+        "Checked on a serverless SQL warehouse in an AWS-hosted workspace.",
+        "Each statement must finish within 20 seconds.",
+        "Each statement is sent with its limit, at most 20 seconds, and Controlvar "
+        "asks Databricks to cancel it at that limit, which holds even if "
+        "Controlvar stops.",
+        "A statement Databricks still reports running after that wait is not known "
+        "to stop, so set the warehouse's statement timeout with the call below.",
     ],
 )
 def test_the_warehouse_page_states(claim):

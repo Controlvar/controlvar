@@ -32,6 +32,7 @@ import {
   WAREHOUSE_MODULE_NOTICE,
   WarehouseHeader,
   errorText,
+  metricTypeText,
   notAvailableText,
 } from '@modules/components/warehouse/common';
 import { SourceForm } from '@modules/components/warehouse/SourceForm';
@@ -313,7 +314,7 @@ function SourcePage() {
           <Row label="Kind">{kindLabel}</Row>
           <Row label="Connection">{connection ? `${connection.name} (${warehouseName(connection.warehouse_type)})` : '—'}</Row>
           <Row label="Table or view">
-            <code className="font-mono text-xs">{s.table}</code>
+            {s.table ? <code className="font-mono text-xs">{s.table}</code> : 'Not a table'}
           </Row>
           {Object.entries(s.columns).map(([role, col]) => (
             <Row key={role} label={`${COLUMN_LABELS[role] ?? role} column`}>
@@ -323,7 +324,7 @@ function SourcePage() {
           ))}
           {s.kind === 'metric' && (
             <>
-              <Row label="Metric type">{s.metric_type === 'mean' ? 'Mean' : 'Proportion'}</Row>
+              <Row label="Metric type">{metricTypeText(s.metric_type)}</Row>
               <Row label="Lower is better">{s.lower_is_better === true ? 'Yes' : 'No'}</Row>
               <Row label="Conversion window">{s.conversion_window_hours} hours after assignment</Row>
               {s.cap_value !== null && <Row label="Cap per user">{s.cap_value}</Row>}
@@ -366,7 +367,7 @@ function SourcePage() {
                 {validation.columns && (
                   <details className="mt-2">
                     <summary className="cursor-pointer text-slate-800">
-                      Columns in {s.table} ({validation.columns.length})
+                      Columns{s.table ? ` in ${s.table}` : ''} ({validation.columns.length})
                     </summary>
                     <ul className="mt-1 font-mono text-xs text-slate-800">
                       {validation.columns.map((c) => (

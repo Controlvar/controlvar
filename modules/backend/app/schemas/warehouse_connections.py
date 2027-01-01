@@ -3,10 +3,11 @@
 A connection names a warehouse and the read-only identity the platform uses
 there, plus the limits every query is held to.  The body is the only place a
 credential can arrive: no route takes one as a query or path parameter, and
-the one secret a body can carry (a BigQuery service-account key) is
-write-only -- it is encrypted before it is stored and no response returns it.
-Snowflake connections carry no secret at all: the platform generates the key
-pair and shows only the public half.
+the secrets a body can carry (a BigQuery service-account key, a Databricks
+service principal's OAuth secret) are write-only -- each is encrypted before
+it is stored and no response returns it.  Snowflake connections carry no
+secret at all: the platform generates the key pair and shows only the public
+half.
 
 Every string field has a maximum length and a pattern; the pattern is applied
 by Pydantic as a match of the whole value.  The per-warehouse checks that need
@@ -23,6 +24,19 @@ Amazon Redshift connection names exactly one of a Serverless workgroup
 database user (``db_user``) with a cluster and only then.  It has no test
 before it is saved: its role's trust policy names the external ID generated
 when it is saved.
+
+A Databricks connection names a workspace hosted on AWS (``workspace_host``),
+a SQL warehouse (``warehouse_id``) and the service principal it signs in as
+(``client_id`` and ``client_secret``).  Each field's pattern is the Databricks
+connector's own (:mod:`modules.backend.app.warehouse.databricks`), anchored
+at both ends, so the two cannot disagree; the workspace host is also checked
+by the connector's own function before its pattern is.  A workspace hosted
+outside AWS is refused with a message that says so, and a personal access
+token pasted as the secret is refused with 422 ``personal_access_token``.
+The host, client ID and secret are saved together.  Its
+``query_timeout_seconds`` is 10 to the connector's wait
+(``databricks.WAIT_SECONDS``), and a larger limit is refused here with 422,
+never shortened.
 
 The operator ceilings (``WAREHOUSE_MAX_QUERY_TIMEOUT_SECONDS``,
 ``WAREHOUSE_MAX_BYTES_PER_QUERY``, ``WAREHOUSE_MAX_RUNS_PER_DAY``) are checked
@@ -41,10 +55,14 @@ from pydantic import (
     Field,
     StrictInt,
     StringConstraints,
+    field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from modules.backend.app.schemas.warehouse_sources import NAME_PATTERN
+from modules.backend.app.warehouse import databricks
+from modules.backend.app.warehouse.errors import WarehouseError
 
 #: ``MYORG-MYACCOUNT``: the organisation-account identifier only.
 SNOWFLAKE_ACCOUNT_PATTERN = r"^[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9_]{1,255}$"
@@ -78,6 +96,61 @@ REDSHIFT_DATABASE_PATTERN = r"^[a-z_][a-z0-9_$]{0,126}$"
 #: ``DbUser``): a lower-case letter, then lower-case letters, digits and
 #: _ + . @ - (1-64).
 REDSHIFT_DB_USER_PATTERN = r"^[a-z][a-z0-9_+.@-]{0,63}$"
+
+
+def _anchored(pattern: "re.Pattern[str]") -> str:
+    """*pattern*'s text as a field pattern: Pydantic searches a pattern in the
+    value, so it is anchored at both ends, to match all of the value as the
+    connector's ``fullmatch`` does."""
+    return "^(?:" + pattern.pattern + ")$"
+
+
+#: A Databricks workspace hosted on AWS: one label, then
+#: ``.cloud.databricks.com``, in lower case.
+DATABRICKS_WORKSPACE_HOST_PATTERN = _anchored(databricks.WORKSPACE_HOST)
+#: A SQL warehouse's id: 16 lower-case hex digits.
+DATABRICKS_WAREHOUSE_ID_PATTERN = _anchored(databricks.WAREHOUSE_ID)
+#: A service principal's client id (its application id): a UUID in lower case.
+DATABRICKS_CLIENT_ID_PATTERN = _anchored(databricks.CLIENT_ID)
+#: A service principal's OAuth secret: 16 to 512 printable characters, no
+#: space.
+DATABRICKS_CLIENT_SECRET_PATTERN = _anchored(databricks.CLIENT_SECRET)
+#: The longest workspace host the pattern accepts: a 63-character label and
+#: ``.cloud.databricks.com``.
+MAX_DATABRICKS_WORKSPACE_HOST_CHARS = 63 + len(".cloud.databricks.com")
+#: An outer bound on a pasted warehouse id or client id; the pattern is the
+#: exact one, so a pasted path or a longer value is refused by the pattern.
+MAX_DATABRICKS_ID_CHARS = 64
+MAX_DATABRICKS_CLIENT_SECRET_CHARS = 512
+
+#: The host endings of Databricks workspaces outside AWS: Azure (and Azure's
+#: government and China clouds), Google Cloud, and the AWS government cloud.
+#: Only the message depends on these: every host the pattern does not accept
+#: is refused either way.
+_OTHER_CLOUD_HOST_ENDINGS = (
+    ".azuredatabricks.net",
+    ".databricks.azure.us",
+    ".databricks.azure.cn",
+    ".gcp.databricks.com",
+    ".cloud.databricks.us",
+)
+#: The refusal of a workspace hosted outside AWS.
+DATABRICKS_AWS_ONLY_MESSAGE = (
+    "Only Databricks workspaces hosted on AWS can be connected: "
+    "workspace_host ends in .cloud.databricks.com."
+)
+#: The refusal of any other host the connector does not accept.
+DATABRICKS_HOST_MESSAGE = (
+    "workspace_host is the workspace's own host: one label, then "
+    ".cloud.databricks.com, in lower case, with no scheme, port or path."
+)
+#: The refusal of a personal access token given as ``client_secret``.
+DATABRICKS_PERSONAL_ACCESS_TOKEN_MESSAGE = (
+    "client_secret is a personal access token. Enter the OAuth secret of the "
+    "service principal the connection signs in as."
+)
+#: How a personal access token starts.
+_PERSONAL_ACCESS_TOKEN_START = "dapi"
 
 #: The largest pasted service-account key, in characters (16 KiB).
 MAX_SERVICE_ACCOUNT_JSON_CHARS = 16 * 1024
@@ -125,9 +198,50 @@ RedshiftDatabase = Annotated[
 RedshiftDbUser = Annotated[
     str, StringConstraints(max_length=64, pattern=REDSHIFT_DB_USER_PATTERN)
 ]
+DatabricksWorkspaceHost = Annotated[
+    str,
+    StringConstraints(
+        max_length=MAX_DATABRICKS_WORKSPACE_HOST_CHARS,
+        pattern=DATABRICKS_WORKSPACE_HOST_PATTERN,
+    ),
+]
+DatabricksWarehouseId = Annotated[
+    str,
+    StringConstraints(
+        max_length=MAX_DATABRICKS_ID_CHARS, pattern=DATABRICKS_WAREHOUSE_ID_PATTERN
+    ),
+]
+DatabricksClientId = Annotated[
+    str,
+    StringConstraints(
+        max_length=MAX_DATABRICKS_ID_CHARS, pattern=DATABRICKS_CLIENT_ID_PATTERN
+    ),
+]
+DatabricksClientSecret = Annotated[
+    str,
+    StringConstraints(
+        max_length=MAX_DATABRICKS_CLIENT_SECRET_CHARS,
+        pattern=DATABRICKS_CLIENT_SECRET_PATTERN,
+    ),
+]
 
 #: Seconds; the operator ceiling is checked by the service.
 QueryTimeout = Annotated[StrictInt, Field(ge=10, le=86400)]
+DATABRICKS_TIME_LIMIT_DESCRIPTION = (
+    f"Seconds each statement may run, 10 to {databricks.WAIT_SECONDS}. "
+    "Databricks is asked to cancel a statement still running at this limit, "
+    f"so every statement must finish within {databricks.WAIT_SECONDS} seconds: "
+    "use a serverless or already-running SQL warehouse, because time spent "
+    "starting the warehouse counts."
+)
+DatabricksQueryTimeout = Annotated[
+    StrictInt,
+    Field(
+        ge=10,
+        le=databricks.WAIT_SECONDS,
+        description=DATABRICKS_TIME_LIMIT_DESCRIPTION,
+    ),
+]
 #: Bytes; Athena's workgroup cutoff cannot be lower than 10 MB.
 BytesPerQuery = Annotated[StrictInt, Field(ge=10_000_000, le=10**15)]
 RunsPerDay = Annotated[StrictInt, Field(ge=1, le=10_000)]
@@ -195,6 +309,47 @@ class _RedshiftFields(_Limits):
         return self
 
 
+class _DatabricksFields(_Limits):
+    """A workspace hosted on AWS, its SQL warehouse, and the service principal
+    the connection signs in as.  A Databricks query is capped in time only, so
+    there is no ``max_bytes_per_query``."""
+
+    model_config = _FORBID
+
+    warehouse_type: Literal["databricks"]
+    workspace_host: DatabricksWorkspaceHost
+    warehouse_id: DatabricksWarehouseId
+    client_id: DatabricksClientId
+    query_timeout_seconds: DatabricksQueryTimeout = databricks.WAIT_SECONDS
+
+    @field_validator("workspace_host", mode="before")
+    @classmethod
+    def _a_workspace_on_aws(cls, value: object) -> object:
+        """Refuses a workspace hosted outside AWS, and any host the connector
+        refuses, before the pattern is checked.  Returns *value* unchanged;
+        the message never repeats it."""
+        if not isinstance(value, str) or len(value) > (
+            MAX_DATABRICKS_WORKSPACE_HOST_CHARS
+        ):
+            return value
+        if value.strip().lower().rstrip(".").endswith(_OTHER_CLOUD_HOST_ENDINGS):
+            raise ValueError(DATABRICKS_AWS_ONLY_MESSAGE)
+        try:
+            databricks.workspace_host(value)
+        except WarehouseError:
+            raise ValueError(DATABRICKS_HOST_MESSAGE) from None
+        return value
+
+    @field_validator("client_secret", check_fields=False)
+    @classmethod
+    def _not_a_personal_access_token(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value.startswith(_PERSONAL_ACCESS_TOKEN_START):
+            raise PydanticCustomError(
+                "personal_access_token", DATABRICKS_PERSONAL_ACCESS_TOKEN_MESSAGE
+            )
+        return value
+
+
 class SnowflakeConnectionCreate(_SnowflakeFields):
     """A Snowflake connection.  The platform generates the key pair."""
 
@@ -213,12 +368,20 @@ class RedshiftConnectionCreate(_RedshiftFields):
     """An Amazon Redshift connection.  It stores no secret."""
 
 
+class DatabricksConnectionCreate(_DatabricksFields):
+    """A Databricks connection, with the service principal's OAuth secret
+    (write-only)."""
+
+    client_secret: DatabricksClientSecret
+
+
 ConnectionCreate = Annotated[
     Union[
         SnowflakeConnectionCreate,
         BigQueryConnectionCreate,
         AthenaConnectionCreate,
         RedshiftConnectionCreate,
+        DatabricksConnectionCreate,
     ],
     Field(discriminator="warehouse_type"),
 ]
@@ -243,12 +406,22 @@ class RedshiftConnectionUpdate(_RedshiftFields):
     """``PUT /connections/{id}`` for an Amazon Redshift connection."""
 
 
+class DatabricksConnectionUpdate(_DatabricksFields):
+    """``PUT /connections/{id}`` for a Databricks connection; a new
+    ``client_secret`` replaces the stored one, and leaving it out keeps it.
+    The host, client ID and secret are saved together: a body that changes
+    ``workspace_host`` or ``client_id`` carries ``client_secret`` too."""
+
+    client_secret: Optional[DatabricksClientSecret] = None
+
+
 ConnectionUpdate = Annotated[
     Union[
         SnowflakeConnectionUpdate,
         BigQueryConnectionUpdate,
         AthenaConnectionUpdate,
         RedshiftConnectionUpdate,
+        DatabricksConnectionUpdate,
     ],
     Field(discriminator="warehouse_type"),
 ]
@@ -265,12 +438,19 @@ class AthenaConnectionTest(_AthenaFields):
     """``POST /connections/test`` for an Athena connection."""
 
 
+class DatabricksConnectionTest(_DatabricksFields):
+    """``POST /connections/test``: a Databricks connection checked before it
+    is saved.  The secret is held in memory for the check and never stored."""
+
+    client_secret: DatabricksClientSecret
+
+
 #: Snowflake has no test-before-save: its key pair is generated when the
 #: connection is created, so there is nothing to sign in with before that.
 #: Nor has Amazon Redshift: its role's trust policy names the external ID
 #: generated when the connection is created, so a ``redshift`` body here is
 #: refused with 422.
 ConnectionTest = Annotated[
-    Union[BigQueryConnectionTest, AthenaConnectionTest],
+    Union[BigQueryConnectionTest, AthenaConnectionTest, DatabricksConnectionTest],
     Field(discriminator="warehouse_type"),
 ]

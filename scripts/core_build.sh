@@ -975,7 +975,7 @@ step_vectors() {
 # list, because either would bind an Apache-2.0 distribution.  A new
 # dependency with a licence not on the list fails here until someone reads it
 # and adds it.
-LICENCE_ALLOW_LIST='MIT;MIT License;MIT-0;MIT No Attribution License (MIT-0);MIT OR Apache-2.0;MIT AND PSF-2.0;BSD;BSD License;BSD-2-Clause;BSD-3-Clause;3-Clause BSD License;Apache-2.0;Apache 2.0;Apache License 2.0;Apache Software License;Apache-2.0 OR BSD-3-Clause;Apache-2.0 OR BSD-2-Clause;Apache-2.0 AND BSD-2-Clause;Apache-2.0 OR MIT;ISC;ISC License (ISCL);MPL-2.0;Mozilla Public License 2.0 (MPL 2.0);PSF-2.0;Python Software Foundation License;The Unlicense (Unlicense);Unlicense;GNU Library or Lesser General Public License (LGPL);LGPL-2.1-or-later;LGPL-3.0-or-later'
+LICENCE_ALLOW_LIST='MIT;MIT License;MIT-0;MIT No Attribution License (MIT-0);MIT OR Apache-2.0;MIT AND PSF-2.0;BSD-3-Clause AND MIT;BSD;BSD License;BSD-2-Clause;BSD-3-Clause;3-Clause BSD License;Apache-2.0;Apache 2.0;Apache License 2.0;Apache Software License;Apache-2.0 OR BSD-3-Clause;Apache-2.0 OR BSD-2-Clause;Apache-2.0 AND BSD-2-Clause;Apache-2.0 OR MIT;ISC;ISC License (ISCL);MPL-2.0;Mozilla Public License 2.0 (MPL 2.0);PSF-2.0;Python Software Foundation License;The Unlicense (Unlicense);Unlicense;GNU Library or Lesser General Public License (LGPL);LGPL-2.1-or-later;LGPL-3.0-or-later'
 
 step_licences() {
     local packages_file packages

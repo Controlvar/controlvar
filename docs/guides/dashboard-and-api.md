@@ -18,7 +18,7 @@ The list under the table says why some of these stay API only.
 | See a flag's rollout schedule and its stages | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md) |
 | Roll a feature flag back from the safety page | Dashboard | [Safety monitoring](../feature-flags/safety.md) |
 | Set a feature flag's per-flag safety config (error-rate and latency thresholds, rollback percentage) | Dashboard | [Safety monitoring](../feature-flags/safety.md#configuring-per-flag-safety) |
-| Set the flags a feature flag requires (its prerequisites) | Dashboard | [Creating feature flags](../feature-flags/create.md#optional-require-other-flags) |
+| Set the flags a feature flag requires, its prerequisites (beta) | Dashboard | [Creating feature flags](../feature-flags/create.md#optional-require-other-flags) |
 | Give a flag a split of values, or a targeting rule a value of its own | Dashboard | [Multi-way flags](../feature-flags/multi-way.md) |
 | Promote a flag's settings from one environment to another (beta) | Dashboard | [Flag environments](../feature-flags/environments.md#promotion) |
 | Require approval in an environment, and approve or reject held flag changes (beta) | Dashboard | [Flag environments](../feature-flags/environments.md#approvals-beta) |

@@ -67,17 +67,20 @@ BODIES = {
         "BigQueryConnectionCreate",
         "AthenaConnectionCreate",
         "RedshiftConnectionCreate",
+        "DatabricksConnectionCreate",
     },
     ("PUT", "/api/v1/warehouse/analysis/connections/{connection_id}"): {
         "SnowflakeConnectionUpdate",
         "BigQueryConnectionUpdate",
         "AthenaConnectionUpdate",
         "RedshiftConnectionUpdate",
+        "DatabricksConnectionUpdate",
     },
     # No Redshift body: a Redshift connection is tested once it is saved.
     ("POST", "/api/v1/warehouse/analysis/connections/test"): {
         "BigQueryConnectionTest",
         "AthenaConnectionTest",
+        "DatabricksConnectionTest",
     },
     ("POST", "/api/v1/warehouse/analysis/sources"): {
         "AssignmentSourceCreate",

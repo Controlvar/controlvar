@@ -110,6 +110,7 @@ const RESULTS = {
     always_valid_ci_lower: -0.05,
     always_valid_ci_upper: 0.09,
   },
+  holdout_users_with_assignments: 0,
   analysis_status: 'beta',
   analysis_notice: 'PLANTED-NOTICE',
 };
@@ -1008,6 +1009,53 @@ describe('results (beta)', () => {
     });
   });
 
+  describe('what the numbers measure, and when they understate (#2717)', () => {
+    // Literals on purpose: a test against HOLDOUT_COPY would compare the copy with itself.
+    const MEASURES =
+      'This compares the combined effect of running experiments on users first seen while the holdout was active. ' +
+      'Feature flags ignore the holdout, so features already shipped are not part of it.';
+    const REST =
+      ' assigned to an experiment while it was active, which happens after a rollback to a release that does not ' +
+      'record holdouts. The measured difference is then smaller than the real one. End this holdout if it is still active, ' +
+      'and create a new one.';
+
+    it('says what beta numbers measure, in its own words, and nothing about a rollback', async () => {
+      serve();
+      await showFor('purchase');
+      expect((await screen.findByTestId('analysis-notice-text')).textContent).toBe(MEASURES);
+      expect(screen.queryByTestId('holdout-results-understated')).toBeNull();
+      expect(document.body.textContent).not.toContain('PLANTED');
+    });
+
+    it.each([
+      [1, '1 user in the holdout was'],
+      [37, '37 users in the holdout were'],
+    ])('%i held-out users assigned anyway: the count, the difference is understated, and what to do', async (count, users) => {
+      serve({ results: () => ({ ...RESULTS, holdout_users_with_assignments: count }) });
+      await showFor('purchase');
+      const notice = await screen.findByTestId('holdout-results-understated');
+      expect(notice.textContent).toBe(users + REST);
+      const difference = screen.getByTestId('holdout-results-difference');
+      expect(notice.compareDocumentPosition(difference) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.body.textContent).not.toContain('PLANTED');
+    });
+
+    it.each([[null], [undefined]])('a count of %s, from a holdout that cannot be measured or an older API, says nothing', async (count) => {
+      serve({ results: () => ({ ...RESULTS, holdout_users_with_assignments: count }) });
+      await showFor('purchase');
+      await screen.findByTestId('holdout-results-table');
+      expect(screen.queryByTestId('holdout-results-understated')).toBeNull();
+    });
+
+    it('shows no notice when the status is not beta', async () => {
+      serve({ results: () => ({ ...RESULTS, analysis_status: 'ga' }) });
+      await showFor('purchase');
+      await screen.findByTestId('holdout-results-table');
+      expect(screen.queryByTestId('analysis-notice')).toBeNull();
+      expect(document.body.textContent).not.toContain('PLANTED');
+    });
+  });
+
   it('says "Not significant" as a word', async () => {
     serve({
       results: () => ({ ...RESULTS, difference: { ...RESULTS.difference, p_value: 0.4, is_significant: false } }),
@@ -1023,7 +1071,10 @@ describe('results (beta)', () => {
     ],
     ['not_activated', 'It has not been activated yet.'],
     ['too_few_users', 'Each group needs 100 users; one has fewer so far.'],
-    ['no_events', 'Neither group has sent a “signup” event. Check the name; it must match exactly.'],
+    [
+      'no_events',
+      'No “signup” event falls inside the window for either group. Check the event name, and check for events timed before the users were first seen.',
+    ],
     [
       'deleted_by_age',
       'Some of the assignments and events this holdout compares were deleted by age after it ended, so it can no longer be measured.',

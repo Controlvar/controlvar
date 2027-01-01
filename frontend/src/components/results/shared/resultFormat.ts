@@ -1,7 +1,7 @@
-import { NEWER_READ_ONLY } from '@/types/experiments';
+import { NEWER_READ_ONLY, unknownValueText } from '@/types/experiments';
 import { CorrectionMethod, MetricResult, StatisticalTestUsed, VariantResult } from '@/types/results';
 import {
-  correctionName,
+  correctionPhrase,
   formatAlpha,
   formatConfidence,
 } from '@/components/results/shared/analysisSettings';
@@ -24,7 +24,10 @@ export function decisivePValue(v: VariantResult): number | null | undefined {
     : v.p_value;
 }
 
-/** Short display name of a correction; null when no correction applies. */
+/**
+ * Short display name of a correction; null when no correction applies. One this
+ * dashboard does not know still applies.
+ */
 export function correctionLabel(method: CorrectionMethod | undefined): string | null {
   switch (method) {
     case 'bonferroni':
@@ -32,7 +35,7 @@ export function correctionLabel(method: CorrectionMethod | undefined): string | 
     case 'benjamini_hochberg':
       return 'BH';
     default:
-      return null;
+      return method && method !== 'none' ? unknownValueText('correction') : null;
   }
 }
 
@@ -580,7 +583,7 @@ export function reconciliationNote(
     if (adjustedShown && correctionMethod) {
       const adjusted = variant.adjusted_p_value as number;
       return (
-        `Not significant after the ${correctionName(correctionMethod)} correction for ` +
+        `Not significant after the ${correctionPhrase(correctionMethod)} for ` +
         `${comparisons} comparisons (adjusted p ${formatPOnSide(adjusted, threshold, false)}), ` +
         'although the unadjusted interval excludes 0.'
       );

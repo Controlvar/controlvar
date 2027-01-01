@@ -530,9 +530,10 @@ CLAIMS: Dict[str, Tuple[Said, ...]] = {
         lede("the dashboard's guided setup"),
         lede("the sample-size guidance its Estimate step uses"),
     ),
-    "Beta: find experiments that share users, and whether their effects interact": (
+    "Find experiments that share users, and test whether two of them interact (the pair test is beta)": (
         lede("Two experiments that run at the same time usually share users"),
         lede("how to test for an interaction"),
+        lede("(stable) lists the pairs of active experiments that share many users"),
         lede("(beta) reports the overlap of any two"),
     ),
     # Statistics Reference

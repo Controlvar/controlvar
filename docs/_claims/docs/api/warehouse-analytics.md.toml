@@ -8,7 +8,7 @@ text = "Warehouse analysis (beta)"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Beta: Snowflake, BigQuery and Amazon Redshift are available"
+text = "Beta: Snowflake, BigQuery, Amazon Redshift and Databricks are available"
 by = ["test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact"]
 
 [[unit]]
@@ -35,6 +35,10 @@ by = ["mechanism:warehouse-availability"]
 
 [[unit]]
 text = "Amazon Redshift is available (see Setting up Amazon Redshift)."
+by = ["mechanism:warehouse-availability"]
+
+[[unit]]
+text = "Databricks is available (see Setting up Databricks)."
 by = ["mechanism:warehouse-availability"]
 
 [[unit]]
@@ -632,6 +636,213 @@ by = [
 ]
 
 [[unit]]
+text = "Setting up Databricks"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Controlvar signs in to Databricks as a service principal, with an OAuth secret made for it (OAuth machine-to-machine), and runs every statement on one SQL warehouse through the Statement Execution API."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_the_token_request",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_run_waits_on_the_server_and_is_cancelled_there",
+]
+
+[[unit]]
+text = "A personal access token is not accepted: one entered as the secret is refused."
+by = ["test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_a_personal_access_token_is_refused_by_name_without_its_value"]
+
+[[unit]]
+text = "Only workspaces hosted on AWS can be connected: a workspace on Azure or Google Cloud is refused."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_a_workspace_outside_aws_is_refused_with_a_message_that_says_so",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_any_other_host_is_refused",
+]
+
+[[unit]]
+text = "Checked on a serverless SQL warehouse in an AWS-hosted workspace."
+by = ["test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact"]
+
+[[unit]]
+text = "Each statement must finish within 20 seconds."
+by = [
+    "mechanism:warehouse-databricks-time-limit",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_submit_body_waits_at_most_20_seconds_and_cancels",
+    "test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_a_databricks_limit_is_10_to_20_seconds",
+]
+
+[[unit]]
+text = "So the connection needs a serverless SQL warehouse, or one that is already running: time spent starting a stopped warehouse counts against the 20 seconds."
+by = [
+    "mechanism:warehouse-databricks-time-limit",
+    "test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_the_published_databricks_limit_states_20_seconds_and_the_warehouse",
+]
+
+[[unit]]
+text = "In Databricks, add a service principal for Controlvar (Settings › Identity and access › Service principals) and give it the Databricks SQL access entitlement and no other."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Its application ID is the connection's client ID."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Generate an OAuth secret for it on its Secrets tab."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Under Scopes, add the SQL scope with the access level Restricted query, and no other scope: that is the scope sql:restricted-query, the only one Controlvar asks for."
+by = [
+    "mechanism:warehouse-databricks-scope",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_the_one_scope_is_sql_read_restricted_query",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_the_token_request",
+]
+
+[[unit]]
+text = "Databricks shows the secret only once."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Before the secret's lifetime ends, generate a new one and enter it with Replace the client secret."
+by = ["test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_a_secret_alone_replaces_the_secret_and_keeps_the_host_and_client_id"]
+
+[[unit]]
+text = "Give the service principal CAN USE on the SQL warehouse (the warehouse's Can use permission)."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Grant the service principal read access in the SQL editor, with these four statements and nothing wider:"
+by = ["mechanism:warehouse-databricks-grants"]
+
+[[unit]]
+text = "<application-id> is the service principal's application ID."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Add one more GRANT SELECT ON TABLE for each other table a source reads."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Name tables in full in a source: catalog.schema.table."
+by = ["test:modules/backend/tests/unit/warehouse/test_identifier_gate.py::test_databricks_names_are_three_parts_in_backticks"]
+
+[[unit]]
+text = "The catalogs hive_metastore, system, samples, spark_catalog and __databricks_internal are never read, in any letter case."
+by = ["test:modules/backend/tests/unit/warehouse/test_identifier_gate.py::test_these_databricks_catalogs_are_not_read"]
+
+[[unit]]
+text = "Set the SQL warehouse's own statement timeout."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Each statement is sent with its limit, at most 20 seconds, and Controlvar asks Databricks to cancel it at that limit, which holds even if Controlvar stops."
+by = [
+    "mechanism:warehouse-databricks-statement-timeout",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_submit_body_waits_at_most_20_seconds_and_cancels",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_canceled_at_the_wait_is_time_limit_for_every_operation",
+]
+
+[[unit]]
+text = "A statement Databricks still reports running after that wait is not known to stop, so set the warehouse's statement timeout with the call below."
+by = [
+    "mechanism:warehouse-databricks-statement-timeout",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_still_running_after_the_wait_is_result_invalid_and_nothing_more_is_sent",
+]
+
+[[unit]]
+text = "A workspace admin makes the two calls, with a credential of their own that may edit the warehouse, never the service principal's secret."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "The first reads the warehouse."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "The second sends back its seven settings as the first returned them, with statement_timeout in seconds:"
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "The edit call does not say whether a setting left out keeps its value, so send all seven back."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Changing the timeout restarts a running warehouse."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Read the warehouse again and check that only statement_timeout changed; SET STATEMENT_TIMEOUT; in the SQL editor shows the value too."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Create the connection in Warehouse › Connections (ADMIN): Workspace host, SQL warehouse ID, Client ID and Client secret (workspace_host, warehouse_id, client_id and client_secret in the API)."
+by = ["test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_a_databricks_body_is_accepted_by_create_update_and_test"]
+
+[[unit]]
+text = "The workspace host is one label followed by .cloud.databricks.com, in lower case, with no scheme, port or path."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_each_databricks_field_alone_accepts_exactly_what_the_connector_does",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_workspace_on_aws_is_accepted",
+]
+
+[[unit]]
+text = "The secret is sent only in the request body and stored encrypted, and it is never shown again."
+by = [
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_once_enabled_a_databricks_connection_is_saved_with_its_secret_encrypted",
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_databricks_secret_sentinels_absent",
+]
+
+[[unit]]
+text = "The host, client ID and secret are saved together: changing the host or the client ID needs the secret again."
+by = [
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_changing_the_host_or_client_id_without_the_secret_is_refused",
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_a_new_host_with_a_new_secret_is_saved_together",
+]
+
+[[unit]]
+text = "Its query_timeout_seconds is 10 to 20 seconds, default 20, and a larger value is refused with 422."
+by = [
+    "mechanism:warehouse-databricks-time-limit",
+    "test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_a_databricks_limit_is_10_to_20_seconds",
+    "test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_a_databricks_connection_defaults_to_the_connectors_wait",
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_a_databricks_limit_above_20_seconds_is_refused_and_nothing_is_stored",
+]
+
+[[unit]]
+text = "Test the connection, before or after saving it."
+by = [
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_a_databricks_connection_can_be_tested_before_it_is_saved",
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_as_shipped_databricks_is_listed_and_every_use_is_allowed",
+]
+
+[[unit]]
+text = "The test signs in and runs one statement that reads no table, and that statement must also finish within 20 seconds."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_the_connection_test_reads_the_session_offset_and_no_table",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_the_connection_test_waits_on_the_server_and_cancels_there",
+]
+
+[[unit]]
+text = "It starts a stopped warehouse, which Databricks bills, and the start counts against the 20 seconds."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "The session must be in UTC: Controlvar does not set Databricks' session time zone, so a workspace admin sets the SQL warehouse's session time zone to UTC."
+by = ["test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_connection_test_offset_other_than_plus_zero_is_timezone_not_utc"]
+
+[[unit]]
+text = "Every statement carries the query tag controlvar: analysis."
+by = ["test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_run_waits_on_the_server_and_is_cancelled_there"]
+
+[[unit]]
+text = "A Databricks connection is limited in time, not in bytes."
+by = [
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_once_enabled_a_databricks_connection_is_saved_with_its_secret_encrypted",
+    "test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_databricks_fields_outside_the_contract_are_refused",
+]
+
+[[unit]]
+text = "Databricks bills the SQL warehouse's running time."
+by = ["exempt:third-party"]
+
+[[unit]]
 text = "Who can do what"
 by = ["exempt:label"]
 
@@ -711,8 +922,16 @@ by = [
 ]
 
 [[unit]]
-text = "Per query: a byte limit where the warehouse bills by bytes read, and a time limit (query_timeout_seconds, default 300) everywhere."
+text = "Per query: a byte limit where the warehouse bills by bytes read, and a time limit (query_timeout_seconds) everywhere, default 300."
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+
+[[unit]]
+text = "On Databricks the time limit is 10 to 20 seconds, default 20, and a larger value is refused with 422."
+by = [
+    "mechanism:warehouse-databricks-time-limit",
+    "test:modules/backend/tests/unit/warehouse/test_request_schemas.py::test_a_databricks_limit_is_10_to_20_seconds",
+    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_a_databricks_limit_above_20_seconds_is_refused_and_nothing_is_stored",
+]
 
 [[unit]]
 text = "Per run: a run is one diagnostics statement plus one statement per metric, at most 10 metrics."
@@ -1075,15 +1294,15 @@ text = "Code | Status | What it means | What to check"
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "credentials_unavailable | 503 | WAREHOUSE_CREDENTIALS_KEYS is not set, so no stored credential can be used. | An operator sets it: see For operators."
+text = "credentials_unavailable | 503 | WAREHOUSE_CREDENTIALS_KEYS is not set, so no stored credential can be used. On Databricks it also means the stored credential is not one this release can use with the connection's host and client ID. | An operator sets it: see For operators. Databricks: enter the client secret again with Replace the client secret."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "aws_identity_unavailable | 503 | This deployment has no AWS identity to assume a connection's AWS role from. Not raised for Snowflake or BigQuery, which use no AWS role. | An operator runs the API with an AWS identity that may call sts:AssumeRole on the connection's role."
+text = "aws_identity_unavailable | 503 | This deployment has no AWS identity to assume a connection's AWS role from. Not raised for Snowflake, BigQuery or Databricks, which use no AWS role. | An operator runs the API with an AWS identity that may call sts:AssumeRole on the connection's role."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "auth_failed | 502 | The warehouse did not accept the connection's credentials. | Snowflake: the public key registered on the user is the one Controlvar shows, and the account identifier is right. BigQuery: the service account and its JSON key still exist. Redshift: the role's trust policy names the identity the API runs as and requires the external ID shown on the connection. Then test the connection."
+text = "auth_failed | 502 | The warehouse did not accept the connection's credentials. | Snowflake: the public key registered on the user is the one Controlvar shows, and the account identifier is right. BigQuery: the service account and its JSON key still exist. Redshift: the role's trust policy names the identity the API runs as and requires the external ID shown on the connection. Databricks: the client ID is the service principal's application ID, and the client secret is one of its secrets, not expired, made with the one scope sql:restricted-query; the vendor code invalid_scope means Databricks refused that scope. Then test the connection."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
@@ -1091,12 +1310,20 @@ text = "key_revoked | 502 | BigQuery reports that the key's service account clie
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "permission_denied | 502 | The role may not run this query. | Snowflake: USAGE on the warehouse, database and schema, and SELECT on the table. BigQuery: BigQuery Job User on the billing project, and BigQuery Data Viewer on each dataset. Redshift: the role's policy names this connection's own workgroup or cluster as the resource of BatchExecuteStatement and DescribeTable; with a policy scoped that way, a connection that names a cluster the policy does not list answers permission_denied with the vendor code AccessDeniedException."
-by = ["mechanism:warehouse-troubleshooting"]
+text = "permission_denied | 502 | The role may not run this query. | Snowflake: USAGE on the warehouse, database and schema, and SELECT on the table. BigQuery: BigQuery Job User on the billing project, and BigQuery Data Viewer on each dataset. Redshift: the role's policy names this connection's own workgroup or cluster as the resource of BatchExecuteStatement and DescribeTable; with a policy scoped that way, a connection that names a cluster the policy does not list answers permission_denied with the vendor code AccessDeniedException. Databricks: the SQL warehouse ID, and CAN USE on it; and SELECT on the table."
+by = [
+    "mechanism:warehouse-troubleshooting",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_refused_statement_maps_by_the_sql_state_where_a_workspace_sends_it",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_failed_statement_maps_by_sql_state_without_its_text",
+]
 
 [[unit]]
-text = "object_not_found | 502 | A table, view or column the query names was not found. | The table is named in full, with each part as the warehouse stores it, and every mapped column exists. On Snowflake a table the role may not see is reported the same way. On Redshift the table is schema.table in the connection's database; a table the database user may not read is not reported this way (see unrecognised_warehouse_error)."
-by = ["mechanism:warehouse-troubleshooting"]
+text = "object_not_found | 502 | A table, view or column the query names was not found. | The table is named in full, with each part as the warehouse stores it, and every mapped column exists. On Snowflake a table the role may not see is reported the same way. On Redshift the table is schema.table in the connection's database; a table the database user may not read is not reported this way (see unrecognised_warehouse_error). On Databricks the table is catalog.schema.table, and one that does not exist is reported this way."
+by = [
+    "mechanism:warehouse-troubleshooting",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_refused_statement_maps_by_the_sql_state_where_a_workspace_sends_it",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_failed_statement_maps_by_sql_state_without_its_text",
+]
 
 [[unit]]
 text = "not_a_select | 502 | The statement was not a single SELECT, so it was not run. | Controlvar writes the SQL itself, so this is unexpected: report it."
@@ -1107,7 +1334,7 @@ text = "bytes_limit | 502 | The query would read more than the connection's byte
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "time_limit | 504 | The warehouse did not finish within query_timeout_seconds. | Raise it (up to WAREHOUSE_MAX_QUERY_TIMEOUT_SECONDS), or give the source a smaller table or a shorter window."
+text = "time_limit | 504 | The warehouse did not finish within query_timeout_seconds. On Databricks, Databricks cancelled the statement at that limit, at most 20 seconds, as Controlvar asked, or too little of the operation's time was left to send it. | Give the source a smaller table or a shorter window, or raise the limit (up to WAREHOUSE_MAX_QUERY_TIMEOUT_SECONDS), except on Databricks, where it cannot go past 20 seconds: there, use a serverless or already-running SQL warehouse, since starting a stopped one counts."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
@@ -1115,19 +1342,19 @@ text = "cancelled | 502 | The warehouse cancelled the query. | Whether someone, 
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "workgroup_unsafe | 502 | Not raised for Snowflake, BigQuery or Amazon Redshift. | Nothing."
+text = "workgroup_unsafe | 502 | Not raised for Snowflake, BigQuery, Amazon Redshift or Databricks. | Nothing."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "role_trust_unsafe | 502 | The trust policy of a connection's AWS role admits this deployment without the connection's external ID, so the role is refused. Not raised for Snowflake or BigQuery, which use no AWS role. | The role's trust policy has a condition that requires sts:ExternalId to equal the external ID shown on the connection's page."
+text = "role_trust_unsafe | 502 | The trust policy of a connection's AWS role admits this deployment without the connection's external ID, so the role is refused. Not raised for Snowflake, BigQuery or Databricks, which use no AWS role. | The role's trust policy has a condition that requires sts:ExternalId to equal the external ID shown on the connection's page."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "timezone_not_utc | 502 | Snowflake or Redshift reported a session time zone other than UTC, after Controlvar set it. The run is refused because times would be compared in another zone. | Start the analysis again; if it recurs, report it. BigQuery does not report this."
+text = "timezone_not_utc | 502 | Snowflake or Redshift reported a session time zone other than UTC after Controlvar set it, or Databricks reported one, where Controlvar does not set it. The run is refused because times would be compared in another zone. | Snowflake or Redshift: start the analysis again; if it recurs, report it. Databricks: a workspace admin sets the SQL warehouse's session time zone to UTC; then test the connection. BigQuery does not report this."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "result_invalid | 502 | The warehouse returned a result in a shape Controlvar does not accept, or one that was too large. | Start the analysis again; if it recurs, check that the source maps the columns you mean, and report it."
+text = "result_invalid | 502 | The warehouse returned a result in a shape Controlvar does not accept, or one that was too large. On Databricks this includes a result cut short or no longer held, and a statement still running when the wait ended. | Start the analysis again; if it recurs, check that the source maps the columns you mean, and report it."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
@@ -1159,7 +1386,7 @@ text = "run_in_progress | 409 | An analysis or preview on this connection has no
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
-text = "destination_not_allowed | 502 | The warehouse address is not one this deployment connects to. | Snowflake: the account is the organisation-account identifier, not a locator or a URL. An address that resolves to a private network is refused. Redshift: redshift-data.<region>.amazonaws.com and sts.<region>.amazonaws.com must resolve to public addresses. An interface VPC endpoint with private DNS resolves them to private ones, so we expect it to be refused; we have not run one."
+text = "destination_not_allowed | 502 | The warehouse address is not one this deployment connects to. | Snowflake: the account is the organisation-account identifier, not a locator or a URL. An address that resolves to a private network is refused. Redshift: redshift-data.<region>.amazonaws.com and sts.<region>.amazonaws.com must resolve to public addresses. An interface VPC endpoint with private DNS resolves them to private ones, so we expect it to be refused; we have not run one. Databricks: the workspace host is the workspace's own, ending in .cloud.databricks.com, and resolves to a public address."
 by = ["mechanism:warehouse-troubleshooting"]
 
 [[unit]]
@@ -1235,6 +1462,28 @@ text = "We have not measured whether a principal other than the connector's own 
 by = ["exempt:advice"]
 
 [[unit]]
+text = "For Databricks the vendor_code is the API's own error_code."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_failed_statement_maps_by_sql_state_without_its_text",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_refused_submit_maps_by_status",
+]
+
+[[unit]]
+text = "Databricks answers a statement it ran and that failed, such as one refused for a missing grant or table, with the vendor code BAD_REQUEST."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Controlvar reports a table without SELECT as permission_denied and a table that does not exist as object_not_found; a refusal whose SQL state it has no entry for shows as unrecognised_warehouse_error with that vendor code."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_refused_statement_maps_by_the_sql_state_where_a_workspace_sends_it",
+    "test:modules/backend/tests/unit/warehouse/test_databricks.py::test_a_failed_statement_maps_by_sql_state_without_its_text",
+]
+
+[[unit]]
+text = "BAD_REQUEST does not say why, so check the source's tables, columns and column types, and the service principal's grants (step 4 of Setting up Databricks)."
+by = ["exempt:advice"]
+
+[[unit]]
 text = "If you ran an earlier full-profile release"
 by = ["exempt:label"]
 
@@ -1262,3 +1511,13 @@ text = "A metric source's cap_value is the warehouse's own cap, at a fixed value
 by = [
     "test:modules/backend/tests/unit/warehouse/test_mean_sums_duckdb.py",
 ]
+
+[[unit]]
+text = "In a response, read table as nullable: null means the source is not a table or view."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_source_direction.py::test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one",
+]
+
+[[unit]]
+text = "Every source has one today."
+by = ["test:modules/backend/tests/unit/warehouse/test_source_direction.py::test_a_source_is_answered_with_a_nullable_table_and_every_body_requires_one"]

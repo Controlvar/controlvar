@@ -127,6 +127,18 @@ describe('module gate', () => {
   });
 });
 
+it('a run status this dashboard does not know is not said to have failed', async () => {
+  const status = 'zz_new_value' as unknown as 'failed';
+  install([{ path: RUNS_PATH, handler: () => ({ runs: [run({ status })] }) }]);
+  renderSection();
+  await waitFor(() =>
+    expect(screen.getByTestId('warehouse-run-status')).toHaveTextContent(
+      /^Unknown status \(newer than this dashboard\): This analysis is on .+ · Prod analytics\.$/,
+    ),
+  );
+  expect(document.body).not.toHaveTextContent(/failed|zz_new_value/i);
+});
+
 describe('roles', () => {
   it('ANALYST reads runs, sees why it cannot start one, and never lists connections', async () => {
     as('ANALYST');
@@ -211,6 +223,27 @@ describe('roles', () => {
 });
 
 describe('starting an analysis', () => {
+  it('offers a source with no table by its name alone', async () => {
+    const [exposures, ...metrics] = SOURCES;
+    install([
+      { path: RUNS_PATH, handler: () => ({ runs: [] }) },
+      { path: CONNECTIONS_PATH, handler: () => ({ connections: [connection()] }) },
+      {
+        path: SOURCES_PATH,
+        handler: () => ({
+          sources: [exposures, { ...exposures, id: 'src-q', name: 'Exposures by query', table: null }, ...metrics],
+        }),
+      },
+    ]);
+    renderSection();
+    await openForm();
+    const options = within(screen.getByLabelText('Assignment source')).getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual([
+      `${exposures.name} (analytics.exposures)`,
+      'Exposures by query',
+    ]);
+  });
+
   it('says so when there is no warehouse connection', async () => {
     install([
       { path: RUNS_PATH, handler: () => ({ runs: [] }) },
@@ -898,5 +931,62 @@ describe('View SQL on the shared Dialog (#369)', () => {
     const result = await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`)).toStrictEqual([]);
     expect(result.passes.map((p) => p.id)).toContain('aria-dialog-name');
+  });
+});
+
+describe('regression #2728: a run is judged the way its experiment is', () => {
+  async function startWith(experiment: typeof EXPERIMENT & Record<string, unknown>) {
+    let posted: Record<string, unknown> = {};
+    install(
+      formRoutes([
+        {
+          method: 'POST',
+          path: RUNS_PATH,
+          handler: (_p, o) => {
+            posted = o.json as Record<string, unknown>;
+            return { run_id: 'run-9', status: 'queued' };
+          },
+        },
+        { path: runPath('run-9'), handler: () => run({ id: 'run-9', status: 'queued' }) },
+      ]),
+    );
+    render(
+      <ModulesProvider initial={{ profile: 'full', modules: ['warehouse'], version: 'test' }}>
+        <WarehouseAnalysisSection experiment={experiment} />
+      </ModulesProvider>,
+    );
+    await openForm();
+    tick(/Purchased/);
+    fireEvent.click(screen.getByTestId('warehouse-start'));
+    await waitFor(() => expect(posted.connection_id).toBe('conn-1'));
+    return posted;
+  }
+
+  it('sends the experiment’s confidence level and correction', async () => {
+    const posted = await startWith({ ...EXPERIMENT, confidence_level: 0.9, correction_method: 'bonferroni' });
+    expect(posted.confidence_level).toBe(0.9);
+    expect(posted.correction_method).toBe('bonferroni');
+  });
+
+  it('leaves both out when the experiment carries neither, so the API default applies', async () => {
+    const posted = await startWith({ ...EXPERIMENT });
+    expect(posted).not.toHaveProperty('confidence_level');
+    expect(posted).not.toHaveProperty('correction_method');
+  });
+
+  it('heads the interval column with the level the run used', async () => {
+    install([
+      {
+        path: RUNS_PATH,
+        handler: () => ({
+          runs: [run({ request: { confidence_level: 0.9 }, results: results({ metrics: [meanMetric()] }) })],
+        }),
+      },
+    ]);
+    renderSection();
+    const table = await screen.findByTestId('warehouse-metric');
+    const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers).toContain('90% interval');
+    expect(headers).not.toContain('95% interval');
   });
 });

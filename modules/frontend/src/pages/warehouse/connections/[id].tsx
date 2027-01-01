@@ -20,9 +20,10 @@ import { can, refusal } from '@modules/services/warehouseRoles';
 import {
   BUTTON_DANGER,
   BUTTON_SECONDARY,
-  CREDENTIALS_STATUS_TEXT,
+  credentialsStatusText,
   ConfirmDialog,
   CopyBlock,
+  DATABRICKS_TEST_COST_NOTE,
   LoadError,
   Loading,
   RoleNotice,
@@ -48,6 +49,9 @@ const PARAMETER_LABELS: Record<string, string> = {
   role_arn: 'Role ARN',
   workgroup: 'Workgroup',
   database: 'Database',
+  workspace_host: 'Workspace host',
+  warehouse_id: 'SQL warehouse ID',
+  client_id: 'Client ID',
 };
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -197,7 +201,7 @@ function ConnectionPage() {
               {v}
             </Row>
           ))}
-          <Row label="Credentials">{CREDENTIALS_STATUS_TEXT[c.credentials_status]}</Row>
+          <Row label="Credentials">{credentialsStatusText(c.credentials_status)}</Row>
           {c.public_key_fingerprint && (
             <Row label="Key fingerprint">
               <code className="font-mono text-xs">{c.public_key_fingerprint}</code>
@@ -240,7 +244,13 @@ function ConnectionPage() {
               <button type="button" onClick={() => setEditing(true)} disabled={!c.enabled} className={BUTTON_SECONDARY}>
                 Edit
               </button>
-              <button type="button" onClick={test} disabled={!c.enabled || testing} className={BUTTON_SECONDARY}>
+              <button
+                type="button"
+                onClick={test}
+                disabled={!c.enabled || testing}
+                aria-describedby={c.warehouse_type === 'databricks' ? 'wh-detail-test-cost' : undefined}
+                className={BUTTON_SECONDARY}
+              >
                 {testing ? 'Testing…' : 'Test connection'}
               </button>
               {c.warehouse_type === 'snowflake' && (
@@ -259,6 +269,11 @@ function ConnectionPage() {
                 Delete
               </button>
             </div>
+            {c.warehouse_type === 'databricks' && (
+              <p id="wh-detail-test-cost" className="text-xs text-slate-600">
+                {DATABRICKS_TEST_COST_NOTE}
+              </p>
+            )}
             <div
               ref={outcomeRef}
               tabIndex={-1}

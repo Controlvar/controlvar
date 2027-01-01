@@ -12,7 +12,7 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Bayesian analysis](api/bayesian.md): each variant's chance to be best, the expected loss of choosing it, and a stopping recommendation.
 - [CUPED](api/cuped.md) (beta): narrower intervals from each user's pre-experiment history, for conversion and mean metrics, on the results page and through the API.
 - [Winsorization](api/cuped.md#winsorization): every results view of a revenue, count, duration or custom metric caps each user's total at the percentile you choose before it compares the variants.
-- [Traffic coverage](api/endpoints.md#traffic-coverage-beta) (beta): an experiment enrols a share of its eligible users, from 1 to 100%, set through the API.
+- [Traffic coverage](api/endpoints.md#traffic-coverage-beta) (beta, API only): an experiment enrols a share of its eligible users, from 1 to 100%.
 - [Guardrails](guides/user-guide.md#guardrails-beta) (beta): a metric's harm threshold, checked while the experiment runs, that alerts or pauses the experiment when a treatment does worse than the control.
 - [Metric library](guides/user-guide.md#metric-library-beta) (beta): metrics you define once and pick when you create an experiment.
 - [Visual experiments](guides/visual-experiments.md) (beta): text, images and styles changed on a page of your site in the visual editor, with no code.
@@ -26,7 +26,8 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Scheduling](guides/user-guide.md#creating-an-experiment): start and end dates that the scheduler acts on, and a scheduled resume after a pause.
 - [Balanced split within groups](guides/balance-within-groups.md) (beta): each group of users, by an attribute or a saved segment, gets the experiment's split among themselves, with results for each group.
 - [Split URL experiments](api/split-url.md) (full profile, beta): each variant is its own page, and your server or edge sends each visitor to theirs.
-- [Warehouse analysis](api/warehouse-analytics.md) (full profile, beta): an experiment's analysis run on tables in your own Snowflake, BigQuery or Amazon Redshift warehouse.
+- [CloudFront edge router](api/split-url.md#the-cloudfront-edge-router) (full profile, beta): on AWS, a CloudFront distribution you deploy in front of your site sends each visitor of a split URL experiment to their page.
+- [Warehouse analysis](api/warehouse-analytics.md) (full profile, beta): an experiment's analysis run on tables in your own Snowflake, BigQuery, Amazon Redshift or Databricks warehouse.
 - [LLM experiments](llm-evaluation/overview.md): users split between model variants, with an optional LLM judge that scores the answers.
 
 ## Feature flags and rollouts
@@ -36,7 +37,7 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Flag environments](feature-flags/environments.md) (beta): a flag has its own settings in production, staging and development, and a promotion copies its status, rollout percentage, targeting rules and split from one into another.
 - [Environment API keys](feature-flags/environments.md#keys-and-environments) (beta): an API key belongs to one environment and is answered that environment's flags; experiments and event tracking take production keys only.
 - [Multi-way flags](feature-flags/multi-way.md): a string, number or JSON flag serves one of 3 to 10 values by weight, or a targeting rule's own value.
-- [Flag prerequisites](feature-flags/create.md#optional-require-other-flags): a flag is on for a user only while each flag it requires gives that user what it requires.
+- [Flag prerequisites](feature-flags/create.md#optional-require-other-flags) (beta): a flag is on for a user only while each flag it requires gives that user what it requires.
 - [Approvals](feature-flags/environments.md#approvals-beta) (beta): in an environment that requires approval, a change to what it serves waits until another user approves it.
 - [Rollout schedules](feature-flags/rollouts.md): a flag's percentage raised in stages, each started at its date or by hand.
 - [Rollout guardrails](feature-flags/rollouts.md#guardrails-beta) (beta): a schedule's harm thresholds on conversion metrics, checked while it runs, that alert or roll the flag back.
@@ -52,7 +53,7 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 ## Targeting and segments
 
 - [Targeting rules](Enhanced_Rules_Engine_Reference.md): more than 20 operators, including semantic versions, geo-distance and time windows, answered the same way for flags and experiments.
-- [Experiment eligibility](api/endpoints.md#assign-user-to-experiment): a new user whom the global holdout, an exclusion group or the experiment's targeting keeps out gets the control variant, and nothing is recorded for them.
+- [Experiment eligibility](api/endpoints.md#assign-user-to-experiment): a new user whom the global holdout, an exclusion group or the experiment's targeting keeps out gets the control variant, and no assignment is recorded for them.
 - [Segments](guides/segments.md): a named group of users, by rules or by an uploaded list of user ids, that a flag or an experiment can target (adding and removing ids is beta).
 - [Linking a visitor's ids](guides/identity.md) (beta): once your backend links an anonymous id to a known one, both get the same assignment in each experiment.
 

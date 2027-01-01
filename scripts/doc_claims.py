@@ -991,7 +991,8 @@ MECHANISMS: Dict[str, Mechanism] = {
         holds=(
             (
                 "docs/api/warehouse-analytics.md",
-                r"\b(?:BigQuery|Snowflake|Amazon Athena|Amazon Redshift) is available\b",
+                r"\b(?:BigQuery|Snowflake|Amazon Athena|Amazon Redshift|Databricks)"
+                r" is available\b",
             ),
         ),
     ),
@@ -1033,6 +1034,61 @@ MECHANISMS: Dict[str, Mechanism] = {
             " the session name.",
             "Scope GetClusterCredentials to exactly one database user, never"
             " dbuser:<cluster-identifier>/.",
+        ),
+    ),
+    # The Databricks setup's grants are exactly the four statements of the live
+    # check: USE CATALOG, USE SCHEMA, and SELECT on each source table (#1605).
+    "warehouse-databricks-grants": Mechanism(
+        "modules/backend/tests/unit/test_warehouse_docs_availability.py"
+        "::test_the_databricks_grants_are_exactly_the_proven_ones",
+        holds=_whole(
+            "docs/api/warehouse-analytics.md",
+            "Grant the service principal read access in the SQL editor, with these"
+            " four statements and nothing wider:",
+        ),
+    ),
+    # The one scope the page prints is the connector's own (databricks.SCOPE).
+    "warehouse-databricks-scope": Mechanism(
+        "modules/backend/tests/unit/test_warehouse_docs_availability.py"
+        "::test_the_one_scope_the_page_prints_is_the_one_the_connector_asks_for",
+        holds=_whole(
+            "docs/api/warehouse-analytics.md",
+            "Under Scopes, add the SQL scope with the access level Restricted query,"
+            " and no other scope: that is the scope sql:restricted-query, the only"
+            " one Controlvar asks for.",
+        ),
+    ),
+    # Each Databricks statement finishes within the connector's wait, on a
+    # serverless or already-running warehouse, and a longer limit is refused
+    # (the bounds are read from the request schema).
+    "warehouse-databricks-time-limit": Mechanism(
+        "modules/backend/tests/unit/test_warehouse_docs_availability.py"
+        "::test_the_databricks_setup_states_the_20_second_limit_and_the_warehouse",
+        holds=_whole(
+            "docs/api/warehouse-analytics.md",
+            "Each statement must finish within 20 seconds.",
+            "So the connection needs a serverless SQL warehouse, or one that is"
+            " already running: time spent starting a stopped warehouse counts"
+            " against the 20 seconds.",
+            "Its query_timeout_seconds is 10 to 20 seconds, default 20, and a larger"
+            " value is refused with 422.",
+            "On Databricks the time limit is 10 to 20 seconds, default 20, and a"
+            " larger value is refused with 422.",
+        ),
+    ),
+    # The statement-timeout step says what the server's wait does and does not
+    # stop, and comes before the step that tests the connection.
+    "warehouse-databricks-statement-timeout": Mechanism(
+        "modules/backend/tests/unit/test_warehouse_docs_availability.py"
+        "::test_the_statement_timeout_step_comes_before_the_connection_test",
+        holds=_whole(
+            "docs/api/warehouse-analytics.md",
+            "Each statement is sent with its limit, at most 20 seconds, and"
+            " Controlvar asks Databricks to cancel it at that limit, which holds"
+            " even if Controlvar stops.",
+            "A statement Databricks still reports running after that wait is not"
+            " known to stop, so set the warehouse's statement timeout with the call"
+            " below.",
         ),
     ),
     # The heading the unrecognised-error text points at.
@@ -1794,13 +1850,13 @@ MECHANISMS: Dict[str, Mechanism] = {
             "This command applies all unapplied migrations in order.",
         ),
     ),
-    # The modules branch: its seven revisions, in order.
+    # The modules branch: its eight revisions, in order.
     "alembic-plan-branch": Mechanism(
         "backend/tests/unit/db/test_alembic_plan.py"
         "::test_the_core_plan_is_the_full_plan_without_the_branch",
         holds=_whole(
             "docs/self-hosting/migrations.md",
-            "The modules branch has seven revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests, then modules_0007_sso_client_secret.",
+            "The modules branch has eight revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests, then modules_0007_sso_client_secret, then modules_0008_databricks.",
         ),
     ),
     # modules_0001_rbac runs after a7b8c9d0e1f2.
@@ -1820,14 +1876,14 @@ MECHANISMS: Dict[str, Mechanism] = {
         holds=_whole(
             "docs/self-hosting/migrations.md",
             "Roll back the most recent migration of one branch.",
-            "The modules branch has seven revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests, then modules_0007_sso_client_secret.",
-            "modules@-7 unapplies all seven, newest first.",
+            "The modules branch has eight revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests, then modules_0007_sso_client_secret, then modules_0008_databricks.",
+            "modules@-8 unapplies all eight, newest first.",
             "Not modules@base.",
             "modules_0001_rbac is a child of the core revision a7b8c9d0e1f2, not an alembic base, and with a single tree root alembic cannot filter a downgrade by branch label: downgrade modules@base resolves to the whole core chain to base, and drops every table in the schema.",
         )
         + _whole(
             "docs/development/database/migrations.md",
-            "The modules branch has seven revisions, modules_0001_rbac, modules_0002_warehouse_analysis, modules_0003_lower_is_better, modules_0004_rbac_activation, modules_0005_redshift, modules_0006_saml_requests and then modules_0007_sso_client_secret: downgrade modules@-1 unapplies modules_0007_sso_client_secret only, and downgrade modules@-7 the whole branch.",
+            "The modules branch has eight revisions, modules_0001_rbac, modules_0002_warehouse_analysis, modules_0003_lower_is_better, modules_0004_rbac_activation, modules_0005_redshift, modules_0006_saml_requests, modules_0007_sso_client_secret and then modules_0008_databricks: downgrade modules@-1 unapplies modules_0008_databricks only, and downgrade modules@-8 the whole branch.",
         ),
     ),
     # A relative modules downgrade the documents give is one revision or the

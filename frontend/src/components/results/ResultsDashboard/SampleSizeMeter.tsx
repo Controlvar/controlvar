@@ -8,7 +8,8 @@ import {
   SampleSizeResult,
   SampleSizeUnavailableReason,
 } from '@/types/results';
-import { NEWER_READ_ONLY } from '@/types/experiments';
+import { NEWER_READ_ONLY, unknownValueText } from '@/types/experiments';
+import { correctionAside, correctionName } from '@/components/results/shared/analysisSettings';
 import { formatAmount, meanLabelForType } from '@/components/results/shared/resultFormat';
 
 /**
@@ -113,7 +114,10 @@ const MEAN_UNAVAILABLE_TEXT: Partial<Record<SampleSizeUnavailableReason, string>
 };
 
 function unavailableText(reason: SampleSizeUnavailableReason, asMean: boolean): string {
-  return (asMean && MEAN_UNAVAILABLE_TEXT[reason]) || UNAVAILABLE_TEXT[reason];
+  return (
+    (asMean && MEAN_UNAVAILABLE_TEXT[reason]) ||
+    (UNAVAILABLE_TEXT[reason] ?? `No plan yet. ${unknownValueText('reason')}.`)
+  );
 }
 
 /** What a mean plan's inputs refuse before anything is sent. */
@@ -348,7 +352,7 @@ export function SampleSizeMeter({
       ? `Observed in control so far: ${pct(baseline_rate ?? 0)} (${(baseline_users ?? 0).toLocaleString()} users). It can be up to five minutes newer than the rate on the Overview.`
       : baseline_source === 'request'
         ? 'Entered by you.'
-        : UNAVAILABLE_TEXT[unavailable_reason ?? 'no_control_data'];
+        : unavailableText(unavailable_reason ?? 'no_control_data', false);
   // What the MDE means in the plan's own units.
   const mdeExample = asMean
     ? baselineMean !== null
@@ -583,6 +587,10 @@ export function SampleSizeMeter({
                     {CORRECTION_LABELS[m]}
                   </option>
                 ))}
+                {/* Without its own entry the select would show the first one, None. */}
+                {!(correction_method in CORRECTION_LABELS) && (
+                  <option value={correction_method}>{correctionName(correction_method)}</option>
+                )}
               </select>
               <p
                 id={id('correction-source')}
@@ -701,15 +709,15 @@ export function SampleSizeMeter({
             {correction_method === 'none'
               ? `With ${variants} variants, this plan makes no correction for comparing several variants with the control${overrides.correction_method === undefined ? ': the experiment is set to no correction' : ''}. Choose a correction to plan each comparison at ${pct(significance / comparisons, 3)} significance.`
               : overrides.correction_method === undefined
-                ? `With ${variants} variants, this plan uses the experiment's correction (${CORRECTION_LABELS[correction_method]}): each of the ${comparisons} comparisons with the control is planned at ${pct(alpha, 3)} significance.`
-                : `With ${variants} variants, each of the ${comparisons} comparisons with the control is planned at ${pct(alpha, 3)} significance (${CORRECTION_LABELS[correction_method]}).`}
+                ? `With ${variants} variants, this plan uses the experiment's correction ${correctionAside(correction_method)}: each of the ${comparisons} comparisons with the control is planned at ${pct(alpha, 3)} significance.`
+                : `With ${variants} variants, each of the ${comparisons} comparisons with the control is planned at ${pct(alpha, 3)} significance ${correctionAside(correction_method)}.`}
           </p>
         )}
 
         {guide_only_reasons.length > 0 && (
           <p className="text-sm text-amber-800" data-testid="sample-size-guide-only">
             A fixed sample size is a guide only for this experiment:{' '}
-            {guide_only_reasons.map((r) => GUIDE_ONLY_TEXT[r]).join('; ')}.
+            {guide_only_reasons.map((r) => GUIDE_ONLY_TEXT[r] ?? unknownValueText('reason')).join('; ')}.
           </p>
         )}
       </div>

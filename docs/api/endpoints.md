@@ -321,7 +321,7 @@ curl -s -X POST "http://localhost:8000/api/v1/tracking/assign" \
 The experiment created above targets `country` US or CA and `browser` chrome or firefox,
 so the `context` says both. User `123` is enrolled in `control`. A user whose context does
 not match gets the control with `"assigned": false` and `"reason": "targeting"`, and
-nothing is recorded for them.
+no assignment and no view event are recorded for them.
 
 Step 2: Track a conversion for that experiment (variant is resolved from the assignment):
 
@@ -1042,8 +1042,10 @@ the experiment enrols: a whole number from 1 to 100, and 100 when a create leave
 A new user who passes the global holdout, the experiment's mutual exclusion group and its
 targeting rules is enrolled only when a hash of their id and the experiment's `key` falls
 inside it; anyone else gets 200 OK with the control variant, `assigned: false` and
-`reason: "coverage"`, and nothing is recorded for them. A user who already has an
-assignment keeps it. Every experiment response carries it, and a clone copies it.
+`reason: "coverage"`, and no assignment and no view event are recorded for them. While a
+measurable [global holdout](mutual-exclusion-groups.md#global-holdout) is active, the user is
+still recorded for its results. A user who already has an assignment keeps it. Every experiment
+response carries it, and a clone copies it.
 
 Any other value answers 422 at `["body", "coverage_percentage"]`, and nothing is created or
 changed:
@@ -1529,7 +1531,9 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
   exclusion group, its targeting rules (evaluated against `context`) and, last, its
   [traffic coverage](#traffic-coverage-beta). An ineligible user still gets
   200 OK with the control variant, `assigned: false` and `reason` set to `holdout`, `mutual_exclusion`,
-  `targeting` or `coverage`; nothing is recorded for them. A user who already has an assignment keeps it.
+  `targeting` or `coverage`; no assignment and no view event are recorded for them. While a measurable
+  [global holdout](mutual-exclusion-groups.md#global-holdout) is active, the user is still recorded for
+  its results. A user who already has an assignment keeps it.
 - **An experiment that is not ACTIVE**: a draft, or a paused, completed or archived experiment, answers
   every user, enrolled or not, with 200 OK, its control variant, `assigned: false` and `reason` set to
   its status: `draft`, `paused`, `completed` or `archived`. Nothing is recorded. Users who were
@@ -1598,7 +1602,7 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
   }
   ```
   `assignments` is in request order, one entry per user. `assigned: false` means the user was not
-  enrolled and nothing was recorded for them; `variant_id` is then the control, the experience to
+  enrolled and no assignment was recorded for them; `variant_id` is then the control, the experience to
   show them, and `reason` says why: `holdout` (the user is in the global holdout),
   `mutual_exclusion` (the user is enrolled in, or hashed to, another experiment of the same mutual
   exclusion group), `targeting` (the user's `context` does not match the experiment's targeting

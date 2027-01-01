@@ -2338,6 +2338,13 @@ text = "To disable a flag, turn it off with the switch at the top of its page; i
 by = ["test:frontend/src/tests/pages/feature-flag-detail.test.tsx"]
 
 [[unit]]
+text = "The server answers off now; an app that already has an answer can keep it, usually for up to 5 minutes (see Turning a Flag Off)."
+by = [
+    "test:backend/tests/integration/api/test_feature_flag_kill_switch.py::TestKillSwitch::test_disabled_flag_evaluates_off_for_sdk_clients",
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_every_sdk_but_the_edge_sdk_keeps_an_answer_five_minutes_and_the_edge_sdk_one",
+]
+
+[[unit]]
 text = "Setting the rollout percentage to 0 is not the same: users matched by a targeting rule keep the flag."
 by = ["test:backend/tests/integration/services/test_feature_flag_targeting_rules.py::TestDashboardRules::test_matched_rule_uses_rule_percentage_unmatched_uses_global"]
 
@@ -2755,7 +2762,7 @@ by = [
 ]
 
 [[unit]]
-text = "If high-risk pairs are found, add the experiments to a Mutual Exclusion Group to prevent overlap in future runs."
+text = "If the scan finds a high-risk pair that you did not mean to overlap (unlike a factorial), add the experiments to a Mutual Exclusion Group to prevent overlap in future runs."
 by = ["test:backend/tests/integration/services/test_mutual_exclusion_sticky.py::TestGroupRules::test_m9_with_both_live_from_the_start_each_user_is_in_exactly_one"]
 
 [[unit]]
@@ -2937,3 +2944,142 @@ by = [
     "test:frontend/src/tests/components/DecisionCard.test.tsx::the checks other than the effect that are not met, in the API’s words",
     "test:frontend/src/tests/components/DecisionCard.test.tsx::the banner says it, after its own call; without criteria it says nothing more",
 ]
+
+[[unit]]
+text = "To test several changes together, such as a colour and a text, see Factorial experiments."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Factorial Experiments"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A factorial experiment tests two or more changes (factors) together, such as a button's colour and its text."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "A full factorial runs every combination of them."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "There is no factorial experiment type: run one in either of these ways."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has radios in the order A/B Test, Multivariate, Bandit, then Visual",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "| One experiment per factor | One variant per combination"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Set up | An experiment for the colour and another for the text, over the same users | One Multivariate experiment; you add a variant for each combination"
+by = [
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_r1_arm_counts_are_the_results_counts",
+    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has radios in the order A/B Test, Multivariate, Bandit, then Visual",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_an_experiment_may_have_one_control_and_several_treatments",
+]
+
+[[unit]]
+text = "Two colours and two texts | Two experiments with two variants each | Four variants: the control, the new colour, the new text, and both"
+by = ["exempt:example"]
+
+[[unit]]
+text = "The results show | Each factor's own effect, averaged over the other's variants | Each combination against the control"
+by = [
+    "test:backend/tests/unit/api/test_documented_limits.py::test_assignment_hashes_the_experiment_key_and_the_user",
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_r1_arm_counts_are_the_results_counts",
+    "test:backend/tests/unit/services/test_binomial_metric_result_characterisation.py::test_binomial_metric_result_characterisation",
+]
+
+[[unit]]
+text = "Whether the factors interact | The pair test (beta), on conversion metrics | Not tested"
+by = [
+    "test:backend/tests/unit/services/test_interaction_pair_analysis.py::test_experiment_level_reasons_give_one_row_and_spare_the_other",
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_a_planted_interaction_is_found_through_the_route",
+]
+
+[[unit]]
+text = "Choose one experiment per factor to learn what each change does, and one variant per combination to find out which combinations beat the control."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "With one experiment per factor:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Do not put the experiments in the same mutual exclusion group: no user would then see both changes."
+by = ["test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_mutual_exclusion_assigns_each_user_to_exactly_one_experiment"]
+
+[[unit]]
+text = "Run both over the same period, with the same targeting and full traffic coverage, and assign every user to both, so that all the combinations are seen."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Give both the same conversion event as the primary metric."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "The pair test needs at least 100 users in each combination, and at least 25 expected converters and 25 expected non-converters there: 500 users at a 5% conversion rate."
+by = [
+    "test:backend/tests/unit/services/test_interaction_analysis.py::test_u6_ninety_nine_users_is_too_few_and_one_hundred_is_enough",
+    "test:backend/tests/unit/services/test_interaction_analysis.py::test_u6_expected_converters_at_exactly_25_is_enough",
+    "test:backend/tests/unit/services/test_interaction_analysis.py::test_u6_expected_non_converters_at_exactly_25_is_enough",
+]
+
+[[unit]]
+text = "Finding an interaction as large as a change's own effect takes about four times the users of an A/B test for that effect; one half as large, about sixteen times."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_the_users_a_factorial_needs",
+]
+
+[[unit]]
+text = "At a 10% rate, a 2-point interaction needs about 7,700 users in each combination for an 80% chance of finding it, more if the changes raise the rate."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_the_users_a_factorial_needs",
+]
+
+[[unit]]
+text = "No interaction found is weak evidence that there is none."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_the_relative_lift_example_is_not_significant_at_200_users_per_group",
+]
+
+[[unit]]
+text = "The two experiments' own results and the pair test are three separate tests."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_three_separate_tests_raise_a_false_alarm_14_percent_of_the_time",
+]
+
+[[unit]]
+text = "At 95% confidence, when nothing is real, at least one gives a false alarm about 14% of the time."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_three_separate_tests_raise_a_false_alarm_14_percent_of_the_time",
+]
+
+[[unit]]
+text = "If the pair test finds an interaction, do not choose from the averages: two changes can each win on average and do worse together than one of them alone."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_two_changes_can_win_on_average_and_do_worse_together",
+]
+
+[[unit]]
+text = "Compare each change's lift with and without the other: see When an interaction is found."
+by = [
+    "test:backend/tests/unit/services/test_interaction_page_claims.py::test_two_changes_can_win_on_average_and_do_worse_together",
+]
+
+[[unit]]
+text = "Send each outcome for both experiments: an event sent to POST /api/v1/tracking/track counts only for the experiment its experiment_key names, and with no key it counts for neither."
+by = [
+    "test:backend/tests/integration/api/test_tracking_untagged_events.py::test_untagged_events_change_no_results_path",
+    "test:backend/tests/integration/api/test_interaction_pair_api.py::test_r1_arm_counts_are_the_results_counts",
+]
+
+[[unit]]
+text = "With three or more factors, the pair test takes two experiments at a time."
+by = ["test:backend/tests/integration/api/test_interaction_pair_api.py::test_a_planted_interaction_is_found_through_the_route"]
+
+[[unit]]
+text = "With one variant per combination, leave sequential testing off: with three or more variants it tests only one of them against the control."
+by = ["test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_the_response_names_the_arms_it_compares"]

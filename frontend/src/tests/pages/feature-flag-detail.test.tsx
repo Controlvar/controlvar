@@ -286,7 +286,7 @@ describe('FeatureFlagDetailPage', () => {
     expect(screen.getByText('Not serving')).toBeInTheDocument();
     const note = screen.getByTestId('flag-off-cache-note');
     expect(note).toHaveTextContent(
-      /^The server answers off at once\. Each client, though, keeps serving an answer it already has until that answer expires: 5 minutes by default in the JavaScript and Python SDKs\. Read about turning a flag off\.$/,
+      /^The server answers off now\. An app that already has an answer can keep it, usually for up to 5 minutes, and longer on an open screen or an offline device\. Read about turning a flag off\.$/,
     );
     const link = within(note).getByRole('link', { name: 'Read about turning a flag off' });
     expect(link.getAttribute('href')).toMatch(/\/docs\/feature-flags\/kill-switch(\.md|\/)$/);

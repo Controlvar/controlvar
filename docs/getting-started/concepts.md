@@ -27,7 +27,7 @@ A flag serves on or off, or a string, a number or a JSON value with an off value
 
 - Deploy code that is hidden behind a flag before it is ready to ship
 - Roll out to a small percentage of users first, then expand gradually
-- Instantly disable a problematic feature without a code deploy
+- Turn off a problematic feature without a code deploy ([how long it takes](../feature-flags/kill-switch.md))
 - Enable features for internal testers before public launch
 - Target features to specific segments (premium users, US users, mobile users)
 
@@ -50,7 +50,7 @@ A good hypothesis specifies the change, the expected direction, the magnitude, a
 - **Control**: the existing experience, unchanged. Serves as the baseline.
 - **Treatment** (or **Variant**): the new experience you are testing.
 
-An experiment can have one control and one or more treatments. With two variants (control + one treatment) it is called an A/B test. With more than two variants it is called an A/B/n test or multivariate test.
+An experiment can have one control and one or more treatments. With two variants (control + one treatment) it is called an A/B test. With more than two variants it is called an A/B/n test or multivariate test. The variants can be the combinations of several changes, as in a factorial experiment: see [Factorial experiments](../guides/user-guide.md#factorial-experiments).
 
 ### Statistical Significance
 

@@ -22,6 +22,10 @@ export const MAX_METRICS = 10;
 
 export interface StartRunFormProps {
   experimentId: string;
+  /** The experiment's own confidence level; left out of the request when absent. */
+  confidenceLevel?: number | null;
+  /** The experiment's own correction; left out of the request when absent. */
+  correctionMethod?: string | null;
   /** Whether the experiment has a start date (the default window's start). */
   hasStartDate: boolean;
   onStarted: (runId: string) => void;
@@ -46,7 +50,19 @@ export function defaultAssignment(connectionId: string, sources: WarehouseSource
   return first ? first.id : '';
 }
 
-export default function StartRunForm({ experimentId, hasStartDate, onStarted }: StartRunFormProps) {
+const CORRECTIONS: ReadonlyArray<NonNullable<StartRunRequest['correction_method']>> = [
+  'none',
+  'bonferroni',
+  'benjamini_hochberg',
+];
+
+export default function StartRunForm({
+  experimentId,
+  confidenceLevel,
+  correctionMethod,
+  hasStartDate,
+  onStarted,
+}: StartRunFormProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [connectionId, setConnectionId] = useState('');
   const [assignmentId, setAssignmentId] = useState('');
@@ -156,6 +172,11 @@ export default function StartRunForm({ experimentId, hasStartDate, onStarted }: 
     const end = utcFromLocalInput(windowEnd);
     if (start) body.window_start = start;
     if (end) body.window_end = end;
+    // The run is judged the way the experiment is. A value the experiment does
+    // not carry is left out, so the API's default applies.
+    if (typeof confidenceLevel === 'number') body.confidence_level = confidenceLevel;
+    const correction = CORRECTIONS.find((c) => c === correctionMethod);
+    if (correction) body.correction_method = correction;
     try {
       const accepted = await warehouseRunsService.startRun(experimentId, body);
       onStarted(accepted.run_id);
@@ -212,7 +233,9 @@ export default function StartRunForm({ experimentId, hasStartDate, onStarted }: 
           >
             {assignments.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} ({s.table}){s.validated_at ? '' : ' — not validated'}
+                {s.name}
+                {s.table ? ` (${s.table})` : ''}
+                {s.validated_at ? '' : ' — not validated'}
               </option>
             ))}
           </select>
