@@ -449,6 +449,15 @@ export function unknownMetricLine(type: string): string {
 /** The same for a result, which nobody edits: there is nothing to change. */
 export const NEWER_READ_ONLY = '(newer than this dashboard)';
 
+/**
+ * What stands in for a value of the API's that this dashboard does not know:
+ * "Unknown recommendation (newer than this dashboard)". The value itself is
+ * not shown, and never reads as another, known one.
+ */
+export function unknownValueText(what: string): string {
+  return `Unknown ${what} ${NEWER_READ_ONLY}`;
+}
+
 /** The refusal of a save that would replace a metric this dashboard cannot show. */
 export const UNKNOWN_METRIC_SAVE_REFUSAL =
   'This experiment has a metric of a type this dashboard does not know. Saving here would drop it, so Save is off: change it through the API.';

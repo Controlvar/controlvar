@@ -13,6 +13,7 @@ import {
   CRITERIA_NOT_SAVED,
   CRITERIA_NOT_SAVED_CREATE,
   criteriaFormFromStored,
+  hasUnknownTargetKind,
   criteriaProblems,
   CriteriaFormState,
   criteriaSentence,
@@ -152,7 +153,7 @@ export function ExperimentDecisionCriteriaSection({
   const stored = experiment.decision_criteria ?? null;
   const isDraft = experiment.status === 'draft';
   const bandit = experiment.experiment_type === 'bandit';
-  const editable = mayChange && isDraft && !bandit;
+  const editable = mayChange && isDraft && !bandit && !hasUnknownTargetKind(stored);
   const lead = leadMetricOf(experiment.metrics ?? []);
   // A metric type this dashboard does not know (a newer server's): no unit,
   // and no bound that depends on it, is guessed (#2611).

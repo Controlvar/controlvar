@@ -530,7 +530,8 @@ class BatchAssignment(BaseModel):
         ..., description="A key of variants; the control when assigned is false"
     )
     assigned: bool = Field(
-        ..., description="False when the user was not enrolled; nothing was recorded"
+        ...,
+        description="False when the user was not enrolled; no assignment was recorded",
     )
     reason: str = Field(
         ..., description="assigned | holdout | mutual_exclusion | targeting | coverage"

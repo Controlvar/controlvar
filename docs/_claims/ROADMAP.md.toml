@@ -249,7 +249,7 @@ by = [
 ]
 
 [[unit]]
-text = "release workflow: flag environments with approvals (beta) and flag prerequisites;"
+text = "release workflow: flag environments with approvals (beta) and flag prerequisites (beta);"
 by = [
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_each_environment_answers_its_own_settings",
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_promotion_copies_all_three_fields_and_nothing_else",

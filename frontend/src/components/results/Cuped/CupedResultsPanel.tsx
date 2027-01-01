@@ -139,8 +139,9 @@ function isAdjusted(row: CupedMetricResult): boolean {
   return !row.unavailable_reason && isFiniteNumber(row.adjusted_effect);
 }
 
-function correctionApplies(method: string | null): method is CorrectionMethod {
-  return method === 'bonferroni' || method === 'benjamini_hochberg';
+/** Any method but none, one this dashboard does not know included. */
+function correctionApplies(method: string | null | undefined): method is CorrectionMethod {
+  return !!method && method !== 'none';
 }
 
 function intervalOf(

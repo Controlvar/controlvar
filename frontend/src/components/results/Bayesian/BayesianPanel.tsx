@@ -1,4 +1,5 @@
 import React from 'react';
+import { unknownValueText } from '@/types/experiments';
 import { BayesianDecision, BayesianResultsResponse } from '@/types/results';
 import {
   formatAmount,
@@ -77,7 +78,7 @@ function decisionLabel(
   if (decision && Object.prototype.hasOwnProperty.call(BAYESIAN_DECISION_LABELS, decision)) {
     return BAYESIAN_DECISION_LABELS[decision];
   }
-  return 'No decision';
+  return decision ? unknownValueText('decision') : 'No decision';
 }
 
 /** A probability: "> 99.9%" and "< 0.1%" at the ends, so a Monte Carlo 1 or 0 is not overstated. */

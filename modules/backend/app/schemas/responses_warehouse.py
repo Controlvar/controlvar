@@ -95,7 +95,13 @@ class SourceOut(BaseModel):
     connection_id: uuid.UUID
     kind: Literal["assignment", "metric"]
     name: str
-    table: str
+    #: Nullable before any source is: a stable field cannot become so later.
+    table: Optional[str] = Field(
+        description=(
+            "The table or view, named in full. Null when the source is not a "
+            "table or view; every source has one today."
+        ),
+    )
     columns: Dict[str, SourceColumnOut]
     filters: List[Dict[str, Any]]
     metric_type: Optional[str] = None

@@ -4,6 +4,8 @@
  * subset of the API's response, holding only the fields the page uses.
  */
 
+import type { AnalysisStatus } from './analysis';
+
 /** `MutualExclusionGroupResponse`, from `GET /api/v1/mutual-exclusion-groups/{id}`. */
 export interface MutualExclusionGroup {
   id: string;
@@ -143,7 +145,10 @@ export interface HoldoutResults {
   message?: string | null;
   groups: HoldoutResultsGroup[];
   difference: HoldoutResultsDifference | null;
-  analysis_status?: string;
+  /** Held-out users assigned to an experiment anyway: 0 normally; null when the holdout cannot be measured. */
+  holdout_users_with_assignments?: number | null;
+  /** `analysis_notice`, the server's sentence for it, is left out: the page has its own. */
+  analysis_status?: AnalysisStatus;
 }
 
 /** `HoldoutCheckResponse`, from `GET /api/v1/holdout/check/{user_id}`. */

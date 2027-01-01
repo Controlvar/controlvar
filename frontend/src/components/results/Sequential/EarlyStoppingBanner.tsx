@@ -5,6 +5,7 @@ import {
   MSPRTResult,
   RecommendedAction,
 } from '@/types/sequential';
+import { unknownValueText } from '@/types/experiments';
 import { SRM_QUALIFIER } from '@/components/results/ResultsDashboard/SrmNotice';
 
 interface EarlyStoppingBannerProps {
@@ -190,7 +191,10 @@ export function EarlyStoppingBanner({
     direction = changeDirection(confidenceSequence, lowerIsBetter);
     config = stopForEffectConfig(direction, arms ?? null);
   } else {
-    config = ACTION_CONFIG[recommendedAction];
+    config = ACTION_CONFIG[recommendedAction] ?? {
+      label: unknownValueText('recommendation'),
+      colorClass: 'bg-slate-50 border-slate-400 text-slate-800',
+    };
   }
 
   return (
@@ -224,7 +228,7 @@ export function EarlyStoppingBanner({
           )}
           {msprtResult && (
             <p className="text-xs mt-1" data-testid="evidence-detail">
-              {EVIDENCE_LABELS[msprtResult.evidence_strength]} — p-value:{' '}
+              {EVIDENCE_LABELS[msprtResult.evidence_strength] ?? unknownValueText('evidence strength')} — p-value:{' '}
               {msprtResult.always_valid_p_value.toFixed(4)}
             </p>
           )}

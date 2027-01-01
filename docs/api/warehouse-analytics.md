@@ -556,6 +556,9 @@ spaces and `_ . : @ / + -`; anything else is refused with 422, never escaped.
 A source must be validated before a preview or an analysis uses it, and
 editing it clears its validation.
 
+In a response, read `table` as nullable: `null` means the source is not a table
+or view. Every source has one today.
+
 For a metric where a fall is better, add `"lower_is_better": true`. A PUT
 without `lower_is_better` sets it back to `false`, so send it on every PUT of a
 source marked lower is better. An assignment source has no direction: its

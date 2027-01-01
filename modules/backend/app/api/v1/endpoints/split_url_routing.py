@@ -191,7 +191,7 @@ class SplitUrlAssignResponse(BaseModel):
         ...,
         description=(
             "True when the visitor holds an assignment in the experiment; false "
-            "when nothing was recorded for them."
+            "when no assignment was recorded for them."
         ),
     )
     reason: str = Field(

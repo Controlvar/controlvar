@@ -33,7 +33,7 @@ import { IntervalText, LeadWithInterval } from '@/components/results/shared/Inte
 import { windowTag } from '@/utils/conversionWindow';
 import {
   comparisonsOf,
-  correctionName,
+  correctionAside,
   formatAlpha,
   formatConfidence,
 } from '@/components/results/shared/analysisSettings';
@@ -453,7 +453,7 @@ export function adjustedFootnote(
   const k = distinct.length === 1 ? `${distinct[0]}` : `up to ${distinct[distinct.length - 1]}`;
   return (
     `Adjusted p-values account for comparing ${k} variants with the control on each metric ` +
-    `(${correctionName(correctionMethod)}). A variant is significant when its adjusted p-value ` +
+    `${correctionAside(correctionMethod)}. A variant is significant when its adjusted p-value ` +
     `is below ${formatAlpha(confidenceLevel)}. Why is it higher than the unadjusted one? ` +
     'Testing several variants at once raises the chance that one looks like a winner by luck; ' +
     'the adjustment raises each p-value to keep that chance in check.'

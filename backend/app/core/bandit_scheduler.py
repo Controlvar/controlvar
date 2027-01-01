@@ -917,10 +917,20 @@ class BanditSchedulerRunner:
     async def _run_scheduler(self) -> None:
         """Loop: run one pass, sleep, repeat until stopped."""
         while self.is_running:
+            pause = self.interval_seconds
             try:
-                # One pass under the advisory lock; records the run and
-                # skips when another replica holds the lock.
-                await run_locked_tick(SCHEDULER_NAME, self._run_once_for_tick)
+                # One pass under the advisory lock, once per interval across
+                # all API processes (#2694); records the run.
+                outcome = await run_locked_tick(
+                    SCHEDULER_NAME,
+                    self._run_once_for_tick,
+                    once_per_seconds=self.interval_seconds,
+                )
+                if outcome.due_in_seconds is not None:
+                    # Another process, or this one before a restart, has done
+                    # this interval's pass. Sleep until the next is due, not a
+                    # whole interval: that process may be gone by then.
+                    pause = outcome.due_in_seconds
             except asyncio.CancelledError:
                 break
             except Exception as exc:
@@ -929,7 +939,7 @@ class BanditSchedulerRunner:
                 logger.error("Error in bandit scheduler: %s", exc, exc_info=True)
 
             try:
-                await asyncio.sleep(self.interval_seconds)
+                await asyncio.sleep(pause)
             except asyncio.CancelledError:
                 break
 

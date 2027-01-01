@@ -114,7 +114,7 @@ WITNESSES: Dict[str, str] = {
     "thresholds, rollback percentage)": "safety-config-editor",
     # #2014: the API sets a flag's prerequisites; the flag page's section that
     # does it carries this id and flips the row to Dashboard.
-    "Set the flags a feature flag requires (its prerequisites)": (
+    "Set the flags a feature flag requires, its prerequisites (beta)": (
         "flag-prerequisites-section"
     ),
     # #2012: a row of the flag page's split editor (FlagSplit.tsx).

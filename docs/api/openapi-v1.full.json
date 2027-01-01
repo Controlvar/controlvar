@@ -2772,7 +2772,7 @@
         "description": "One user's answer, as ``POST /api/v1/tracking/assign`` would give it.",
         "properties": {
           "assigned": {
-            "description": "False when the user was not enrolled; nothing was recorded",
+            "description": "False when the user was not enrolled; no assignment was recorded",
             "title": "Assigned",
             "type": "boolean"
           },
@@ -8225,7 +8225,7 @@
           },
           "coverage_percentage": {
             "default": 100,
-            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and nothing is recorded for them. Raising it enrols more users and moves nobody already in.",
+            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and no assignment is recorded for them. Raising it enrols more users and moves nobody already in.",
             "maximum": 100,
             "minimum": 1,
             "title": "Coverage Percentage",
@@ -8528,7 +8528,7 @@
           },
           "coverage_percentage": {
             "default": 100,
-            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and nothing is recorded for them. Raising it enrols more users and moves nobody already in.",
+            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and no assignment is recorded for them. Raising it enrols more users and moves nobody already in.",
             "title": "Coverage Percentage",
             "type": "integer"
           },
@@ -8930,7 +8930,7 @@
           },
           "coverage_percentage": {
             "default": 100,
-            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and nothing is recorded for them. Raising it enrols more users and moves nobody already in.",
+            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and no assignment is recorded for them. Raising it enrols more users and moves nobody already in.",
             "title": "Coverage Percentage",
             "type": "integer"
           },
@@ -9529,7 +9529,7 @@
             "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft. Changeable only while the experiment is a draft; cannot be null."
           },
           "coverage_percentage": {
-            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and nothing is recorded for them. Raising it enrols more users and moves nobody already in. On a draft it may change with other fields. On an active or paused experiment it may only be raised (an equal value is accepted), and only when it is the one field sent. It cannot change once the experiment is completed or archived, and cannot be null.",
+            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and no assignment is recorded for them. Raising it enrols more users and moves nobody already in. On a draft it may change with other fields. On an active or paused experiment it may only be raised (an equal value is accepted), and only when it is the one field sent. It cannot change once the experiment is completed or archived, and cannot be null.",
             "maximum": 100,
             "minimum": 1,
             "title": "Coverage Percentage",
@@ -22874,8 +22874,16 @@
             "type": "string"
           },
           "table": {
-            "title": "Table",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The table or view, named in full. Null when the source is not a table or view; every source has one today.",
+            "title": "Table"
           },
           "updated_at": {
             "anyOf": [
@@ -23015,7 +23023,7 @@
             "type": "string"
           },
           "assigned": {
-            "description": "True when the visitor holds an assignment in the experiment; false when nothing was recorded for them.",
+            "description": "True when the visitor holds an assignment in the experiment; false when no assignment was recorded for them.",
             "title": "Assigned",
             "type": "boolean"
           },
@@ -43862,7 +43870,7 @@
     },
     "/api/v1/tracking/assign": {
       "post": {
-        "description": "Assign a user to an experiment variant.\n\nThis endpoint assigns a user to a variant of the specified experiment.\nIt handles consistent assignment for returning users.\n\nThe assignment is deterministic based on:\n- User ID\n- Experiment ID\n- Targeting rules\n- Traffic allocation percentages\n\nFor an experiment that balances within groups, a new user's variant also\ndepends on the users of their group assigned before them.\n\nThis means that the same user will always get the same variant assignment\nfor a specific experiment, including across experiments in the same mutual\nexclusion group: a user enrolled in one experiment of a group is not\nenrolled in another, even as experiments in the group are activated,\npaused or resumed.\n\nNew users are first checked for eligibility: the global holdout, the\nexperiment's mutual exclusion group, its targeting rules (evaluated\nagainst ``context``; top-level keys also answer ``user.<key>`` /\n``device.<key>`` / ``app.<key>``) and, last, its traffic coverage (beta;\n``coverage_percentage``, a hash of the user id and the experiment's key).\nIneligible users receive HTTP 200 with the control variant,\n``assigned: false`` and ``reason`` set to ``holdout`` |\n``mutual_exclusion`` | ``targeting`` | ``coverage``; nothing is recorded\nfor them.  Existing assignments are always returned as-is.\n\nAn experiment that is not ACTIVE (a draft, or paused, completed or\narchived) answers every user, enrolled or not, with HTTP 200, its control\nvariant, ``assigned: false`` and ``reason`` set to its status: ``draft``\n| ``paused`` | ``completed`` | ``archived``.  Nothing is recorded, and\nusers who were assigned keep their assignment, so a resumed experiment\ngives them their variant again.  A draft with no control variant answers\n404.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    VariantAssignmentResponse: The variant assignment with configuration\n    details plus ``assigned`` / ``reason``\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no experiment has the key, or a draft has no\n        control variant\n    HTTPException 500: If there's an error during assignment",
+        "description": "Assign a user to an experiment variant.\n\nThis endpoint assigns a user to a variant of the specified experiment.\nIt handles consistent assignment for returning users.\n\nThe assignment is deterministic based on:\n- User ID\n- Experiment ID\n- Targeting rules\n- Traffic allocation percentages\n\nFor an experiment that balances within groups, a new user's variant also\ndepends on the users of their group assigned before them.\n\nThis means that the same user will always get the same variant assignment\nfor a specific experiment, including across experiments in the same mutual\nexclusion group: a user enrolled in one experiment of a group is not\nenrolled in another, even as experiments in the group are activated,\npaused or resumed.\n\nNew users are first checked for eligibility: the global holdout, the\nexperiment's mutual exclusion group, its targeting rules (evaluated\nagainst ``context``; top-level keys also answer ``user.<key>`` /\n``device.<key>`` / ``app.<key>``) and, last, its traffic coverage (beta;\n``coverage_percentage``, a hash of the user id and the experiment's key).\nIneligible users receive HTTP 200 with the control variant,\n``assigned: false`` and ``reason`` set to ``holdout`` |\n``mutual_exclusion`` | ``targeting`` | ``coverage``; no assignment\nand no view event are recorded for them.  While a measurable global\nholdout is active, the user is still recorded for its results.  Existing\nassignments are always returned as-is.\n\nAn experiment that is not ACTIVE (a draft, or paused, completed or\narchived) answers every user, enrolled or not, with HTTP 200, its control\nvariant, ``assigned: false`` and ``reason`` set to its status: ``draft``\n| ``paused`` | ``completed`` | ``archived``.  Nothing is recorded, and\nusers who were assigned keep their assignment, so a resumed experiment\ngives them their variant again.  A draft with no control variant answers\n404.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    VariantAssignmentResponse: The variant assignment with configuration\n    details plus ``assigned`` / ``reason``\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no experiment has the key, or a draft has no\n        control variant\n    HTTPException 500: If there's an error during assignment",
         "operationId": "assign_user_to_experiment_api_v1_tracking_assign_post",
         "requestBody": {
           "content": {

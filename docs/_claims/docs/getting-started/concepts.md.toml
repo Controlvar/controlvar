@@ -862,3 +862,7 @@ by = ["exempt:theory"]
 [[unit]]
 text = "Variant | One of the possible experiences in an experiment"
 by = ["exempt:theory"]
+
+[[unit]]
+text = "The variants can be the combinations of several changes, as in a factorial experiment: see Factorial experiments."
+by = ["exempt:navigation"]

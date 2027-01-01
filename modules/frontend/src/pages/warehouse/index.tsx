@@ -24,7 +24,7 @@ import {
 } from '@modules/services/warehouse';
 import { can, refusal, sourceAction } from '@modules/services/warehouseRoles';
 import {
-  CREDENTIALS_STATUS_TEXT,
+  credentialsStatusText,
   LoadError,
   Loading,
   NO_CONNECTOR_TEXT,
@@ -33,6 +33,7 @@ import {
   UtcTime,
   WarehouseHeader,
   errorText,
+  metricTypeText,
 } from '@modules/components/warehouse/common';
 import { Tabs } from '@modules/components/warehouse/Tabs';
 import { formatBytes, formatSeconds } from '@modules/components/warehouse/validation';
@@ -132,7 +133,7 @@ function ConnectionsPanel({ data }: { data: Data }) {
                     {warehouseName(c.warehouse_type)}
                     {!c.enabled && <span className="ml-2 text-xs text-slate-700">(not yet available)</span>}
                   </td>
-                  <td className="py-2 pr-4 text-slate-800">{CREDENTIALS_STATUS_TEXT[c.credentials_status]}</td>
+                  <td className="py-2 pr-4 text-slate-800">{credentialsStatusText(c.credentials_status)}</td>
                   <td className="py-2 pr-4 text-slate-800">
                     {c.max_runs_per_day}/day
                     {c.max_bytes_per_query !== null && <> · {formatBytes(c.max_bytes_per_query)} per query</>}
@@ -212,9 +213,9 @@ function SourcesPanel({ data, kind }: { data: Data; kind: SourceKind }) {
                     )}
                   </td>
                   <td className="py-2 pr-4 text-slate-800">{byId.get(s.connection_id)?.name ?? '—'}</td>
-                  <td className="py-2 pr-4 font-mono text-xs text-slate-800">{s.table}</td>
+                  <td className="py-2 pr-4 font-mono text-xs text-slate-800">{s.table ?? 'Not a table'}</td>
                   {kind === 'metric' && (
-                    <td className="py-2 pr-4 text-slate-800">{s.metric_type === 'mean' ? 'Mean' : 'Proportion'}</td>
+                    <td className="py-2 pr-4 text-slate-800">{metricTypeText(s.metric_type)}</td>
                   )}
                   <td className="py-2 pr-4 text-slate-800">
                     {s.validated_at ? <UtcTime value={s.validated_at} /> : 'Not validated'}

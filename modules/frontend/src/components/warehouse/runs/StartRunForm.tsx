@@ -233,7 +233,9 @@ export default function StartRunForm({
           >
             {assignments.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} ({s.table}){s.validated_at ? '' : ' — not validated'}
+                {s.name}
+                {s.table ? ` (${s.table})` : ''}
+                {s.validated_at ? '' : ' — not validated'}
               </option>
             ))}
           </select>

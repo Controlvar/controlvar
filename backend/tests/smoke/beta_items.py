@@ -155,11 +155,17 @@ BETA_ITEMS: Dict[str, FrozenSet[Tuple[str, str]]] = {
             ("GET", "/api/v1/results/{experiment_id}/segments/{segment_id}"),
         }
     ),
+    # Only a SAML sign-in uses this route. The two routes it shares with OpenID
+    # Connect are in "Single sign-on from the dashboard".
+    "SAML sign-in from the dashboard": frozenset(
+        {
+            ("POST", "/api/v1/auth/sso/saml/{config_id}/acs"),
+        }
+    ),
     "Single sign-on from the dashboard": frozenset(
         {
             ("POST", "/api/v1/auth/sso/exchange"),
             ("GET", "/api/v1/auth/sso/login"),
-            ("POST", "/api/v1/auth/sso/saml/{config_id}/acs"),
         }
     ),
     "Split URL experiments": frozenset(

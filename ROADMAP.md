@@ -81,7 +81,7 @@ the guardrails it expects.**
 **After 0.52.0.** Releases 0.48.0 to 0.51.0 finished most of Next, so these items leave the page:
 
 - flag delivery: the flag relay (beta) and multi-way flags;
-- release workflow: flag environments with approvals (beta) and flag prerequisites;
+- release workflow: flag environments with approvals (beta) and flag prerequisites (beta);
 - statistics: the metric library (beta), and every results view of a mean metric, with CUPED
   (beta) and winsorization;
 - also: SAML sign-in from the dashboard, linking a visitor's ids (beta), data retention and erasing

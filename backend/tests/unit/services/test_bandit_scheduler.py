@@ -1250,7 +1250,7 @@ class TestBanditSchedulerRunner:
         """The loop runs each pass under the scheduler advisory lock
         (``backend.app.core.scheduler_tick``). These tests exercise the loop
         with a mocked pass and no application database, so pretend the lock
-        was acquired and skip the run-history write; the lock itself is
+        was acquired and skip the run history, read and write; both are
         covered by ``tests/unit/core/test_scheduler_lock.py``."""
         from contextlib import asynccontextmanager
 
@@ -1262,6 +1262,9 @@ class TestBanditSchedulerRunner:
 
         monkeypatch.setattr(scheduler_tick, "async_scheduler_lock", acquired)
         monkeypatch.setattr(scheduler_tick, "_persist_run", lambda *a, **k: None)
+        monkeypatch.setattr(
+            scheduler_tick, "_last_completed_run", lambda name: (None, None)
+        )
 
     def _runner(self):
         from backend.app.core.bandit_scheduler import BanditSchedulerRunner

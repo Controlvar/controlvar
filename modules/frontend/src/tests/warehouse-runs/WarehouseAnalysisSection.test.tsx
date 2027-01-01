@@ -127,6 +127,18 @@ describe('module gate', () => {
   });
 });
 
+it('a run status this dashboard does not know is not said to have failed', async () => {
+  const status = 'zz_new_value' as unknown as 'failed';
+  install([{ path: RUNS_PATH, handler: () => ({ runs: [run({ status })] }) }]);
+  renderSection();
+  await waitFor(() =>
+    expect(screen.getByTestId('warehouse-run-status')).toHaveTextContent(
+      /^Unknown status \(newer than this dashboard\): This analysis is on .+ · Prod analytics\.$/,
+    ),
+  );
+  expect(document.body).not.toHaveTextContent(/failed|zz_new_value/i);
+});
+
 describe('roles', () => {
   it('ANALYST reads runs, sees why it cannot start one, and never lists connections', async () => {
     as('ANALYST');
@@ -211,6 +223,27 @@ describe('roles', () => {
 });
 
 describe('starting an analysis', () => {
+  it('offers a source with no table by its name alone', async () => {
+    const [exposures, ...metrics] = SOURCES;
+    install([
+      { path: RUNS_PATH, handler: () => ({ runs: [] }) },
+      { path: CONNECTIONS_PATH, handler: () => ({ connections: [connection()] }) },
+      {
+        path: SOURCES_PATH,
+        handler: () => ({
+          sources: [exposures, { ...exposures, id: 'src-q', name: 'Exposures by query', table: null }, ...metrics],
+        }),
+      },
+    ]);
+    renderSection();
+    await openForm();
+    const options = within(screen.getByLabelText('Assignment source')).getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual([
+      `${exposures.name} (analytics.exposures)`,
+      'Exposures by query',
+    ]);
+  });
+
   it('says so when there is no warehouse connection', async () => {
     install([
       { path: RUNS_PATH, handler: () => ({ runs: [] }) },

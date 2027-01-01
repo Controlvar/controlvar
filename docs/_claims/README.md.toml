@@ -310,7 +310,7 @@ by = [
 ]
 
 [[unit]]
-text = "Flag delivery and release workflow: multi-way flags, prerequisites, environments with approvals (beta), and a flag relay (beta) that answers flag checks beside your applications"
+text = "Flag delivery and release workflow: multi-way flags, prerequisites (beta), environments with approvals (beta), and a flag relay (beta) that answers flag checks beside your applications"
 by = [
     "test:backend/tests/unit/services/test_flag_split_serving.py::test_the_exact_distribution_over_10000_ids",
     "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",

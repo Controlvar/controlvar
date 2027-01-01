@@ -110,7 +110,7 @@ jq -r '.assignments[] | select(.assigned == false) | [.user_id, .reason] | @tsv'
 <!-- expect: targeting -->
 
 It prints `cust-003` and `targeting`. A user who was not enrolled gets the control variant, the
-experience to show them, and nothing is recorded for them:
+experience to show them, and no assignment is recorded for them:
 
 | `reason` | What it means | What to do |
 |---|---|---|
