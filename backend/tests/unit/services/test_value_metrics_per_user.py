@@ -471,7 +471,9 @@ _DESCRIPTIONS = {
         "both required, among the users whose window has closed.  ratio "
         "(beta): the total of definition's numerator over the total of its "
         "denominator, per variant (revenue per order, say); event_name is the "
-        "numerator's event."
+        "numerator's event.  funnel (beta): the share of assigned users who "
+        "sent the events of definition's steps in order; event_name is the "
+        "first step's event."
     ),
 }
 
@@ -587,6 +589,9 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # of each outcome in every variant; nothing pinned here moves, so
     # 1.28.0's entries.
     "1.29.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.30.0 (#2599): funnel metrics; a metric that is not a funnel is analysed
+    # as before, and no entry here moves, so 1.29.0's entries.
+    "1.30.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

@@ -34,6 +34,7 @@ interface ConversionChartProps {
 
 /** What the chart says before the first value. */
 function emptyText(mean: boolean, metricType?: string): string {
+  if (metricType === 'funnel') return 'No user has reached the last step yet';
   if (!mean) return 'No conversions yet';
   if (metricType === 'revenue') return 'No revenue yet';
   if (metricType === 'count') return 'No events yet';
@@ -103,7 +104,7 @@ export function ConversionChart({
             formatter={(v) =>
               mean
                 ? [formatAmount(v as number), meanLabel]
-                : [`${((v as number) * 100).toFixed(2)}%`, 'Rate']
+                : [`${((v as number) * 100).toFixed(2)}%`, metricType === 'funnel' ? 'Share of users' : 'Rate']
             }
           />
           <Legend />

@@ -13,11 +13,11 @@ server and the dashboard call (results, daily, segmented), the export (the
 variant rows and the experiment report), the interaction pair, the guardrail
 pass and the live stream.
 
-A retention metric and a ratio (#2599) are stored as this version stores
-them: the per-metric routes and the export compute them, the sequential and
-Bayesian views read a ratio lead with its own statistics, and every other
-route refuses them. A kind no database holds yet (a funnel, a type in no
-kind) is reached by reading one stored metric's type as that name
+A retention metric, a ratio and a funnel (#2599) are stored as this version
+stores them: the per-metric routes and the export compute them, the sequential
+and Bayesian views read a ratio lead with its own statistics, and every other
+route refuses them. A kind no database holds yet (a type in no kind) is
+reached by reading one stored metric's type as that name
 (``metric_kinds.stored_type_name``): each route then answers 422 with
 ``unavailable_reason`` ``metric_kind_not_analysed``, or its own refusal (the
 interaction pair's ``not_a_proportion_metric``, the guardrail's
@@ -93,11 +93,13 @@ CONTROL = {
 }
 KIND = {t: ("proportion" if t == "conversion" else "mean") for t in CONTROL}
 #: Kinds no row of this version holds (a later version's, or none): read as
-#: the name. A retention metric, a ratio and a lost definition are stored for
-#: real (``test_every_route_answers_or_refuses_a_stored_retention_metric``,
+#: the name. A retention metric, a ratio, a funnel and a lost definition are
+#: stored for real
+#: (``test_every_route_answers_or_refuses_a_stored_retention_metric``,
 #: ``test_every_route_answers_or_refuses_a_stored_ratio_metric``,
+#: ``test_every_route_answers_or_refuses_a_stored_funnel_metric``,
 #: ``test_every_route_answers_a_lost_definition_with_its_reason``).
-REFUSED = ("funnel", "mystery")
+REFUSED = ("mystery",)
 #: The routes that answer every metric of an experiment in one document: a
 #: metric they cannot analyse answers its own entry, the rest are answered
 #: (#2599, per metric). Every other route answers for one metric, or compares
@@ -715,6 +717,99 @@ def test_every_route_answers_or_refuses_a_stored_ratio_metric(
     (answered,) = got["metrics"]
     assert (answered["event_name"], answered["metric_type"]) == ("purchase", "ratio")
     assert answered["definition"] == RATIO_DEFINITION
+
+
+#: A funnel on the dataset's purchases (#2599), and who did its second step
+#: a minute after buying: (arm, user index).
+FUNNEL_DEFINITION = {"steps": ["purchase", "review"]}
+REVIEWS = [("control", 0), ("treatment", 0), ("treatment", 1)]
+#: Each arm's users per step.
+REACHED = {"control": [2, 1], "treatment": [3, 2]}
+
+
+@pytest.mark.regression
+def test_every_route_answers_or_refuses_a_stored_funnel_metric(
+    admin_client, db_session, conversion_world, accessor_raises, caplog
+):
+    """A funnel stored as this version stores one (a conversion with its kind,
+    its steps in its definition, the placeholder from its own id): the
+    results and their MCP route answer each step over every assigned user;
+    the export lists its rows with its last step's rate; every other route
+    refuses it with ``metric_kind_not_analysed``, the interaction pair with
+    ``not_a_proportion_metric``, the guardrail pass with ``check_failed`` and
+    the live stream with its error snapshot. Never a 500, and never the
+    accessor's raise."""
+    exp, pair, segment_id = conversion_world
+    metric = exp.metric_definitions[0]
+    metric.kind, metric.definition = "funnel", FUNNEL_DEFINITION
+    metric.event_name = md.placeholder(metric.id)
+    # A step counts from the assignment on: the world's purchases are an
+    # hour old.
+    db_session.query(Assignment).filter(Assignment.experiment_id == exp.id).update(
+        {Assignment.created_at: datetime.now(timezone.utc) - timedelta(hours=2)},
+        synchronize_session=False,
+    )
+    variants = {v.name: v.id for v in exp.variants}
+    bought = db_session.query(Event).filter(Event.experiment_id == exp.id).all()
+    users = {(e.variant_id, e.user_id[-1]): e.user_id for e in bought}
+    db_session.add_all(
+        Event(
+            event_type="review",
+            event_name="review",
+            user_id=users[(variants[arm], str(i))],
+            experiment_id=exp.id,
+            variant_id=variants[arm],
+            created_at=datetime.now(timezone.utc).isoformat(),
+        )
+        for arm, i in REVIEWS
+    )
+    db_session.commit()
+    computes = (
+        "results",
+        "experiment results (MCP)",
+        "export variants",
+        "export report",
+    )
+    _every_route_refuses(
+        admin_client,
+        exp,
+        pair,
+        segment_id,
+        "metric_kind_not_analysed",
+        computes=computes,
+    )
+    for route in ("results", "experiment results (MCP)"):
+        path, params = _routes(exp, pair, segment_id)[route]
+        (entry,) = admin_client.get(path, params=params).json()["metrics"]
+        assert (entry["metric_type"], entry["analysis"]) == ("funnel", "funnel")
+        for index, step in enumerate(entry["funnel_steps"]):
+            assert step["event_name"] == FUNNEL_DEFINITION["steps"][index]
+            for variant in step["variants"]:
+                assert variant["sample_size"] == USERS, variant
+                assert (
+                    variant["conversions"] == (REACHED[variant["variant_name"]][index])
+                ), (route, variant)
+        for variant in entry["variants"]:
+            last = REACHED[variant["variant_name"]][-1]
+            assert variant["mean"] == pytest.approx(last / USERS, rel=1e-12)
+    path, params = _routes(exp, pair, segment_id)["export report"]
+    control = _control(admin_client.get(path, params=params).json()["variants"])
+    assert control["conversion_rate"] == pytest.approx(1 / USERS, rel=1e-12)
+
+    caplog.clear()
+    experiment_guardrails.run_guardrail_pass(db_session, datetime.now(timezone.utc))
+    row = db_session.query(Guardrail).filter(Guardrail.metric_id == metric.id).one()
+    db_session.refresh(row)
+    assert (row.state, row.reason) == (NOT_MEASURED, CHECK_FAILED)
+    assert f"{row.id} could not be checked (MetricKindRefused)" in caplog.text
+    service = ResultsStreamingService(lambda: _SharedSession(db_session))
+    live = asyncio.run(service.get_live_snapshot(str(exp.id)))
+    assert live["status"] == "error", live
+    assert accessor_raises == []
+    got = admin_client.get(f"/api/v1/experiments/{exp.id}").json()
+    (answered,) = got["metrics"]
+    assert (answered["event_name"], answered["metric_type"]) == ("purchase", "funnel")
+    assert answered["definition"] == FUNNEL_DEFINITION
 
 
 @pytest.mark.regression

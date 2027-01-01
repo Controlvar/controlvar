@@ -13,7 +13,7 @@ answers one of five kinds, each a disjoint set of type names
   ``metric_type`` label and its ``kind`` (``metric_definition``), and its
   kind is what it is analysed as: a retention metric is stored as a
   conversion with ``kind`` ``retention``, a ratio as a count with ``kind``
-  ``ratio`` (#2599).
+  ``ratio``, a funnel as a conversion with ``kind`` ``funnel`` (#2599).
 
 A metric with no type, and no metric at all, is the legacy conversion events
 (``event_matching``): a proportion. Anything else is refused by default:
@@ -23,14 +23,14 @@ is a metric whose definition an earlier release lost
 
 The results (``AnalysisService.get_experiment_results``, behind ``/results``,
 the export and the report) answer per metric: ``results_kind`` admits a
-proportion, a mean, a retention metric and a ratio, and a metric it refuses
-answers in its own entry with the refusal's reason while every other metric
-is answered. The sequential and Bayesian views read a ratio lead with its
+proportion, a mean, a retention metric, a ratio and a funnel, and a metric it
+refuses answers in its own entry with the refusal's reason while every other
+metric is answered. The sequential and Bayesian views read a ratio lead with its
 own statistics (``ratio_analysis``). Every other view answers for the lead
 metric or compares a mean or a proportion, and refuses with a 422. The
-decision criteria are read with ``analysed_as_share``: a retention lead is a
-share of users, as a conversion lead is; a ratio lead is not, as a mean's is
-not.
+decision criteria are read with ``analysed_as_share``: a retention or a funnel
+lead is a share of users, as a conversion lead is; a ratio lead is not, as a
+mean's is not.
 
 Every site that compares a mean or a proportion asks ``analysed_as_mean``,
 which answers True or False for those two kinds and raises
@@ -101,11 +101,11 @@ MULTI_EVENT_KINDS: Tuple[str, ...] = (RATIO, FUNNEL)
 STORED_KINDS: Tuple[str, ...] = (RATIO, FUNNEL, RETENTION)
 
 #: The kinds the results compute (``results_kind``).
-RESULTS_KINDS: Tuple[str, ...] = (PROPORTION, MEAN, RETENTION, RATIO)
+RESULTS_KINDS: Tuple[str, ...] = (PROPORTION, MEAN, RETENTION, RATIO, FUNNEL)
 
 #: The kinds whose decision criteria are a share of users
 #: (``analysed_as_share``): an absolute target is at most 1.
-SHARE_KINDS: Tuple[str, ...] = (PROPORTION, RETENTION)
+SHARE_KINDS: Tuple[str, ...] = (PROPORTION, RETENTION, FUNNEL)
 #: The kinds whose decision criteria are in their own unit, not a share: an
 #: absolute target is at most ``decision.MAX_ABSOLUTE_TARGET``.
 UNIT_KINDS: Tuple[str, ...] = (MEAN, RATIO)
@@ -285,9 +285,9 @@ def known_kind(metric: Any) -> Optional[str]:
 def results_kind(metric: Any) -> str:
     """How the results compute ``metric``: ``PROPORTION``, ``MEAN``,
     ``RETENTION`` (a share of users, counted inside a window that starts
-    after a delay, among the users whose window has closed) or ``RATIO``
+    after a delay, among the users whose window has closed), ``RATIO``
     (the total of the numerator over the total of the denominator, per
-    arm).
+    arm) or ``FUNNEL`` (the share of users who did each step in order).
 
     Raises:
         MetricKindRefused: any other kind, a type in no kind, or a lost
@@ -301,8 +301,8 @@ def results_kind(metric: Any) -> str:
 
 def analysed_as_share(metric: Any) -> bool:
     """Whether decision criteria read with ``metric`` as the lead are a share
-    of users (True: a proportion or a retention metric, whose absolute target
-    is at most 1) or in the lead's own unit (False: a mean, or a ratio,
+    of users (True: a proportion, a retention metric or a funnel, whose
+    absolute target is at most 1) or in the lead's own unit (False: a mean, or a ratio,
     #2599; also False for no metric, which has no such bound to read).
 
     Raises:

@@ -109,6 +109,12 @@ RATIO = {
         "denominator": {"event_name": "visit", "value": "count"},
     },
 }
+#: A funnel (#2599): a visit, then a signup.
+FUNNEL = {
+    "event_name": "visit",
+    "metric_type": "funnel",
+    "definition": {"steps": ["visit", "signup"]},
+}
 
 
 def _body(*metrics, **fields) -> Dict[str, Any]:
@@ -168,6 +174,8 @@ def test_each_public_type_is_stored_by_the_one_mapping(
         if public == "retention"
         else dict(RATIO)
         if public == "ratio"
+        else dict(FUNNEL)
+        if public == "funnel"
         else {"metric_type": public}
     )
     created = _create(admin_client, made, _metric("Metric", is_primary=True, **fields))
@@ -543,9 +551,8 @@ def test_a_draft_put_answers_422_for_a_lead_the_criteria_cannot_read(
 ):
     """A draft's PUT judges the stored decision criteria with the lead it
     would leave (``_criteria_problem``, inside ``_apply_experiment_update``):
-    a lead the classification is made to refuse (as it refuses a kind the
-    results do not decide from, a funnel today) is refused with the criteria's own
-    422 at ``decision_criteria``, never a 500, and nothing is written. The
+    a lead the classification is made to refuse (as it refuses a kind of a
+    later version) is refused with the criteria's own 422 at ``decision_criteria``, never a 500, and nothing is written. The
     visual editor's save is
     ``test_editor_save_criteria_lead.py``."""
     from backend.app.api.v1.endpoints import experiments as route
@@ -559,7 +566,7 @@ def test_a_draft_put_answers_422_for_a_lead_the_criteria_cannot_read(
     )
 
     def refuse(lead):
-        raise MetricKindRefused("funnel")
+        raise MetricKindRefused("mystery")
 
     monkeypatch.setattr(route, "analysed_as_share", refuse)
     problem = route._criteria_problem(

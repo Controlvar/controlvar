@@ -91,6 +91,10 @@ export function plannedMeanLabel(metricType: string | undefined): string | null 
   return metricType !== undefined && MEAN_METRIC_TYPES.has(metricType) ? meanLabelForType(metricType) : null;
 }
 
+/** What the estimate leaves out for a funnel under a correction: the results correct its steps together. */
+export const FUNNEL_STEPS_NOT_PLANNED =
+  "It does not allow for the correction across the funnel's steps, so a funnel can need more users than shown.";
+
 const pct = (fraction: number) => `${Math.round(fraction * 1000) / 10}%`;
 /** A per-comparison level as the results page's Sample Size tab prints it (its `pct(value, 3)`): 2.5%, 1.667%. */
 const pct3 = (fraction: number) => `${Number((fraction * 100).toFixed(3))}%`;
@@ -249,14 +253,27 @@ export function SampleSizeEstimate({
   // the answer shown; the live inputs decide only `stale` and the uneven split.
   const answeredVariants = estimate ? answeredVariantCount(estimate) : 0;
   const applied: CorrectionMethod = estimate ? appliedCorrection(estimate) : 'none';
+  /** A funnel (#2599): the results page plans no sample for one, so the text says what this one plans. */
+  const funnel = primaryMetricType === 'funnel';
 
   return (
     <div className="space-y-5" data-testid="sample-size-estimate">
       <p className="text-sm text-slate-600" data-testid="estimate-intro">
-        The minimum detectable effect you enter is saved with the experiment, and its results page plans
-        the sample for it. The rest of this estimate is a guide and is not saved: the results page plans
-        from the control variant&apos;s own{' '}
-        {meanLabel === null ? 'conversion rate' : `${meanLabel} and its standard deviation`}, at 80% power.
+        {funnel ? (
+          <>
+            The minimum detectable effect you enter is saved with the experiment. The rest of this estimate
+            is a guide, for the share of users who reach the last step, and is not saved: the results page
+            plans no sample for a funnel metric for now. It is at 80% power.
+            {correctionMethod !== 'none' && ` ${FUNNEL_STEPS_NOT_PLANNED}`}
+          </>
+        ) : (
+          <>
+            The minimum detectable effect you enter is saved with the experiment, and its results page plans
+            the sample for it. The rest of this estimate is a guide and is not saved: the results page plans
+            from the control variant&apos;s own{' '}
+            {meanLabel === null ? 'conversion rate' : `${meanLabel} and its standard deviation`}, at 80% power.
+          </>
+        )}{' '}
         This estimate plans at {pct(estimateSignificance(confidenceLevel))} significance, from the
         confidence level above, before any correction.
       </p>
@@ -269,7 +286,7 @@ export function SampleSizeEstimate({
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="estimate-baseline" className="block text-sm font-medium text-slate-700 mb-1">
-            Baseline conversion rate (%)
+            {funnel ? 'Baseline share reaching the last step (%)' : 'Baseline conversion rate (%)'}
           </label>
           <input
             id="estimate-baseline"
@@ -285,7 +302,7 @@ export function SampleSizeEstimate({
             data-testid="estimate-baseline"
           />
           <p id="estimate-baseline-help" className="text-xs text-slate-600 mt-1">
-            The share of users who convert today.
+            {funnel ? 'The share of users who reach the last step today.' : 'The share of users who convert today.'}
           </p>
         </div>
 

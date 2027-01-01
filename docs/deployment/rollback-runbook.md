@@ -697,8 +697,8 @@ their checks: every metric's and library metric's kind, definition, delay and
 lookback. Every experiment, metric and library metric stays. It does not
 refuse, and nothing restores them: an upgrade afterwards adds every column
 empty. The release that adds them writes none of them. From 0.54.0 they hold
-each metric's delay, lookback and retention, and the event of a metric with
-one of those, whose own `event_name` is then a reserved placeholder: the
+each metric's delay, lookback and retention, a ratio's or a funnel's
+definition, and the event of a metric with one of those, whose own `event_name` is then a reserved placeholder: the
 downgrade loses them. For metrics set up in 0.54.0, an older release shows
 them as zero, never an error, and its `recommendation` never says to ship or
 keep from them. If Bayesian analysis is on, that release's Bayesian

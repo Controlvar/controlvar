@@ -258,7 +258,7 @@ describe('the field names are the API’s', () => {
 
   it('MetricResult.analysis is one of the values the dashboard reads, or shows read-only', () => {
     const analysis = schemas.MetricResult.properties.analysis;
-    const values: MetricAnalysis[] = ['proportion', 'mean'];
+    const values: Array<MetricAnalysis | 'funnel'> = ['proportion', 'mean', 'funnel'];
     expect([...analysis.enum].sort()).toEqual([...values, ...READ_ONLY_ANALYSES].sort());
     for (const value of READ_ONLY_ANALYSES) {
       expect(isKnownAnalysis({ analysis: value } as unknown as MetricResult)).toBe(false);

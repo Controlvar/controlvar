@@ -6,6 +6,15 @@ import {
   LibraryMetricField,
 } from '@/services/metricLibrary';
 import { MetricType, METRIC_TYPE_LABELS } from '@/types/experiments';
+import {
+  carriesSteps,
+  definitionOf,
+  FUNNEL_NOT_SAVED,
+  funnelSteps,
+  stepsLine,
+  stepsProblem,
+  stepsShown,
+} from '@/utils/funnel';
 import { UNREACHABLE } from '@/components/experiments/ExperimentManageSection';
 import { MetricFormData } from '@/components/experiments/new/formState';
 import {
@@ -141,6 +150,7 @@ export function restoreConfirm(name: string): string {
 export const MEASURING_FIELDS: LibraryMetricField[] = [
   'event_name',
   'metric_type',
+  'definition',
   'lower_is_better',
   'conversion_window_hours',
 ];
@@ -150,6 +160,7 @@ const FIELD_WORDS: Record<LibraryMetricField, string> = {
   description: 'description',
   event_name: 'event name',
   metric_type: 'type',
+  definition: 'definition',
   lower_is_better: 'lower is better',
   conversion_window_hours: 'conversion window',
 };
@@ -172,6 +183,12 @@ export function valueWords(field: LibraryMetricField, value: unknown): string {
       return value === true ? 'yes' : 'no';
     case 'conversion_window_hours':
       return typeof value === 'number' ? windowText(value) : 'none';
+    case 'definition': {
+      const steps = funnelSteps(value);
+      if (steps) return stepsLine(steps);
+      // A ratio's, which this dashboard does not show: that there is one, never its parts.
+      return value === null || value === undefined ? 'none' : 'set through the API';
+    }
     default:
       return value === null || value === undefined || value === '' ? 'none' : String(value);
   }
@@ -184,14 +201,17 @@ export function libraryWindowHelp(hours: number): string {
 
 /**
  * What a row of the editor changed since it was picked, as the field words, in
- * the editor's order: the four measuring fields (a rename adds nothing). A
- * window that cannot be read as hours is a change.
+ * the editor's order: the four measuring fields (a rename adds nothing), a
+ * funnel's steps in place of its event name. A window that cannot be read as
+ * hours is a change.
  */
 export function changedHere(row: MetricFormData): string[] {
   const picked = row.fromLibrary;
   if (!picked) return [];
   const changed: string[] = [];
-  if (row.event_name.trim() !== picked.event_name.trim()) changed.push(FIELD_WORDS.event_name);
+  if (row.metric_type === 'funnel' && picked.metric_type === 'funnel') {
+    if (!carriesSteps(definitionOf(stepsShown(row.steps, row.event_name)), picked.definition)) changed.push('steps');
+  } else if (row.event_name.trim() !== picked.event_name.trim()) changed.push(FIELD_WORDS.event_name);
   if (row.metric_type !== picked.metric_type) changed.push(FIELD_WORDS.metric_type);
   if ((row.lower_is_better === true) !== picked.lower_is_better) changed.push(FIELD_WORDS.lower_is_better);
   const typed = parseWindowHours(row.conversion_window_text);
@@ -220,6 +240,8 @@ export interface LibraryDraft {
   lower_is_better: boolean;
   /** The window as typed: blank is none. */
   window: string;
+  /** A funnel's steps as typed (beta, #2599); absent until some are. Read only while the type is funnel. */
+  steps?: string[];
 }
 
 export const NEW_LIBRARY_DRAFT: LibraryDraft = {
@@ -232,7 +254,9 @@ export const NEW_LIBRARY_DRAFT: LibraryDraft = {
 };
 
 export function draftOf(metric: LibraryMetric): LibraryDraft {
+  const steps = funnelSteps(metric.definition);
   return {
+    ...(steps ? { steps } : {}),
     name: metric.name,
     description: metric.description ?? '',
     event_name: metric.event_name,
@@ -248,6 +272,7 @@ export const LIBRARY_FIELD_ORDER: LibraryMetricField[] = [
   'description',
   'event_name',
   'metric_type',
+  'definition',
   'lower_is_better',
   'conversion_window_hours',
 ];
@@ -267,10 +292,33 @@ export function draftProblems(draft: LibraryDraft): FieldProblems {
   else if (name.length > LIBRARY_NAME_MAX) found.name = LIBRARY_COPY.nameTooLong;
   // eslint-disable-next-line no-control-regex
   else if (/[<>&\u0000-\u001f\u007f-\u009f]/.test(name)) found.name = LIBRARY_COPY.nameRefused;
-  if (draft.event_name.trim() === '') found.event_name = LIBRARY_COPY.eventRequired;
+  const funnel = funnelOf(draft);
+  if (funnel) {
+    // A funnel's event name is its first step's (#2599): the steps are what is checked.
+    const problem = stepsProblem(funnel.steps);
+    if (problem) found.definition = `${problem.message.charAt(0).toUpperCase()}${problem.message.slice(1)}`;
+  } else if (draft.event_name.trim() === '') found.event_name = LIBRARY_COPY.eventRequired;
   else if (draft.event_name.trim().length > LIBRARY_EVENT_MAX) found.event_name = LIBRARY_COPY.eventTooLong;
   if (!parseWindowHours(draft.window).ok) found.conversion_window_hours = LIBRARY_COPY.windowInvalid;
   return found;
+}
+
+/** The definition a draft of a funnel sends (#2599), or null for any other type. */
+function funnelOf(draft: LibraryDraft): { steps: string[] } | null {
+  return draft.metric_type === 'funnel' ? definitionOf(stepsShown(draft.steps, draft.event_name)) : null;
+}
+
+/** The step a refused draft's `definition` problem is about, from 0. */
+export function problemStep(draft: LibraryDraft): number {
+  return stepsProblem(funnelOf(draft)?.steps ?? [])?.step ?? 0;
+}
+
+/**
+ * The echo check of a funnel's steps (#2599): the sentence to show when the
+ * answer does not carry the steps sent, or null.
+ */
+export function stepsNotSaved(sent: { definition?: { steps: string[] } }, answered: LibraryMetric): string | null {
+  return sent.definition && !carriesSteps(sent.definition, answered.definition) ? FUNNEL_NOT_SAVED : null;
 }
 
 /** The first refused field, in the form's order. */
@@ -287,6 +335,11 @@ export function createBody(draft: LibraryDraft): LibraryMetricCreate {
     lower_is_better: draft.lower_is_better,
   };
   if (draft.description !== '') body.description = draft.description;
+  const funnel = funnelOf(draft);
+  if (funnel) {
+    body.definition = funnel;
+    body.event_name = funnel.steps[0];
+  }
   const typed = parseWindowHours(draft.window);
   if (typed.ok && typed.hours !== null) body.conversion_window_hours = typed.hours;
   return body;
@@ -298,7 +351,10 @@ export function changesBody(metric: LibraryMetric, draft: LibraryDraft): Library
   if (draft.name.trim() !== metric.name) changes.name = draft.name.trim();
   if (draft.description !== (metric.description ?? ''))
     changes.description = draft.description === '' ? null : draft.description;
-  if (draft.event_name.trim() !== metric.event_name) changes.event_name = draft.event_name.trim();
+  const funnel = funnelOf(draft);
+  const eventName = funnel ? funnel.steps[0] : draft.event_name.trim();
+  if (eventName !== metric.event_name) changes.event_name = eventName;
+  if (funnel && !carriesSteps(funnel, metric.definition)) changes.definition = funnel;
   if (draft.metric_type !== metric.metric_type) changes.metric_type = draft.metric_type;
   if (draft.lower_is_better !== metric.lower_is_better) changes.lower_is_better = draft.lower_is_better;
   const typed = parseWindowHours(draft.window);
@@ -372,7 +428,8 @@ export function fieldRefusals(err: unknown): FieldProblems {
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
     const loc = Array.isArray(rec.loc) ? rec.loc : [];
-    const field = loc[loc.length - 1];
+    // A step's refusal names the step inside the definition (#2599).
+    const field = loc.includes('definition') ? 'definition' : loc[loc.length - 1];
     if (typeof field !== 'string' || !LIBRARY_FIELD_ORDER.includes(field as LibraryMetricField)) continue;
     const key = field as LibraryMetricField;
     if (found[key] === undefined && typeof rec.msg === 'string' && rec.msg !== '') found[key] = rec.msg;

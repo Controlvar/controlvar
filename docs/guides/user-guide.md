@@ -80,9 +80,14 @@ Then choose what to measure. Mark one metric as the **primary metric** (the one 
 on); any others are tracked alongside it.
 
 A conversion metric's results report the share of users who sent the metric's event; a revenue,
-count, duration or custom metric's report its mean per assigned user.
+count, duration or custom metric's report its mean per assigned user. A **Funnel (beta)** metric's
+report the share of assigned users who did each of its steps in order.
 
 The metric's **event name** must match exactly what your engineers track in code (e.g., `checkout_complete`).
+
+For a funnel, type an event name for each step in its place, 2 to 6 of them, in order: **+ Add step**
+adds one. A funnel takes no guardrail, and cannot be a bandit's primary metric. The dashboard also
+refuses a funnel as the primary metric with sequential testing on.
 
 Each metric has an optional **Conversion window in hours (beta, optional)**. Blank sends none; a
 whole number from 1 to 8,760 is sent as the metric's `conversion_window_hours`, and the help under
@@ -149,11 +154,12 @@ cannot be changed after it starts:
 - **Confidence level**: 90%, 95% (recommended) or 99%. At 95%, a variant is significant when
   its p-value is below 0.05.
 - **Correction for several variants**: Benjamini-Hochberg (recommended), Bonferroni (stricter)
-  or None. It only matters with three or more variants: each extra variant is another chance
-  for one to look like a winner by luck. Benjamini-Hochberg keeps the share of false winners
+  or None. It only matters with three or more variants, or for a funnel metric, whose steps
+  are corrected together: each extra variant or step is another chance for one to look like a
+  winner by luck. Benjamini-Hochberg keeps the share of false winners
   among the variants called significant at about 5% (at 95% confidence); Bonferroni keeps the
   chance of even one false winner at 5% and needs more users. The correction applies to the
-  variants of each metric, not across metrics.
+  variants of each metric (and the steps of a funnel), not across metrics.
 
 Below them, **Also analyse the primary metric with Bayesian statistics** is off by default. Turned
 on, the results also carry a Bayesian analysis of the primary metric (the probability that each
@@ -199,7 +205,8 @@ that level ÷ (variants − 1): with three variants the example needs 56,961 use
 With None, each comparison is planned at the full level, the same as the results.
 Benjamini-Hochberg is planned at the same level as Bonferroni and gives the same estimate.
 That is cautious: Benjamini-Hochberg finds every winner Bonferroni finds, so it may need fewer
-users.
+users. For a funnel primary metric with a correction, the estimate does not allow for the
+correction across the funnel's steps, so a funnel can need more users than shown.
 
 **Step 5: Review and create**
 
@@ -250,7 +257,7 @@ curl -s -X PUT "localhost:8000/api/v1/experiments/$EXPERIMENT_ID/schedule" \
 
 The metric library holds metrics you define once and pick when you create an experiment. **Experiments → Metric library** lists them, each with the number of experiments that use it.
 
-**New library metric** asks for a name, an optional description, the event name, the type, whether lower is better, and an optional conversion window. In the metrics step of guided setup, in the single-page form, and in a draft's **Edit variants and metrics**, **Add a metric from the library** loads the library when you press it and adds the metric you choose as a new row. Picking copies it: the row holds the library metric's fields and a link to it, and every field stays editable. The row says **From the library** and, once you change its event name, type, direction or window, **Changed here**. A library metric with the same name as one of the experiment's metrics is shown as "(already added)". A rollout schedule's guardrail can be filled from the library too: see [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard).
+**New library metric** asks for a name, an optional description, the event name (for a funnel, its steps), the type, whether lower is better, and an optional conversion window. In the metrics step of guided setup, in the single-page form, and in a draft's **Edit variants and metrics**, **Add a metric from the library** loads the library when you press it and adds the metric you choose as a new row. Picking copies it: the row holds the library metric's fields and a link to it, and every field stays editable. The row says **From the library** and, once you change its event name, steps, type, direction or window, **Changed here**. A library metric with the same name as one of the experiment's metrics is shown as "(already added)". A rollout schedule's guardrail can be filled from the library too: see [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard).
 
 Changing or archiving a library metric changes no experiment that uses it. A draft that wants the new version removes the metric and picks it again; a started experiment keeps what it has. The experiment's page names the library metric each linked metric came from, and says which of its event name, type, direction and window now differ, with both values.
 
@@ -381,13 +388,14 @@ Shows at a glance:
   same warning as on a leading variant follows the lines.
 - **Analysis**: the confidence level and correction the results use, which are the
   experiment's own settings. For example "95% confidence · Benjamini-Hochberg correction for
-  the 2 comparisons with the control on each metric", or, with one treatment, "one comparison
+  the 2 comparisons with the control on each metric" ("up to 3" when the metrics differ, as a
+  funnel beside a conversion metric does), or, with one treatment and no funnel, "one comparison
   with the control on each metric, so no correction is needed". When the experiment stores the
   method `winsorization` and its primary metric is a revenue, count, duration or custom metric,
   the line ends with how the primary metric's totals were capped, for example "· each user's
   total capped at 52.40 (95th percentile, winsorization)", or that they were not.
 
-To see the uncorrected numbers for an experiment with several variants and a correction, ask
+To see the uncorrected numbers for an experiment with a correction, ask
 the API with `?correction_method=none` (`GET /api/v1/results/{experiment_id}`).
 
 #### Sample Ratio Check
@@ -547,7 +555,7 @@ For each metric and variant pair:
 | **Interval (95%)** | This variant's own rate or average with its confidence interval, headed with the experiment's confidence level (Interval (99%) at 99%). A variant with fewer than 2 users reads Not enough data yet. When every user of a variant has the same value, for example none converted, it reads No interval: all 200 users have the same value (with its own user count), because the interval is built from how much users differ, and they do not. The interval of the change is in the Change column. |
 | **Change** | Relative change vs. control (e.g., +12.3%). A significant change also says *better* or *worse* in the metric's direction, so a fall is better when lower is better. A treatment's Change cell shows the change from the control, its confidence interval, and the difference with its interval. For a metric whose control's average is too uncertain around 0 to bound the relative change, the cell says so in place of the interval. For a conversion metric the difference is in percentage points; for a revenue, count, duration or custom metric it is the difference per user with its confidence interval, e.g. +1.19 per user (95% CI −0.47 to +2.84). Every interval on a row is marked *unadjusted* when the p-value beside it is adjusted |
 | **Impact** | The difference times the treatment's own assigned users (converting users, events, or the total of the values sent), with its interval. It is not projected beyond those users and has no currency or unit. |
-| **p-value** | Probability the difference is due to chance (lower = more confident). Headed **Adjusted p-value** when a correction applies and a metric has two or more treatments with a p-value: the p-value after the experiment's correction, with the unadjusted value beneath it. A footnote under the table names the correction. |
+| **p-value** | Probability the difference is due to chance (lower = more confident). Headed **Adjusted p-value** when a correction applies and a metric has two or more treatments with a p-value, or is a funnel: the p-value after the experiment's correction, with the unadjusted value beneath it. A footnote under the table names the correction. |
 | **Significance** | (adjusted) p-value < (1 - confidence level), e.g., < 0.05 for 95% confidence |
 
 The table shows the effect size and the interval that `GET /api/v1/results/{experiment_id}`
@@ -560,6 +568,21 @@ large) and `confidence_interval`.
 
 The words *better* and *worse* in the cell say the same as the colour, so colour is never the
 only signal.
+
+A funnel metric's row shows its last step, and the rows under it every step in order, whatever the
+table is sorted by. Each step is the share of all the variant's assigned users who reached it,
+compared with the control's. Under it, in grey, is the share *of the previous step*, with no p-value
+and no colour: it is not a randomised comparison, because the variant also changes who does the
+step before. For example, with 1,000 users in each variant:
+
+| Step | Control | Treatment |
+|---|---|---|
+| 1. `view_item` | 500 users, 50.0% | 500 users, 50.0% |
+| 2. `add_to_cart` | 150 users, 15.0% (30% of the previous step) | 200 users, 20.0% (40% of the previous step) |
+| 3. `purchase` | 75 users, 7.5% (50% of the previous step) | 90 users, 9.0% (45% of the previous step) |
+
+More of the treatment's users buy, 9.0% against 7.5%, although a smaller share of those who added to
+the cart does. With a correction, the p-values of every step and every variant are adjusted together.
 
 Under the table, a revenue, count, duration or custom metric has a footnote saying what its value
 per user is. If users sent a revenue, duration or custom metric's event but every user's total

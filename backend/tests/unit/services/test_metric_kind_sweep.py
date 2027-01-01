@@ -25,9 +25,10 @@ For each site:
   ``MetricKindRefused`` (or get the site's own refusal, where it has one),
   before any of their events is read: never the proportion branch, never the
   mean branch, never the accessor (``analysis_event_name``) for them. The
-  results compute a retention metric (as a share of users), and the decision
-  criteria read one as a share; both answer every other refused metric in
-  its own entry or with their own reason. A ratio (#2599, stored with its
+  results compute a retention metric (as a share of users) and a funnel
+  (#2599, stored with its steps in its definition, in its own branch), and
+  the decision criteria read either as a share; both answer every other
+  refused metric in its own entry or with their own reason. A ratio (#2599, stored with its
   two sides in its definition) reaches its own branch where a view reads
   one: the results, the Bayesian and the sequential views; the decision
   criteria read a ratio lead in its own unit, as a mean's; every other site
@@ -107,6 +108,8 @@ RATIO_DEFINITION = {
     "numerator": {"event_name": "ratio_event", "value": "sum"},
     "denominator": {"event_name": "order", "value": "count"},
 }
+#: A funnel's, its first step the event its public answer names (#2599).
+FUNNEL_DEFINITION = {"steps": ["funnel_event", "add_to_cart", "purchase"]}
 
 
 class Reached(BaseException):
@@ -152,6 +155,8 @@ def _metric(kind: str, shape: str = "name", **fields: Any) -> SimpleNamespace:
     if kind == "ratio":
         # As a ratio is stored (#2599): its two sides in its definition.
         values["definition"] = RATIO_DEFINITION
+    if kind == "funnel":
+        values["definition"] = FUNNEL_DEFINITION
     if kind in ("delayed", "lost"):
         values["event_name"] = placeholder(metric_id)
     if kind == "delayed":
@@ -252,6 +257,7 @@ def results_service(metric, monkeypatch) -> str:
     monkeypatch.setattr(analysis, "binomial_metric_result", _reach("proportion"))
     monkeypatch.setattr(service, "_per_user_mean_result", _reach("mean"))
     monkeypatch.setattr(analysis, "ratio_metric_result", _reach("ratio"))
+    monkeypatch.setattr(analysis, "funnel_metric_result", _reach("funnel"))
     at = datetime.now(timezone.utc)
     plan = service._results_plan(metric, at)
     entry = service._metric_result(
@@ -657,20 +663,28 @@ def visual_goal(metric, monkeypatch) -> str:
 #: the proportion branch, a mean the mean branch, every other kind is
 #: refused): "refused" is MetricKindRefused, "reason" the site's own refusal.
 SITES: Dict[str, Any] = {
-    # The results compute a retention metric as a share of users and a ratio
-    # as its ratio of totals (#2599); every other refused metric answers its
-    # own entry (per metric, #2599).
-    "results": (results_service, {"retention": "proportion", "ratio": "ratio"}),
-    # The decision criteria read a retention lead as a share of users, and a
-    # ratio lead in its own unit, as a mean's ("mean": not a share).
-    "decision lead": (decision_lead, {"retention": "proportion", "ratio": "mean"}),
+    # The results compute a retention metric as a share of users, a ratio as
+    # its ratio of totals and a funnel as each step's share (#2599); every
+    # other refused metric answers its own entry (per metric, #2599).
+    "results": (
+        results_service,
+        {"retention": "proportion", "ratio": "ratio", "funnel": "funnel"},
+    ),
+    # The decision criteria read a retention and a funnel lead as a share of
+    # users, and a ratio lead in its own unit, as a mean's ("mean": not a
+    # share).
+    "decision lead": (
+        decision_lead,
+        {"retention": "proportion", "ratio": "mean", "funnel": "proportion"},
+    ),
     # A create or a draft's PUT refuses the criteria with its own reason.
     "criteria lead": (
         criteria_lead,
         {
             "retention": "proportion",
             "ratio": "mean",
-            **dict.fromkeys(("funnel", "unknown", "lost"), "reason"),
+            "funnel": "proportion",
+            **dict.fromkeys(("unknown", "lost"), "reason"),
         },
     ),
     "daily": (daily_results, {}),

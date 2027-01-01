@@ -150,6 +150,9 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # of each outcome in every variant; nothing pinned here moves, so
     # 1.28.0's entries.
     "1.29.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.30.0 (#2599): funnel metrics; a metric that is not a funnel is analysed
+    # as before, and no entry here moves, so 1.29.0's entries.
+    "1.30.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 

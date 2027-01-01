@@ -327,8 +327,8 @@ class ExportService:
         computed (it has no control variant, for example) keeps its variant
         rows with the result columns empty.  ``conversion_rate`` is empty too
         when the primary metric is analysed as a mean (a revenue, count,
-        duration or custom metric): its ``mean`` is a value per user, not a
-        rate.
+        duration or custom metric) or a ratio: its ``mean`` is not a share of
+        users.
         """
         self._prefetch_results(experiments)
         rows: List[VariantExportRow] = []
@@ -339,7 +339,11 @@ class ExportService:
                 if primary
                 else {}
             )
-            is_rate = (primary or {}).get("analysis", "proportion") == "proportion"
+            # A share of users: a conversion, retention or a funnel's last step.
+            is_rate = (primary or {}).get("analysis", "proportion") in (
+                "proportion",
+                "funnel",
+            )
             # A primary metric the results could not analyse has no variants;
             # its rows say why rather than read as "no results yet" (#2599).
             reason = (primary or {}).get("unavailable_reason")

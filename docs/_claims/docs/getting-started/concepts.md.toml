@@ -365,6 +365,10 @@ by = [
 ]
 
 [[unit]]
+text = "Funnel (beta) | Did the user do 2 to 6 events, in order? | Viewed an item, added it to the cart, bought it"
+by = ["test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user"]
+
+[[unit]]
 text = "A conversion metric is analysed as the share of assigned users who sent its event."
 by = [
     "test:backend/tests/unit/services/test_revenue_per_user_routing.py::test_the_results_analyse_every_type_but_conversion_as_a_mean",
@@ -384,6 +388,13 @@ by = [
 [[unit]]
 text = "So a duration metric is time spent per assigned user, not the time one event takes."
 by = ["test:backend/tests/unit/services/test_value_metrics_per_user.py::test_duration_and_custom_match_scipy_on_the_per_user_values"]
+
+[[unit]]
+text = "A funnel metric is analysed as the share of assigned users who did each step in order, and its last step is the metric's result."
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_each_step_is_a_share_of_every_assigned_user",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user",
+]
 
 [[unit]]
 text = "See Limitations."

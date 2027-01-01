@@ -3,6 +3,7 @@ import { ApiError } from '@/services/api';
 import { ExperimentsService } from '@/services/experiments';
 import { Experiment, UNKNOWN_METRIC_SAVE_REFUSAL } from '@/types/experiments';
 import { MetricsEditor, metricFieldTestId } from './new/MetricsEditor';
+import { carriesFunnels, FUNNEL_NOT_SAVED } from '@/utils/funnel';
 import { VariantsEditor } from './new/VariantsEditor';
 import { BalanceUnavailable, BalanceWithinFields, splitProblemShown } from './new/BalanceWithinFields';
 import { BalanceIssue, balanceUnavailableLine, takeBalanceIssue } from './new/balanceWithin';
@@ -128,6 +129,13 @@ export function ExperimentDesignForm({ experiment, onSaved, onCancel, describeEr
     setSaving(true);
     try {
       const updated = await ExperimentsService.updateDesign(experiment.id, body);
+      // The echo check of a funnel's steps (#2599): said, never read as saved.
+      if (!carriesFunnels(body.metrics, updated.metrics)) {
+        setSaving(false);
+        setServerError(FUNNEL_NOT_SAVED);
+        setFocusSave(true);
+        return;
+      }
       onSaved(updated);
     } catch (err) {
       setSaving(false);

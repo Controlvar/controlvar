@@ -413,6 +413,47 @@ text = "The number is not the N-day conversion rate: a change that makes people 
 by = ["test:backend/tests/integration/api/test_metric_window_writes.py::test_a_change_that_makes_people_convert_later_can_show_the_opposite_sign"]
 
 [[unit]]
+text = "Funnel steps"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A funnel metric (beta, API endpoints) reads its steps' events in order, by each event's timestamp."
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_steps_count_in_order",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user",
+]
+
+[[unit]]
+text = "A user did the first step when they sent its event after they were assigned, and each later step when they sent its event at or after the event that did the step before."
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_steps_count_in_order",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user",
+]
+
+[[unit]]
+text = "A user who bought before they added to the cart did not do the purchase step, unless they bought again."
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_steps_count_in_order",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user",
+]
+
+[[unit]]
+text = "An event dated before the assignment does no step, even for a funnel with no conversion window."
+by = ["test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user"]
+
+[[unit]]
+text = "One event does one step: a funnel that names an event twice needs two of them."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_a_step_named_twice_needs_two_events"]
+
+[[unit]]
+text = "Events with the same timestamp do the steps in the funnel's order."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_events_of_one_instant_count_in_the_steps_order_however_they_are_read"]
+
+[[unit]]
+text = "A conversion window, a delay and a lookback apply to every step, each measured as for any other metric and never from the step before."
+by = ["test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_s_windows_apply_to_every_step"]
+
+[[unit]]
 text = "Counting stops when the experiment stops, whatever the window: an event received while the experiment is paused, completed or archived counts in no variant."
 by = [
     "test:backend/tests/integration/api/test_tracking_inactive_experiment_events.py::test_each_status_and_route_stores_the_variant_only_while_active",

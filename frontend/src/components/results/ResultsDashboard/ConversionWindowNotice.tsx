@@ -104,7 +104,11 @@ export function windowNotice(results: Timing, metric: MetricResult): string | nu
   if (!isKnownAnalysis(metric)) return null;
   const computed = computedAtText(results.computed_at);
   if (computed === null) return null;
-  const counted = analysedAsMean(metric) ? 'count as 0 until they send the event' : 'count as not converted until they convert';
+  const counted = analysedAsMean(metric)
+    ? 'count as 0 until they send the event'
+    : metric.analysis === 'funnel'
+      ? 'count at each step once they reach it'
+      : 'count as not converted until they convert';
   const inside = metric.variants
     .filter((v) => v.sample_size > 0)
     .map((v) => `${v.variant_name} ${share(v.open_window_users as number, v.sample_size)}`)

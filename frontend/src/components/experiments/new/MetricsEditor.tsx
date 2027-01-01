@@ -20,7 +20,9 @@ import {
   parseThreshold,
   settingFrom,
 } from '@/utils/guardrails';
-import { ExperimentFormAction, MetricField, MetricFormData } from './formState';
+import { ExperimentFormAction, FunnelStepField, MetricField, MetricFormData } from './formState';
+import { FunnelStepsFields } from '../FunnelStepsFields';
+import { FUNNEL_NO_GUARDRAIL, STEPS_LEGEND, stepsShown } from '@/utils/funnel';
 import { smallInputClass, wizardInputClass } from './fieldStyles';
 import { LibraryMetricPicker } from './LibraryMetricPicker';
 
@@ -44,11 +46,17 @@ export const METRIC_TYPE_HINTS: Record<MetricType, string> = {
     'Not the time one event takes, such as page load: a variant whose users send the event less ' +
     'often reads as less time.',
   custom: "Value per user: each user's event values added up, 0 for a user with none.",
+  funnel: 'The share of users who complete each step in order. Its value is the share who reach the last step.',
 };
+
+function isStepField(field: MetricField): field is FunnelStepField {
+  return field.startsWith('step_');
+}
 
 /** The test id (and so the element) of a metric row's field a refusal is about, to focus it. */
 export function metricFieldTestId(field: MetricField, index: number): string {
-  const ids: Record<MetricField, string> = {
+  if (isStepField(field)) return `metric-${index}-${field.replace('_', '-')}`;
+  const ids: Record<Exclude<MetricField, FunnelStepField>, string> = {
     name: 'metric-name',
     event_name: 'metric-event',
     metric_type: 'metric-type',
@@ -90,6 +98,13 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
   const windowId = (index: number) => `${hintBase}-metric-window-${index}`;
   const windowHelpId = (index: number) => `${hintBase}-metric-window-help-${index}`;
   const guardrailBase = (index: number) => `${hintBase}-metric-guardrail-${index}`;
+  // Why this metric can have no guardrail, or null: the experiment is a bandit, or the metric a funnel.
+  const noGuardrail = (metric: MetricFormData) =>
+    bandit ? BANDIT_NO_GUARDRAIL : metric.metric_type === 'funnel' ? FUNNEL_NO_GUARDRAIL : null;
+  const refusedStep = (index: number) =>
+    invalid !== null && invalidDescribedBy !== undefined && invalid.index === index && isStepField(invalid.field)
+      ? { step: Number(invalid.field.slice('step_'.length)), describedBy: invalidDescribedBy }
+      : null;
   const nameInputs = useRef<Record<number, HTMLInputElement | null>>({});
   // The row a pick just added: focus goes to its name once it is rendered.
   const [focusRow, setFocusRow] = useState<number | null>(null);
@@ -110,6 +125,7 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
         metric_type: metric.metric_type,
         lower_is_better: metric.lower_is_better,
         conversion_window_hours: metric.conversion_window_hours,
+        definition: metric.definition ?? null,
       },
     });
     setFocusRow(metrics.length);
@@ -202,7 +218,7 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                       .join(' ') || undefined
                   }
                 />
-                <input
+                {metric.metric_type !== 'funnel' && <input
                   type="text"
                   name={`metric_event_${index}`}
                   value={metric.event_name}
@@ -214,7 +230,7 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                   className={`flex-1 font-mono ${smallInputClass}`}
                   data-testid={`metric-event-${index}`}
                   {...marks(index, 'event_name')}
-                />
+                />}
                 <select
                   name={`metric_type_${index}`}
                   value={metric.metric_type}
@@ -222,7 +238,12 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                     dispatch({ type: 'changeMetric', index, field: 'metric_type', value: e.target.value })
                   }
                   aria-label={`Metric ${index + 1} type`}
-                  aria-describedby={METRIC_TYPE_HINTS[metric.metric_type] ? hintId(index) : undefined}
+                  aria-invalid={refused(index, 'metric_type') ? true : undefined}
+                  aria-describedby={
+                    [METRIC_TYPE_HINTS[metric.metric_type] ? hintId(index) : '', refused(index, 'metric_type') ? invalidDescribedBy : '']
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
                   className={smallInputClass}
                   data-testid={`metric-type-${index}`}
                 >
@@ -257,6 +278,17 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                   {METRIC_TYPE_HINTS[metric.metric_type]}
                 </p>
               )}
+              {metric.metric_type === 'funnel' && (
+                <FunnelStepsFields
+                  steps={stepsShown(metric.steps, metric.event_name)}
+                  onChange={(steps) => dispatch({ type: 'changeMetric', index, field: 'steps', value: steps })}
+                  legend={`Metric ${index + 1}: ${STEPS_LEGEND.toLowerCase()}`}
+                  idBase={`${hintBase}-metric-${index}`}
+                  testIdBase={`metric-${index}`}
+                  inputClass={wizardInputClass}
+                  invalid={refusedStep(index)}
+                />
+              )}
               <div className="flex flex-wrap gap-x-4 gap-y-1">
                 <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
                   <input
@@ -288,7 +320,7 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                   />
                   Lower is better (for example errors or uninstalls)
                 </label>
-                {(!bandit || metricGuardrailForm(metric).on) && (
+                {(noGuardrail(metric) === null || metricGuardrailForm(metric).on) && (
                   <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
                     <input
                       type="checkbox"
@@ -298,7 +330,7 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                         dispatch({ type: 'changeMetric', index, field: 'guardrail_on', value: e.target.checked })
                       }
                       aria-describedby={
-                        [refused(index, 'guardrail_on') ? invalidDescribedBy : '', bandit ? `${guardrailBase(index)}-bandit` : '']
+                        [refused(index, 'guardrail_on') ? invalidDescribedBy : '', noGuardrail(metric) ? `${guardrailBase(index)}-none` : '']
                           .filter(Boolean)
                           .join(' ') || undefined
                       }
@@ -308,17 +340,17 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                   </label>
                 )}
               </div>
-              {bandit && (
+              {noGuardrail(metric) !== null && (
                 <p
-                  id={`${guardrailBase(index)}-bandit`}
+                  id={`${guardrailBase(index)}-none`}
                   className="text-xs text-slate-600"
-                  data-testid={`metric-guardrail-bandit-${index}`}
+                  data-testid={bandit ? `metric-guardrail-bandit-${index}` : `metric-guardrail-none-${index}`}
                 >
-                  {BANDIT_NO_GUARDRAIL}
+                  {noGuardrail(metric)}
                 </p>
               )}
               {/* Revealed by the box, straight after it in the tab order. */}
-              {!bandit && metricGuardrailForm(metric).on && (
+              {noGuardrail(metric) === null && metricGuardrailForm(metric).on && (
                 <GuardrailFields
                   index={index}
                   metric={metric}

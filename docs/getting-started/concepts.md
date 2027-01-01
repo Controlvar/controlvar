@@ -99,8 +99,9 @@ A metric is the measurable outcome you use to evaluate whether a variant is bett
 | **Count** | How many times each user sends the event, as events per user | Articles read: one `article_read` event each |
 | **Duration** | Time each user spends, added up, as duration per user | Seconds watched sent as the `value` of `watch_session` |
 | **Custom** | A number each user's events add up to, as value per user | Points sent as the `value` of `points_earned` |
+| **Funnel** (beta) | Did the user do 2 to 6 events, in order? | Viewed an item, added it to the cart, bought it |
 
-A conversion metric is analysed as the share of assigned users who sent its event. A revenue, count, duration or custom metric is analysed as its mean per assigned user, compared with a permutation test of Welch's t: for a count metric each user's value is the number of the metric's events they sent, whatever their `value`; for a revenue, duration or custom metric it is the total of those events' `value`; a user with none counts as 0. So a duration metric is time spent per assigned user, not the time one event takes. See [Limitations](limitations.md).
+A conversion metric is analysed as the share of assigned users who sent its event. A revenue, count, duration or custom metric is analysed as its mean per assigned user, compared with a permutation test of Welch's t: for a count metric each user's value is the number of the metric's events they sent, whatever their `value`; for a revenue, duration or custom metric it is the total of those events' `value`; a user with none counts as 0. So a duration metric is time spent per assigned user, not the time one event takes. A funnel metric is analysed as the share of assigned users who did each step in order, and its last step is the metric's result. See [Limitations](limitations.md).
 
 ### Primary vs Secondary Metrics
 

@@ -161,6 +161,16 @@ describe('a primary metric with an analysis this dashboard does not know', () =>
     );
   });
 
+  it('a funnel (#2599) is known: its chart is headed as the share reaching the last step', async () => {
+    serve('funnel', 'funnel');
+    render(<ResultsDashboard experimentId="exp-1" />);
+    await screen.findByTestId('results-dashboard');
+    const heading = await screen.findByRole('heading', { name: /Order value/ });
+    expect(flat(heading)).toBe('Order value — share of users who reached the last step');
+    expect(screen.getByTestId('conversion-chart')).toBeInTheDocument();
+    expect(screen.queryByText(/Conversion Rates/)).toBeNull();
+  });
+
   it('control: a proportion analysis keeps its chart and heading', async () => {
     serve('conversion', 'proportion');
     render(<ResultsDashboard experimentId="exp-1" />);

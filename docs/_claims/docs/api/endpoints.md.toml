@@ -1324,8 +1324,12 @@ text = "?correction_method=none shows the uncorrected numbers."
 by = ["test:backend/tests/unit/api/test_results_stored_settings.py::test_a_request_naming_none_on_a_stored_bh_experiment_is_labelled_none"]
 
 [[unit]]
-text = "With one treatment the correction changes no decision: adjusted_p_value equals p_value, and is_significant, the winner and the summary are the same as with none."
+text = "With one treatment the correction changes no decision on a metric that is not a funnel: adjusted_p_value equals p_value, and is_significant, the winner and the summary are the same as with none."
 by = ["test:backend/tests/unit/services/test_results_correction_pins.py::test_with_one_valid_treatment_every_method_gives_the_same_output"]
+
+[[unit]]
+text = "A funnel metric's steps are corrected together, so it can change a decision on a funnel even with one treatment."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_the_correction_can_change_a_two_variant_funnel_s_decision"]
 
 [[unit]]
 text = "With two or more treatments it can: a treatment with p_value 0.035 has adjusted_p_value 0.071 under benjamini_hochberg when the other treatment's p-value is higher, and is not significant at 0.95."
@@ -1432,10 +1436,11 @@ text = "is_significant is decided by the test, not by an interval."
 by = ["test:backend/tests/unit/services/test_difference_intervals.py::test_the_proportion_interval_against_significance"]
 
 [[unit]]
-text = "With two or more treatments under a correction, an interval can exclude 0 on a treatment that is not significant."
+text = "With two or more treatments under a correction, or a funnel metric, an interval can exclude 0 on a treatment that is not significant."
 by = [
     "test:backend/tests/unit/services/test_difference_intervals.py::test_b5_an_adjusted_treatment_is_not_significant_although_its_interval_excludes_0",
     "test:backend/tests/unit/services/test_difference_intervals.py::test_the_mean_interval_against_significance",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_the_correction_can_change_a_two_variant_funnel_s_decision",
 ]
 
 [[unit]]
@@ -1592,6 +1597,87 @@ by = [
 ]
 
 [[unit]]
+text = "A funnel metric (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A metric with metric_type funnel is the share of a variant's assigned users who sent 2 to 6 events in order."
+by = [
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_stored_copied_and_answered_by_its_first_step",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user",
+]
+
+[[unit]]
+text = "Its definition lists them as steps, and its event_name is the first:"
+by = [
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_stored_copied_and_answered_by_its_first_step",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_refused_where_it_cannot_be_read",
+]
+
+[[unit]]
+text = "Funnel steps says which users did a step."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "A funnel without its definition, with fewer than 2 or more than 6 steps, with a step the same as the one before it, or with an event_name other than its first step's answers 422 at the field."
+by = ["test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_refused_where_it_cannot_be_read"]
+
+[[unit]]
+text = "On a draft's PUT, a funnel sent without definition keeps the steps of the stored funnel of the same name."
+by = ["test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_draft_put_keeps_a_funnel_s_steps_and_refuses_another_event"]
+
+[[unit]]
+text = "In the results, a funnel's funnel_steps lists its steps in order."
+by = ["test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user"]
+
+[[unit]]
+text = "Each step's variants carry the fields a metric's do: conversions is the users who did the step and every step before it, and mean their share of all the variant's assigned users, compared with the control's."
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_each_step_is_a_share_of_every_assigned_user",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_steps_count_in_order_over_every_assigned_user",
+]
+
+[[unit]]
+text = "The metric's own variants are the last step's, and the winner, the recommendation and the decision criteria read them."
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_each_step_is_a_share_of_every_assigned_user",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_lead_is_decided_from_its_last_step_s_own_interval",
+]
+
+[[unit]]
+text = "With a correction method, the p-values of every step and every treatment are adjusted together."
+by = [
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_every_step_and_treatment_is_one_correction_family",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_the_correction_counts_every_step",
+]
+
+[[unit]]
+text = "share_of_previous_step, on a step's variants, is the users who did the step over the users who did the one before it."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_the_share_of_the_previous_step_is_a_plain_share"]
+
+[[unit]]
+text = "It has no p-value and no interval, because it is not a randomised comparison: the variant also changes who does the step before."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_the_share_of_the_previous_step_is_a_plain_share"]
+
+[[unit]]
+text = "It is null for the first step, and when nobody did the step before."
+by = ["test:backend/tests/unit/services/test_funnel_analysis.py::test_the_share_of_the_previous_step_is_a_plain_share"]
+
+[[unit]]
+text = "A funnel cannot have a guardrail or be a bandit's lead metric, and a funnel lead metric takes no absolute target_effect and no bayesian_config.rope: each answers 422."
+by = [
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_refused_where_it_cannot_be_read",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_lead_takes_no_absolute_target_and_no_rope_in_either_order",
+]
+
+[[unit]]
+text = "The views of one metric (sample size, sequential, Bayesian, CUPED, daily and segment) answer 422 for a funnel, with unavailable_reason metric_kind_not_analysed."
+by = [
+    "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_or_refuses_a_stored_funnel_metric",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_refused_where_it_cannot_be_read",
+]
+
+[[unit]]
 text = "A metric's library link (beta)"
 by = ["exempt:label"]
 
@@ -1745,9 +1831,10 @@ by = [
 ]
 
 [[unit]]
-text = "A metric type that needs a field, as a ratio needs its definition, answers 422 when it is cleared"
+text = "A metric type that needs a field, as a ratio or a funnel needs its definition, answers 422 when it is cleared"
 by = [
     "test:backend/tests/integration/api/test_ratio_metric_api.py::test_a_library_ratio_s_definition_cannot_be_cleared",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_library_funnel_keeps_its_steps_while_it_is_a_funnel",
 ]
 
 [[unit]]
@@ -5954,6 +6041,10 @@ by = [
     "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
     "test:backend/tests/unit/services/test_guardrail_writes.py::test_a_mean_metric_s_guardrail_only_alerts",
 ]
+
+[[unit]]
+text = "A guardrail on a funnel metric | A funnel metric cannot have a guardrail for now."
+by = ["test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_refused_where_it_cannot_be_read"]
 
 [[unit]]
 text = "A guardrail on a bandit experiment, on create, or on a draft's update that sends metrics or optimization_type | A bandit experiment cannot have a guardrail."

@@ -14,6 +14,7 @@ import {
   correctionPhrase,
   describeSettings,
   formatConfidence,
+  comparisonsDiffer,
   mostComparisons,
 } from '@/components/results/shared/analysisSettings';
 import {
@@ -192,8 +193,9 @@ export function analysisSentence(experiment: ExperimentResultsResponse): string 
       ? `${level} confidence · no correction (chosen for this experiment)`
       : `${level} confidence · no correction`;
   }
+  const many = comparisonsDiffer(experiment.metrics) ? `up to ${k}` : `the ${k}`;
   return k >= 2
-    ? `${level} confidence · ${correctionPhrase(method)} for the ${k} comparisons with the control on each metric`
+    ? `${level} confidence · ${correctionPhrase(method)} for ${many} comparisons with the control on each metric`
     : `${level} confidence · ${correctionPhrase(method)}`;
 }
 

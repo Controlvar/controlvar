@@ -10,7 +10,7 @@
  * (`/api/v1/metric-library`); with one the API answers 307.
  */
 import { apiFetch } from '@/services/api';
-import { MetricType, RatioDefinition } from '@/types/experiments';
+import { FunnelDefinition, MetricDefinition, MetricType } from '@/types/experiments';
 
 /** `LibraryMetricResponse`. */
 export interface LibraryMetric {
@@ -27,8 +27,8 @@ export interface LibraryMetric {
   lookback_hours?: number | null;
   /** Beta (#2599): `metric_definition_lost`, or null. */
   unavailable_reason?: string | null;
-  /** Beta (#2599): a ratio's numerator and denominator; null for any other type. */
-  definition?: RatioDefinition | null;
+  /** Beta (#2599): a ratio's numerator and denominator, or a funnel's steps; null for any other type. */
+  definition?: MetricDefinition | null;
   archived: boolean;
   archived_at: string | null;
   /** How many experiments, in any status, have a metric copied from it. */
@@ -45,7 +45,13 @@ export interface LibraryMetricList {
 
 /** The fields an experiment's metric copies from a library metric, in the API's order. */
 export type LibraryMetricField =
-  'name' | 'description' | 'event_name' | 'metric_type' | 'lower_is_better' | 'conversion_window_hours';
+  | 'name'
+  | 'description'
+  | 'event_name'
+  | 'metric_type'
+  | 'definition'
+  | 'lower_is_better'
+  | 'conversion_window_hours';
 
 /** `LibraryMetricUse`: an experiment's metric copied from a library metric. */
 export interface LibraryMetricUse {
@@ -73,6 +79,8 @@ export interface LibraryMetricCreate {
   metric_type: MetricType;
   lower_is_better: boolean;
   conversion_window_hours?: number;
+  /** Beta (#2599): a funnel's steps; sent only for a funnel. */
+  definition?: FunnelDefinition;
 }
 
 /**
@@ -86,6 +94,8 @@ export interface LibraryMetricChanges {
   metric_type?: MetricType;
   lower_is_better?: boolean;
   conversion_window_hours?: number | null;
+  /** Beta (#2599): a funnel's steps, all of them. A change of type drops the stored ones. */
+  definition?: FunnelDefinition;
   archived?: boolean;
 }
 

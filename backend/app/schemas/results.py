@@ -327,7 +327,8 @@ class VariantResult(BaseModel):
             "test.  is_significant is "
             "decided by statistical_test_used on adjusted_p_value (p_value "
             "when no correction applies), not by this interval: with two or "
-            "more treatments under a correction the interval can exclude 0 on "
+            "more treatments, or a funnel's steps, under a correction the "
+            "interval can exclude 0 on "
             "a variant that is not significant; for a proportion near the "
             "threshold the interval and Fisher's exact test can disagree "
             "either way; and for a mean the interval is Welch's while the "
@@ -440,6 +441,41 @@ class VariantResult(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class FunnelStepVariantResult(VariantResult):
+    """One variant at one step of a funnel (beta): ``mean`` is the share of its
+    assigned users who did the step, compared with the control's."""
+
+    share_of_previous_step: Optional[float] = Field(
+        None,
+        description=(
+            "Beta.  The variant's users who did this step over those who did the "
+            "step before it.  Not a randomised comparison: the variant also "
+            "changes who does the step before, so this has no p-value and no "
+            "interval, and it can fall while the step's share of assigned users "
+            "rises.  None for the first step, and when nobody did the step "
+            "before."
+        ),
+    )
+
+
+class FunnelStepResult(BaseModel):
+    """One step of a funnel metric (beta), each variant's share of assigned
+    users compared with the control's."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    step: int = Field(..., description="The step's place, from 1.")
+    event_name: str = Field(..., description="The step's event.")
+    variants: List[FunnelStepVariantResult] = Field(
+        ...,
+        description=(
+            "Per variant: conversions is the assigned users who did this step "
+            "and every step before it, in order, and mean their share of "
+            "sample_size, the variant's assigned users."
+        ),
+    )
+
+
 class MetricResult(BaseModel):
     """Aggregated results for one metric across all experiment variants.
 
@@ -459,8 +495,8 @@ class MetricResult(BaseModel):
         description=(
             "Metric category: one of 'conversion', 'revenue', 'count', "
             "'duration', 'custom', 'retention' (beta: compared as a share "
-            "of users, analysis 'proportion') or 'ratio' (beta: analysis "
-            "'ratio')."
+            "of users, analysis 'proportion'), 'ratio' (beta: analysis "
+            "'ratio') or 'funnel' (beta: analysis 'funnel')."
         ),
     )
     is_primary: bool = Field(
@@ -479,7 +515,7 @@ class MetricResult(BaseModel):
             "the definition does not set it."
         ),
     )
-    analysis: Literal["proportion", "mean", "ratio"] = Field(
+    analysis: Literal["proportion", "mean", "ratio", "funnel"] = Field(
         "proportion",
         description=(
             "How the variants are compared.  'mean' for a revenue, count, "
@@ -496,7 +532,10 @@ class MetricResult(BaseModel):
             "interval the per-arm delta-method interval, compared with a "
             "permutation test of the difference over its standard error "
             "(statistical_test_used permutation_ratio_test); it is not "
-            "winsorized, and absolute_difference is in the ratio's unit.  A "
+            "winsorized, and absolute_difference is in the ratio's unit.  "
+            "'funnel' for a funnel metric (beta): the share of assigned users "
+            "who did its last step, every step before it done first and in "
+            "order, compared as a proportion is; funnel_steps has each step.  A "
             "metric that is not analysed (unavailable_reason) has no "
             "variants: this is 'mean' when its type is a revenue, "
             "count, duration or custom metric, else 'proportion'."
@@ -552,6 +591,16 @@ class MetricResult(BaseModel):
     variants: List[VariantResult] = Field(
         ...,
         description="Per-variant statistical results, one entry per variant.",
+    )
+    funnel_steps: Optional[List[FunnelStepResult]] = Field(
+        None,
+        description=(
+            "Beta.  For a funnel metric (analysis 'funnel'): each of its steps, "
+            "in order; the last one's variants are the metric's own.  A "
+            "correction method adjusts the p-values of every step and every "
+            "treatment together, the metric's own included.  None for every "
+            "other metric."
+        ),
     )
     has_significant_result: bool = Field(
         ...,
@@ -776,7 +825,8 @@ class ExperimentSummary(BaseModel):
         None,
         description=(
             "Number of assigned users, across all variants, with at least one "
-            "conversion event on any metric; each user counts once.  None "
+            "conversion event on any metric (every step, for a funnel); each "
+            "user counts once.  None "
             "when the experiment has no conversion metric."
         ),
     )

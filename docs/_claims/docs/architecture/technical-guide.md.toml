@@ -280,8 +280,12 @@ text = "Conversion metrics (Fisher's exact test):"
 by = ["test:backend/tests/unit/services/test_binomial_effect_size.py::test_every_metric_is_a_fisher_test_on_conversions_with_cohens_h"]
 
 [[unit]]
-text = "Only a conversion metric is analysed as a proportion; a revenue, count, duration or custom metric is its mean per assigned user, compared with a permutation test of Welch's t"
-by = ["test:backend/tests/unit/services/test_revenue_per_user_routing.py::test_the_results_analyse_every_type_but_conversion_as_a_mean"]
+text = "A conversion or retention metric is analysed as a proportion, and so is each step of a funnel; a revenue, count, duration or custom metric is its mean per assigned user, compared with a permutation test of Welch's t"
+by = [
+    "test:backend/tests/unit/services/test_revenue_per_user_routing.py::test_the_results_analyse_every_type_but_conversion_as_a_mean",
+    "test:backend/tests/unit/services/test_metric_kinds.py",
+    "test:backend/tests/unit/services/test_funnel_analysis.py::test_each_step_is_a_share_of_every_assigned_user",
+]
 
 [[unit]]
 text = "For each treatment against the control: a 2×2 table of users who converted and users who did not, from the users assigned to each variant"

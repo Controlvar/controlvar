@@ -15,7 +15,7 @@ import {
   checkTargeting,
   configurationProblems,
   createInitialFormState,
-  banditGuardrailProblem,
+  banditMetricProblem,
   decisionCriteriaOf,
   decisionCriteriaProblem,
   experimentFormReducer,
@@ -32,6 +32,7 @@ import { openEmptyWindow } from '@/utils/newWindow';
 import { focusVarianceReductionField } from '@/components/experiments/new/AnalysisSettingsFields';
 import { focusDecisionCriteriaField } from '@/components/experiments/new/DecisionCriteriaFields';
 import { sameCriteria } from '@/components/experiments/decisionCriteria';
+import { carriesFunnels, FUNNEL_NOT_SAVED_CREATE } from '@/utils/funnel';
 import { leaveCriteriaNotice } from '@/components/experiments/ExperimentDecisionCriteriaSection';
 import { createVarianceReductionProblem } from '@/components/experiments/varianceReduction';
 import { useModule } from '@/contexts/ModulesContext';
@@ -106,7 +107,7 @@ export default function NewExperimentPage() {
 
     const problem =
       validateForm(state.name, state.variants, state.metrics) ??
-      banditGuardrailProblem(state)?.message ??
+      banditMetricProblem(state)?.message ??
       splitUrlProblem(state);
     if (problem) {
       setError({ message: problem });
@@ -187,6 +188,13 @@ export default function NewExperimentPage() {
       sentKey = payload.key;
       const created = await ExperimentsService.create(payload, { redirectOn401: false });
       createdId = created.id;
+      // The echo check of a funnel's steps (#2599). The experiment exists, so
+      // nothing here offers to create it again: the button stays off.
+      if (!carriesFunnels(payload.metrics, created.metrics)) {
+        guardArmedRef.current = false;
+        setError({ message: FUNNEL_NOT_SAVED_CREATE });
+        return;
+      }
       // The echo check (#2598): the answer must carry the criteria sent. An
       // older server ignores them and answers none.
       criteriaKept =

@@ -4353,10 +4353,11 @@ by = [
 ]
 
 [[unit]]
-text = "From 0.54.0 the API writes the metric columns (a metric's delay, lookback and retention); nothing writes activation_event_name yet."
+text = "From 0.54.0 the API writes the metric columns (a metric's delay, lookback and retention, and a ratio's or a funnel's definition); nothing writes activation_event_name yet."
 by = [
     "test:backend/tests/integration/api/test_metric_definition_writes.py::test_create_put_clone_and_library_store_their_own_placeholder",
     "test:backend/tests/unit/services/test_metric_kind_columns_have_no_reader.py::test_nothing_but_the_models_and_the_revision_names_the_activation_event",
+    "test:backend/tests/integration/api/test_funnel_metric_api.py::test_a_funnel_is_stored_copied_and_answered_by_its_first_step",
 ]
 
 [[unit]]
@@ -4446,7 +4447,7 @@ by = [
 ]
 
 [[unit]]
-text = "From 0.54.0 they hold each metric's delay, lookback and retention, and the event of a metric with one of those, whose own event_name is then a reserved placeholder: the downgrade loses them."
+text = "From 0.54.0 they hold each metric's delay, lookback and retention, a ratio's or a funnel's definition, and the event of a metric with one of those, whose own event_name is then a reserved placeholder: the downgrade loses them."
 by = [
     "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_the_downgrade_drops_every_column_and_check_and_nothing_else",
     "test:backend/tests/integration/database/test_metric_kinds_previous_release.py::test_the_previous_release_shows_these_metrics_as_zero_and_loses_what_it_saves",

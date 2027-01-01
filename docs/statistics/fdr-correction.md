@@ -176,9 +176,11 @@ It prints each metric's rank, name and whether it is significant: `revenue` and
 
 Each experiment stores a `correction_method` (`none`, `bonferroni` or
 `benjamini_hochberg`), Benjamini-Hochberg unless it was created with another, and
-`GET /api/v1/results/{experiment_id}` applies it across the treatments of each metric:
+`GET /api/v1/results/{experiment_id}` applies it across the treatments of each metric
+(and the steps of a funnel):
 each treatment then carries an `adjusted_p_value`, and `is_significant` is decided on
-it. With one treatment the adjusted p-value equals the p-value and no decision changes.
+it. With one treatment the adjusted p-value equals the p-value and no decision changes,
+except for a funnel metric, whose steps are corrected together.
 The stored method can be changed only while the experiment is a draft.
 
 A request can name another method for itself with the `correction_method` query

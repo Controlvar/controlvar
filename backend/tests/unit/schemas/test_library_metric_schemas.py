@@ -50,7 +50,8 @@ BOOKKEEPING = {"id", "created_at", "updated_at", "archived_at"}
 #: are not copied by name (#2599): the kind is the public type's, and
 #: ``metric_type``, which is copied, carries it as answered. The delay, the
 #: lookback and the definition are copied, the definition as answered (a
-#: ratio's numerator and denominator, null for every other type).
+#: ratio's numerator and denominator or a funnel's steps, null for every
+#: other type).
 NOT_COPIED_YET = {"kind"}
 
 
@@ -114,14 +115,20 @@ def test_a_library_text_fits_the_metric_s_column(field):
 
 def test_the_library_s_types_are_a_metric_s():
     """The check's values and the stored enum's are one set; the request's
-    are those, retention and a ratio (#2599), each stored under one of them
+    are those, retention, a ratio and a funnel (#2599), each stored under one
+    of them
     (``metric_definition.PUBLIC_TYPES``), so the check gains no value."""
     from backend.app.services.metric_definition import PUBLIC_TYPES
 
     values = {m.value for m in RowMetricType}
-    assert {m.value for m in MetricType} == values | {"retention", "ratio"}
+    assert {m.value for m in MetricType} == values | {
+        "retention",
+        "ratio",
+        "funnel",
+    }
     assert PUBLIC_TYPES["retention"][0].value in values
     assert PUBLIC_TYPES["ratio"][0].value in values
+    assert PUBLIC_TYPES["funnel"][0].value in values
     assert all(f"'{value}'" in TYPE_CHECK_SQL for value in values)
     assert TYPE_CHECK_SQL.count("'") == 2 * len(values)
 

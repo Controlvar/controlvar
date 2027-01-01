@@ -92,13 +92,14 @@ STORED_KINDS_OF_LABELS = {
 @pytest.mark.parametrize("enum", [StoredMetricType, ApiMetricType])
 def test_every_stored_type_is_a_proportion_or_a_mean(enum):
     """Every label is a proportion or a mean; the API's types add retention
-    and a ratio (#2599), each stored as an existing label with its kind,
+    a ratio and a funnel (#2599), each stored as an existing label with its kind,
     never a label of its own."""
     kinds = {member.value: mk.analysis_kind(_metric(member)) for member in enum}
     expected = dict(STORED_KINDS_OF_LABELS)
     if enum is ApiMetricType:
         expected["retention"] = mk.RETENTION
         expected["ratio"] = mk.RATIO
+        expected["funnel"] = mk.FUNNEL
     assert kinds == expected
     # The same by name, as a string column or a request would carry it.
     assert {name: mk.kind_of_type(name) for name in kinds} == kinds
@@ -177,24 +178,25 @@ def test_an_entry_the_results_refuse_names_the_kind_its_type_reads_as(
 
 
 def test_results_kind_and_the_share_lead():
-    """The results compute a proportion, a mean, retention and a ratio
-    (#2599), and refuse the rest; the criteria read a proportion and
-    retention as a share, a mean and a ratio in their own unit, and refuse
-    any other kind."""
+    """The results compute a proportion, a mean, retention, a ratio and a
+    funnel (#2599), and refuse the rest; the criteria read a proportion,
+    retention and a funnel as a share, a mean and a ratio in their own unit,
+    and refuse any other kind."""
     assert mk.results_kind(_metric("conversion")) == mk.PROPORTION
     assert mk.results_kind(_metric("revenue")) == mk.MEAN
     assert mk.results_kind(_metric("retention")) == mk.RETENTION
     assert mk.results_kind(_metric("ratio")) == mk.RATIO
-    for name in ("funnel", "mystery"):
-        with pytest.raises(mk.MetricKindRefused):
-            mk.results_kind(_metric(name))
+    assert mk.results_kind(_metric("funnel")) == mk.FUNNEL
+    with pytest.raises(mk.MetricKindRefused):
+        mk.results_kind(_metric("mystery"))
     assert mk.analysed_as_share(_metric("conversion")) is True
     assert mk.analysed_as_share(_metric("retention")) is True
     assert mk.analysed_as_share(_metric("count")) is False
     assert mk.analysed_as_share(_metric("ratio")) is False
+    assert mk.analysed_as_share(_metric("funnel")) is True
     assert mk.analysed_as_share(None) is False
     with pytest.raises(mk.MetricKindRefused):
-        mk.analysed_as_share(_metric("funnel"))
+        mk.analysed_as_share(_metric("mystery"))
 
 
 @pytest.mark.parametrize("name", UNKNOWN_NAMES)

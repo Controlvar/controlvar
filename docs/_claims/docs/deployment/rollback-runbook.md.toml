@@ -2929,7 +2929,7 @@ by = [
 ]
 
 [[unit]]
-text = "From 0.54.0 they hold each metric's delay, lookback and retention, and the event of a metric with one of those, whose own event_name is then a reserved placeholder: the downgrade loses them."
+text = "From 0.54.0 they hold each metric's delay, lookback and retention, a ratio's or a funnel's definition, and the event of a metric with one of those, whose own event_name is then a reserved placeholder: the downgrade loses them."
 by = [
     "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_the_downgrade_drops_every_column_and_check_and_nothing_else",
     "test:backend/tests/integration/database/test_metric_kinds_previous_release.py::test_the_previous_release_shows_these_metrics_as_zero_and_loses_what_it_saves",

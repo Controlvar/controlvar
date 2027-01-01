@@ -1,5 +1,12 @@
 import React, { useId, useState } from 'react';
-import { CorrectionMethod, MetricResult, VariantResult, WinsorizationResult } from '@/types/results';
+import {
+  CorrectionMethod,
+  FunnelStepResult,
+  FunnelStepVariantResult,
+  MetricResult,
+  VariantResult,
+  WinsorizationResult,
+} from '@/types/results';
 import { StatisticalBadge } from '@/components/results/shared/StatisticalBadge';
 import {
   DifferenceLine,
@@ -291,8 +298,8 @@ function NoValueNote({
  * when any interval is shown: what they are, how they relate to significance,
  * and that a percentage interval can be very wide. Only when some row shows
  * an adjusted p-value does it say that significance is adjusted and the
- * intervals are not; under no correction, or with one treatment, nothing is
- * adjusted, and it says only that the test decides.
+ * intervals are not; under no correction, or with one comparison on each
+ * metric, nothing is adjusted, and it says only that the test decides.
  */
 export function intervalFootnote(confidenceLevel: number, adjustedShown: boolean): string {
   const level = formatConfidence(confidenceLevel);
@@ -460,6 +467,41 @@ export function adjustedFootnote(
   );
 }
 
+/** The footnote under a funnel's adjusted p-values: its steps are corrected together. */
+export function funnelAdjustedFootnote(correctionMethod: CorrectionMethod, confidenceLevel: number): string {
+  return (
+    "A funnel's adjusted p-values account for comparing every step, for every variant, with the control " +
+    `${correctionAside(correctionMethod)}. A step is significant when its adjusted p-value is below ` +
+    `${formatAlpha(confidenceLevel)}.`
+  );
+}
+
+/** Under a table with a funnel: what the share of the previous step is not. */
+export const OF_PREVIOUS_FOOTNOTE =
+  'Of the previous step: not a randomised comparison. A change that brings more users to a step can lower ' +
+  'this share without hurting it. Every other number of a step is over all the users assigned to the variant.';
+
+/** One step of a funnel (beta, #2599) for one variant: a row under the metric's own. */
+interface StepRow {
+  step: FunnelStepResult;
+  variant: FunnelStepVariantResult;
+}
+
+/** A metric row's steps for its variant, in the funnel's order whatever the table is sorted by. */
+function stepRows({ metric, variant }: FlatRow): StepRow[] {
+  return (metric.funnel_steps ?? []).flatMap((step) => {
+    const own = step.variants.find((v) => v.variant_id === variant.variant_id);
+    return own ? [{ step, variant: own }] : [];
+  });
+}
+
+/** What a step's row says of the step before it, or null for the first step. */
+function ofPreviousText({ step, variant }: StepRow): string | null {
+  if (step.step === 1) return null;
+  if (!isFiniteNumber(variant.share_of_previous_step)) return 'Nobody did the previous step';
+  return `${(variant.share_of_previous_step * 100).toFixed(2)}% of the previous step`;
+}
+
 function columns(adjusted: boolean): [SortKey, string][] {
   return [
     ['metric', 'Metric'],
@@ -551,9 +593,10 @@ export function MetricComparisonTable({
   // Treatments with a p-value, per metric: a correction changes a p-value
   // only where there are two or more.
   const comparisons = new Map(metrics.map((m) => [m.metric_id, comparisonsOf(m)]));
-  const correctedKs =
-    correction !== null ? metrics.map((m) => comparisonsOf(m)).filter((k) => k >= 2) : [];
-  const adjustedHeader = correctedKs.length > 0;
+  const isCorrected = (m: MetricResult) => correction !== null && comparisonsOf(m) >= 2;
+  const correctedKs = metrics.filter((m) => !m.funnel_steps && isCorrected(m)).map((m) => comparisonsOf(m));
+  const funnelCorrected = metrics.some((m) => m.funnel_steps && isCorrected(m));
+  const adjustedHeader = correctedKs.length > 0 || funnelCorrected;
 
   const rows: FlatRow[] = metrics.flatMap((m) =>
     m.variants.map((v) => ({ metric: m, variant: v }))
@@ -612,9 +655,17 @@ export function MetricComparisonTable({
   // The Impact column, only when the server reports the impact (#1496): a
   // response from an older server has no such field, and no column.
   const impactShown = reportsImpact(metrics);
-  const views = ordered.map((row) =>
-    rowView(row, comparisons.get(row.metric.metric_id) ?? 0, confidenceLevel, correctionMethod),
-  );
+  const viewOf = (row: FlatRow) =>
+    rowView(row, comparisons.get(row.metric.metric_id) ?? 0, confidenceLevel, correctionMethod);
+  // A funnel's steps follow its row, read as the metric is: its variants are the step's.
+  const views: Array<RowView & { stripe: boolean; of: StepRow | null }> = ordered.flatMap((row, i) => [
+    { ...viewOf(row), stripe: i % 2 !== 0, of: null },
+    ...stepRows(row).map((of) => ({
+      ...viewOf({ metric: { ...row.metric, variants: of.step.variants }, variant: of.variant }),
+      stripe: i % 2 !== 0,
+      of,
+    })),
+  ]);
   const intervalNoted = views.some((v) => carriesImpact(v.variant) && showsInterval(v));
 
   return (
@@ -673,19 +724,26 @@ export function MetricComparisonTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100 bg-white">
-          {views.map((view, i) => {
-            const { metric, variant, decisive, adjustedShown, verdict, relative, difference } =
+          {views.map((view) => {
+            const { metric, variant, decisive, adjustedShown, verdict, relative, difference, of } =
               view;
             const k = view.comparisons;
             return (
               <tr
-                key={`${metric.metric_id}-${variant.variant_id}`}
-                data-metric-id={metric.metric_id}
+                key={`${metric.metric_id}-${variant.variant_id}-${of ? of.step.step : 'metric'}`}
+                {...(of
+                  ? { 'data-testid': 'funnel-step-row', 'data-step': of.step.step }
+                  : { 'data-metric-id': metric.metric_id })}
                 data-variant-id={variant.variant_id}
-                className={`${i % 2 === 0 ? '' : 'bg-slate-50/50'} ${
-                  metric.is_primary ? 'ring-1 ring-inset ring-blue-100' : ''
+                className={`${view.stripe ? 'bg-slate-50/50' : ''} ${
+                  metric.is_primary && !of ? 'ring-1 ring-inset ring-blue-100' : ''
                 }`}
               >
+                {of ? (
+                <th scope="row" className="py-3 pl-8 pr-4 text-left font-normal text-slate-700">
+                  {metric.metric_name}, step {of.step.step}: <code>{of.step.event_name}</code>
+                </th>
+                ) : (
                 <td className="px-4 py-3 font-medium text-slate-800">
                   {metric.metric_name}
                   {metric.is_primary && (
@@ -712,6 +770,7 @@ export function MetricComparisonTable({
                     </>
                   )}
                 </td>
+                )}
                 <td className="px-4 py-3 text-slate-700">
                   {variant.variant_name}
                   {variant.is_control && (
@@ -726,7 +785,17 @@ export function MetricComparisonTable({
                     <span>{formatValue(metric, variant)}</span>
                     {metric.metric_type !== 'conversion' && isKnownAnalysis(metric) && (
                       <span className="text-xs text-slate-600">
-                        {analysedAsRate(metric) ? rateDescription(metric) : meanDescription(metric)}
+                        {of
+                          ? 'of assigned users'
+                          : analysedAsRate(metric)
+                            ? rateDescription(metric)
+                            : meanDescription(metric)}
+                      </span>
+                    )}
+                    {/* Plain grey whatever it is: it has no test (`OF_PREVIOUS_FOOTNOTE`). */}
+                    {of && ofPreviousText(of) && (
+                      <span className="text-xs text-slate-600" data-testid="of-previous-step">
+                        {ofPreviousText(of)}
                       </span>
                     )}
                   </span>
@@ -783,9 +852,19 @@ export function MetricComparisonTable({
       <p id={intervalHelpId} className="mt-3 text-xs text-slate-600" data-testid="variant-interval-help">
         {INTERVAL_HELP}
       </p>
-      {adjustedHeader && correctionMethod && (
+      {correctedKs.length > 0 && correctionMethod && (
         <p className="mt-3 text-xs text-slate-600" data-testid="adjusted-p-footnote">
           {adjustedFootnote(correctedKs, correctionMethod, confidenceLevel)}
+        </p>
+      )}
+      {funnelCorrected && correctionMethod && (
+        <p className="mt-3 text-xs text-slate-600" data-testid="funnel-adjusted-p-footnote">
+          {funnelAdjustedFootnote(correctionMethod, confidenceLevel)}
+        </p>
+      )}
+      {views.some((v) => v.of) && (
+        <p className="mt-3 text-xs text-slate-600" data-testid="of-previous-footnote">
+          {OF_PREVIOUS_FOOTNOTE}
         </p>
       )}
       {intervalNoted && (

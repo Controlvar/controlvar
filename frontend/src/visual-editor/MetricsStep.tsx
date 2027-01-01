@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { describePage } from "@/components/experiments/visualDraft";
 import { isKnownMetricType, METRIC_TYPE_LABELS, type MetricType, UNKNOWN_METRIC_SAVE_REFUSAL, unknownMetricLine } from "@/types/experiments";
+import { stepsLine, stepsShown } from "@/utils/funnel";
 import type { PanelController, PanelState } from "./controller";
 import { goalOf, goalWarnings, metricsChanged, metricsHaveUnknownType, pageParts, STEP_METRIC_TYPES, type Goal } from "./design";
 import { PickSection } from "./PickSection";
@@ -125,7 +126,7 @@ export function MetricsStep({ state, controller }: { state: Open; controller: Pa
                   />
                 </label>
                 <p className="mt-1 text-gray-700">
-                  {goal === null ? eventGoalText(row.event_name) : goal.kind === "click" ? CLICK_GOAL_TEXT : pageGoalText(goal.page.url)}
+                  {row.metric_type === "funnel" ? stepsLine(stepsShown(row.steps, row.event_name)) : goal === null ? eventGoalText(row.event_name) : goal.kind === "click" ? CLICK_GOAL_TEXT : pageGoalText(goal.page.url)}
                 </p>
                 {row.is_primary ? <p className="mt-1 font-medium">{PRIMARY_METRIC}</p> : null}
                 {!isKnownMetricType(row.metric_type) ? (

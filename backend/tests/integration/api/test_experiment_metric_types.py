@@ -134,6 +134,9 @@ def _metric(name: str, event_name: str, metric_type: str, primary: bool) -> dict
             "numerator": {"event_name": event_name, "value": "sum"},
             "denominator": {"event_name": f"{event_name}_order", "value": "count"},
         }
+    if metric_type == "funnel":
+        # A funnel needs its steps, the first of which is its event (#2599).
+        metric["definition"] = {"steps": [event_name, f"{event_name}_order"]}
     return metric
 
 
@@ -170,7 +173,7 @@ def draft(client, developer):
 
 def _stored_metrics(fresh, experiment_id) -> dict:
     """``{name: (event_name, metric_type)}`` of the experiment's metric rows,
-    the event as answered: a retention or a ratio metric stores a placeholder
+    the event as answered: one of the newer kinds stores a placeholder
     and its event in its definition (#2599, ``metric_definition.public_event``)."""
 
     def work(session):
@@ -228,12 +231,16 @@ def test_every_accepted_type_has_a_stored_value():
         label, kind = PUBLIC_TYPES[value]
         assert stored is label
         # The model value of the same spelling, or (#2599) an existing label
-        # with a kind: retention is stored as a conversion with its kind, a
-        # ratio as a count with its kind.
+        # with a kind: retention and a funnel are stored as a conversion with
+        # their kind, a ratio as a count with its kind.
         if kind is None:
             assert stored.value == value
         else:
-            label_of = {"retention": "conversion", "ratio": "count"}
+            label_of = {
+                "retention": "conversion",
+                "ratio": "count",
+                "funnel": "conversion",
+            }
             assert (stored.value, kind) == (label_of[value], value)
 
 

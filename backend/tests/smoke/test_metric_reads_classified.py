@@ -46,8 +46,8 @@ The reads are half of it: a site can also decide a metric's kind, or read
 its events, by calling the dispatch. So a second inventory, ``CALLERS``,
 holds every use of the dispatch's functions (``DISPATCH_FUNCTIONS``: every
 public function of ``metric_kinds`` but its 422 handler, and
-``event_matching.metric_events``, and ``event_matching.ratio_events``, a
-ratio's two sides, #2599) per ``(file::function, function)``, with a
+``event_matching.metric_events``, ``event_matching.ratio_events``, a ratio's
+two sides, and ``event_matching.funnel_events``, a funnel's steps, #2599) per ``(file::function, function)``, with a
 class (``CALLER_CLASSES``), and the scan must equal it exactly. A use is any
 load of the name: a call, or the function passed on uncalled; a name imported
 under an alias counts as the function's own. A response
@@ -170,12 +170,13 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     # stored kind, else the kind its type is stored with (#2599).
     (f"{_S}metric_definition.py::holds_a_new_setting", _MT, _H): (1, DEFINITION),
     # A ratio's definition (#2599): each side's event, the type a draft's
-    # save sent (whether a stored ratio's definition is carried over), and
-    # the event a ratio sends against its numerator's.
+    # save sent (whether a stored ratio's or funnel's definition is carried
+    # over), and the event a ratio sends against its numerator's, or a funnel
+    # against its first step's.
     (f"{_S}metric_definition.py::_ratio_side", _EN, _D): (1, DEFINITION),
     (f"{_S}metric_definition.py::carried_over", _MT, _D): (1, DEFINITION),
-    (f"{_S}metric_definition.py::definition_problem", _EN, _D): (1, DEFINITION),
-    (f"{_S}metric_definition.py::definition_problem", _EN, _L): (1, DEFINITION),
+    (f"{_S}metric_definition.py::definition_problem", _EN, _D): (2, DEFINITION),
+    (f"{_S}metric_definition.py::definition_problem", _EN, _L): (2, DEFINITION),
     # The frozen file: labels in each result, and metric_type_name itself.
     (f"{_S}sufficient_stats_analysis.py::binomial_metric_result", _MT, _A): (
         3,
@@ -229,7 +230,8 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     # A library metric's change: the public type and event it would have.
     (f"{_S}library_metric_service.py::update_library_metric", _EN, _D): (2, WRITE),
     (f"{_S}library_metric_service.py::update_library_metric", _MT, _D): (1, WRITE),
-    # Whether it stays a ratio, which keeps its definition (#2599).
+    # Whether its type is unchanged: a ratio or a funnel then keeps its
+    # definition (#2599).
     (f"{_S}library_metric_service.py::_definition_after", _MT, _D): (1, WRITE),
     (f"{_SC}library_metric.py::<module>", _EN, _L): (1, WRITE),
     (f"{_SC}library_metric.py::<module>", _MT, _L): (1, WRITE),
@@ -274,6 +276,10 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     (f"{_S}event_matching.py::any_conversion_event_filter", _EN, _A): (1, OTHER),
     (f"{_S}event_matching.py::conversion_event_filter", _EN, _A): (1, OTHER),
     (f"{_S}event_matching.py::metric_event_name", _EN, _A): (1, OTHER),
+    # A funnel's steps (#2599): the tracked event's own name, and each step's
+    # ``MetricEvents.event_name``.
+    (f"{_S}event_matching.py::funnel_users", _EN, _A): (1, OTHER),
+    (f"{_S}analysis_service.py::AnalysisService._funnel_arms", _EN, _A): (1, OTHER),
     (f"{_S}event_service.py::EventService._serialize", _EN, _A): (1, OTHER),
     (f"{_S}event_service.py::EventService.build_event", _EN, _D): (1, OTHER),
     # The tracked event's own name, paired with the field the reserved-prefix
@@ -562,9 +568,10 @@ EVENT_MATCHING = f"{_S}event_matching.py"
 #: handler, which ``main.py`` registers and nothing calls.
 NOT_DISPATCH = ("metric_kind_refused_handler",)
 #: The event readers of event_matching: ``metric_events``, which reads
-#: through the accessor, and ``ratio_events`` (#2599), a ratio's two sides
-#: from its definition, which refuses every other kind.
-EVENT_READERS = ("metric_events", "ratio_events")
+#: through the accessor, and ``ratio_events`` and ``funnel_events`` (#2599), a
+#: ratio's two sides and a funnel's steps from its definition, each refusing
+#: every other kind.
+EVENT_READERS = ("metric_events", "ratio_events", "funnel_events")
 #: Every public function of metric_kinds but ``NOT_DISPATCH``
 #: (``test_the_dispatch_functions_are_every_public_one``), and
 #: ``EVENT_READERS``.
@@ -582,7 +589,8 @@ DISPATCH_FUNCTIONS = (
 )
 #: Those that raise for a kind: ``MetricKindRefused``, or the accessor's
 #: ``MultiEventMetricRead`` (``metric_events`` reads through it;
-#: ``ratio_events`` refuses every kind but a ratio). A response uses none of
+#: ``ratio_events`` refuses every kind but a ratio, ``funnel_events`` every
+#: kind but a funnel). A response uses none of
 #: them; ``stored_type_name``, ``known_kind`` and ``single_event_name`` never
 #: raise.
 RAISING = (
@@ -626,7 +634,7 @@ _AE, _ME, _SE, _ST = (
     "single_event_name",
     "stored_type_name",
 )
-_RE = "ratio_events"
+_RE, _FE = "ratio_events", "funnel_events"
 
 #: ``(path::function, dispatch function) -> (count, class)``.
 CALLERS: Dict[CallerKey, Tuple[int, str]] = {
@@ -648,6 +656,8 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     (f"{EVENT_MATCHING}::window_end_missing", _MK): (1, CHECK),
     # A ratio's two sides (#2599): every other kind refused first.
     (f"{EVENT_MATCHING}::ratio_events", _AK): (1, DISPATCH),
+    # A funnel's steps (#2599), likewise.
+    (f"{EVENT_MATCHING}::funnel_events", _AK): (1, DISPATCH),
     # A ratio's per-user totals, read only for a metric its caller classified
     # as a ratio (ratio_events refuses any other).
     (f"{_S}ratio_arms.py::prepare_ratio_arms", _RE): (1, READ),
@@ -709,6 +719,10 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     (f"{_S}analysis_service.py::AnalysisService._results_plan", _ME): (1, READ),
     # A ratio's window is placed through its own reader (#2599).
     (f"{_S}analysis_service.py::AnalysisService._results_plan", _RE): (1, READ),
+    # So is a funnel's, and its counts per step are read for a metric the
+    # plan classified as a funnel (#2599).
+    (f"{_S}analysis_service.py::AnalysisService._results_plan", _FE): (1, READ),
+    (f"{_S}analysis_service.py::AnalysisService._funnel_arms", _FE): (1, READ),
     (f"{_S}analysis_service.py::AnalysisService._unavailable_raw", _SE): (1, CHECK),
     (f"{_S}analysis_service.py::AnalysisService._ratio_raw", _SE): (1, CHECK),
     (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _ME): (1, READ),

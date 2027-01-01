@@ -23,7 +23,7 @@ import {
   MetricType,
   OptimizationType,
   CreateExperimentRequest,
-  RatioDefinition,
+  MetricDefinition,
   VisualConfig,
   isKnownMetricType,
   UNKNOWN_METRIC_SAVE_REFUSAL,
@@ -69,6 +69,15 @@ import {
   metricGuardrailSettings,
   seedText,
 } from '@/utils/guardrails';
+import {
+  BANDIT_NO_FUNNEL_LEAD,
+  definitionOf,
+  FUNNEL_NO_GUARDRAIL,
+  funnelSteps,
+  SEQUENTIAL_NO_FUNNEL,
+  stepsProblem,
+  stepsShown,
+} from '@/utils/funnel';
 import { plannedEffectFraction, plannedEffectProblem } from './estimate';
 import {
   balanceStateFromStored,
@@ -134,6 +143,13 @@ export interface MetricFormData {
    */
   conversion_window_text?: string;
   /**
+   * A funnel's steps as typed (beta, #2599), read only while `metric_type` is
+   * `funnel`, whose event name is the first step's: `event_name` is then
+   * neither shown nor sent. Kept when the type changes, so choosing Funnel
+   * again finds them. Absent: none typed yet (`stepsShown`).
+   */
+  steps?: string[];
+  /**
    * The metric's guardrail (beta, #2218), as the row's controls hold it. Each
    * is optional: a row without them shows and saves the stored guardrail
    * (`carried.guardrail`) unchanged, so a writer that builds rows of its own
@@ -178,6 +194,8 @@ export interface LibraryPick {
   lower_is_better: boolean;
   /** Whole hours, or null for none. */
   conversion_window_hours: number | null;
+  /** A funnel's steps (beta, #2599); null or absent for a type without them. */
+  definition?: MetricDefinition | null;
 }
 
 /**
@@ -216,9 +234,10 @@ export interface MetricCarried {
   lookback_hours?: number | null;
   /**
    * A ratio's numerator and denominator (#2599, beta), or null. This form
-   * has no box for them: sent back as read, so a save keeps them.
+   * has no box for them: sent back as read, so a save keeps them. A funnel's
+   * steps are the row's own (`MetricFormData.steps`), never here.
    */
-  definition?: RatioDefinition | null;
+  definition?: MetricDefinition | null;
 }
 
 export interface ExperimentFormState {
@@ -426,14 +445,17 @@ export function sequentialConfigOf(state: Pick<ExperimentFormState, 'sequentialC
 }
 
 /**
- * The first problem with Advanced sequential settings, in the words shown where
- * Next or Create is refused, or null. Nothing while sequential testing is off:
- * the fields are hidden then, and not sent.
+ * The first problem with sequential testing, in the words shown where Next or
+ * Create is refused, or null: a funnel as the primary metric (#2599), which it
+ * cannot analyse, then an Advanced sequential setting. Nothing while
+ * sequential testing is off: the fields are hidden then, and not sent.
  */
 export function sequentialConfigProblem(
-  state: Pick<ExperimentFormState, 'sequentialEnabled' | 'sequentialConfig'>,
+  state: Pick<ExperimentFormState, 'sequentialEnabled' | 'sequentialConfig'> &
+    Partial<Pick<ExperimentFormState, 'metrics'>>,
 ): string | null {
   if (!state.sequentialEnabled) return null;
+  if (state.metrics?.some((m) => m.is_primary && m.metric_type === 'funnel')) return SEQUENTIAL_NO_FUNNEL;
   const problems = sequentialConfigProblems(sequentialConfigOf(state));
   const first = SEQUENTIAL_CONFIG_FIELDS.find((field) => problems[field] !== null);
   return first ? `${SEQUENTIAL_CONFIG_TOGGLE}, ${SEQUENTIAL_FIELD_LABELS[first]}: ${problems[first]}` : null;
@@ -708,14 +730,33 @@ export function unknownMetricIndex(metrics: MetricFormData[]): number {
 export function checkMetrics(metrics: MetricFormData[]): string | null {
   if (unknownMetricIndex(metrics) >= 0) return UNKNOWN_METRIC_SAVE_REFUSAL;
   if (metrics.length === 0) return 'Add at least one metric.';
-  if (metrics.some((m) => !m.name.trim() || !m.event_name.trim())) {
+  if (metrics.some(lacksNameOrEvent)) {
     return 'Every metric needs a name and an event name.';
   }
+  const funnel = metricFunnelProblem(metrics);
+  if (funnel) return funnel.message;
   // The API stores one metric per name per experiment and refuses a repeat.
   const names = metrics.map((m) => m.name.trim());
   if (new Set(names).size !== names.length) return 'Metric names must be unique.';
   if (!metrics.some((m) => m.is_primary)) return 'Choose a primary metric.';
   return metricWindowProblem(metrics)?.message ?? metricGuardrailProblem(metrics)?.message ?? null;
+}
+
+/** Whether a metric has no name or no event name; a funnel's events are its steps (`metricFunnelProblem`). */
+function lacksNameOrEvent(m: MetricFormData): boolean {
+  return !m.name.trim() || (m.metric_type !== 'funnel' && !m.event_name.trim());
+}
+
+/** The first funnel (beta, #2599) whose steps the API would refuse, the step's field and the refusal, or null. */
+export function metricFunnelProblem(
+  metrics: MetricFormData[],
+): { index: number; field: FunnelStepField; message: string } | null {
+  for (let index = 0; index < metrics.length; index += 1) {
+    const m = metrics[index];
+    const problem = m.metric_type === 'funnel' ? stepsProblem(stepsShown(m.steps, m.event_name)) : null;
+    if (problem) return { index, field: `step_${problem.step}`, message: `“${m.name.trim()}”: ${problem.message}` };
+  }
+  return null;
 }
 
 /**
@@ -736,8 +777,11 @@ export function metricWindowProblem(metrics: MetricFormData[]): { index: number;
  */
 export function metricGuardrailProblem(
   metrics: MetricFormData[],
-): { index: number; field: MetricGuardrailField; message: string } | null {
+): { index: number; field: MetricGuardrailField | 'guardrail_on'; message: string } | null {
   for (let index = 0; index < metrics.length; index += 1) {
+    if (metrics[index].metric_type === 'funnel' && metricGuardrailForm(metrics[index]).on) {
+      return { index, field: 'guardrail_on', message: FUNNEL_NO_GUARDRAIL };
+    }
     const problem = metricGuardrailRowProblem(metrics[index]);
     if (problem) return { index, ...problem };
   }
@@ -746,30 +790,35 @@ export function metricGuardrailProblem(
 
 /**
  * The metric field the form's metric refusal is about, when it is a field a
- * view marks and focuses: a conversion window, then a guardrail's field, then
- * a guardrail ticked on a bandit. Compare `message` with the refusal shown.
+ * view marks and focuses: a funnel's step, then a conversion window, then a
+ * guardrail's field, then what a bandit refuses. Compare `message` with the
+ * refusal shown.
  */
 export function metricFieldProblem(
   state: Pick<ExperimentFormState, 'metrics'> & Partial<Pick<ExperimentFormState, 'type'>>,
 ): { index: number; field: MetricField; message: string } | null {
+  const funnel = metricFunnelProblem(state.metrics);
+  if (funnel) return funnel;
   const window = metricWindowProblem(state.metrics);
   if (window) return { ...window, field: 'conversion_window_hours' };
   const guardrail = metricGuardrailProblem(state.metrics);
   if (guardrail) return guardrail;
-  const bandit = banditGuardrailProblem(state);
-  return bandit ? { ...bandit, field: 'guardrail_on' } : null;
+  return banditMetricProblem(state);
 }
 
 /**
- * A bandit with a ticked guardrail (the API refuses one): the first such
- * metric and the sentence, or null. A state without `type` is not a bandit.
+ * What the API refuses in a bandit's metrics: a ticked guardrail, then a
+ * funnel as its primary metric (#2599). The first such metric, its field and
+ * the sentence, or null. A state without `type` is not a bandit.
  */
-export function banditGuardrailProblem(
+export function banditMetricProblem(
   state: Pick<ExperimentFormState, 'metrics'> & Partial<Pick<ExperimentFormState, 'type'>>,
-): { index: number; message: string } | null {
+): { index: number; field: MetricField; message: string } | null {
   if (state.type !== 'bandit') return null;
-  const index = state.metrics.findIndex((m) => metricGuardrailForm(m).on);
-  return index < 0 ? null : { index, message: BANDIT_NO_GUARDRAIL };
+  const guarded = state.metrics.findIndex((m) => metricGuardrailForm(m).on);
+  if (guarded >= 0) return { index: guarded, field: 'guardrail_on', message: BANDIT_NO_GUARDRAIL };
+  const funnel = state.metrics.findIndex((m) => m.is_primary && m.metric_type === 'funnel');
+  return funnel < 0 ? null : { index: funnel, field: 'metric_type', message: BANDIT_NO_FUNNEL_LEAD };
 }
 
 /** Client-side mirror of the `ExperimentCreate` validators; returns the first problem. */
@@ -885,7 +934,7 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
     case 'type':
       return null;
     case 'details':
-      return checkName(state.name) ?? checkMetrics(state.metrics) ?? banditGuardrailProblem(state)?.message ?? null;
+      return checkName(state.name) ?? checkMetrics(state.metrics) ?? banditMetricProblem(state)?.message ?? null;
     case 'variants':
       return checkVariants(state.variants) ?? splitUrlProblem(state) ?? balanceSplitProblem(state);
     case 'estimate':
@@ -899,7 +948,7 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
     case 'review':
       return (
         validateForm(state.name, state.variants, state.metrics) ??
-        banditGuardrailProblem(state)?.message ??
+        banditMetricProblem(state)?.message ??
         splitUrlProblem(state) ??
         balanceSplitProblem(state) ??
         bayesianConfigProblem(state) ??
@@ -972,6 +1021,11 @@ export function buildCreatePayload(state: ExperimentFormState): CreateExperiment
         metric_type: m.metric_type,
         is_primary: m.is_primary,
       };
+      // A funnel (#2599) sends its steps, and the first as its event name.
+      if (m.metric_type === 'funnel') {
+        metric.definition = definitionOf(stepsShown(m.steps, m.event_name));
+        metric.event_name = metric.definition.steps[0];
+      }
       if (m.is_primary && plannedEffect !== undefined) metric.expected_effect = plannedEffect;
       // Sent only when true; without it the API stores false.
       if (m.lower_is_better === true) metric.lower_is_better = true;
@@ -1107,6 +1161,7 @@ function variantFromStored(variant: ExperimentVariant, visual: boolean): Variant
 
 function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean): MetricFormData {
   const guardrail = metric.guardrail ?? null;
+  const steps = metric.metric_type === 'funnel' ? funnelSteps(metric.definition) : null;
   return {
     name: metric.name,
     event_name: metric.event_name,
@@ -1115,6 +1170,7 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
     lower_is_better: metric.lower_is_better === true,
     // Shown in its box, so a save sends it back unless it is changed there.
     conversion_window_text: metric.conversion_window_hours == null ? '' : String(metric.conversion_window_hours),
+    ...(steps ? { steps } : {}),
     // Likewise the guardrail's controls (#2218): a box left as read sends the stored number.
     guardrail_on: guardrail !== null,
     guardrail_threshold_text: guardrail ? seedText(guardrail.max_harm_percent) : '',
@@ -1137,7 +1193,7 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
       library_metric_id: metric.library_metric_id ?? null,
       delay_hours: metric.delay_hours ?? null,
       lookback_hours: metric.lookback_hours ?? null,
-      definition: metric.definition ?? null,
+      definition: steps ? null : (metric.definition ?? null),
     },
   };
 }
@@ -1222,9 +1278,14 @@ export function buildDesignPayload(state: ExperimentFormState): ExperimentDesign
       // And the delay and the lookback (#2599): no box here yet, so as read.
       delay_hours: carried?.delay_hours ?? null,
       lookback_hours: carried?.lookback_hours ?? null,
-      // And a ratio's definition (#2599), as read; null for any other type.
+      // And a ratio's definition (#2599), as read; null for any other type but a funnel.
       definition: carried?.definition ?? null,
     };
+    if (m.metric_type === 'funnel') {
+      const funnel = definitionOf(stepsShown(m.steps, m.event_name));
+      metric.definition = funnel;
+      metric.event_name = funnel.steps[0];
+    }
     if (carried?.aggregation_method != null) metric.aggregation_method = carried.aggregation_method;
     if (carried?.minimum_sample_size != null) metric.minimum_sample_size = carried.minimum_sample_size;
     return metric;
@@ -1247,8 +1308,12 @@ export type DesignField =
   | { list: 'variants'; index: number; field: 'name' | 'traffic_allocation' | 'is_control' | 'configuration' }
   | { list: 'metrics'; index: number; field: MetricField };
 
+/** A funnel's step box (beta, #2599), counted from 0. */
+export type FunnelStepField = `step_${number}`;
+
 /** A metric row's controls a refusal can be about. */
 export type MetricField =
+  | FunnelStepField
   | 'name'
   | 'event_name'
   | 'metric_type'
@@ -1283,10 +1348,12 @@ function metricProblemField(metrics: MetricFormData[]): DesignField {
   const unknown = unknownMetricIndex(metrics);
   if (unknown >= 0) return { list: 'metrics', index: unknown, field: 'metric_type' };
   if (metrics.length === 0) return { list: 'metrics', index: -1, field: 'add' };
-  const blank = metrics.findIndex((m) => !m.name.trim() || !m.event_name.trim());
+  const blank = metrics.findIndex(lacksNameOrEvent);
   if (blank >= 0) {
     return { list: 'metrics', index: blank, field: metrics[blank].name.trim() ? 'event_name' : 'name' };
   }
+  const funnelProblem = metricFunnelProblem(metrics);
+  if (funnelProblem) return { list: 'metrics', index: funnelProblem.index, field: funnelProblem.field };
   const names = metrics.map((m) => m.name.trim());
   const repeat = names.findIndex((name, i) => names.indexOf(name) !== i);
   if (repeat >= 0) return { list: 'metrics', index: repeat, field: 'name' };
@@ -1303,7 +1370,7 @@ function metricProblemField(metrics: MetricFormData[]): DesignField {
  * at least two variants (Start refuses fewer, and a scheduled draft would be
  * started without that check), guided setup's variant checks, exactly one
  * control, guided setup's metric checks, exactly one primary, and, on a bandit
- * (`bandit`), no ticked guardrail. The API accepts one variant, no metric, two
+ * (`bandit`), no ticked guardrail and no funnel as the primary. The API accepts one variant, no metric, two
  * controls and two primaries, so only this stops them.
  */
 export function checkDesign(state: ExperimentFormState, bandit = false): DesignProblem | null {
@@ -1325,8 +1392,8 @@ export function checkDesign(state: ExperimentFormState, bandit = false): DesignP
   if (primaries.length > 1) {
     return { message: ONE_PRIMARY, field: { list: 'metrics', index: primaries[0], field: 'is_primary' } };
   }
-  const onBandit = bandit ? banditGuardrailProblem({ metrics, type: 'bandit' }) : null;
-  if (onBandit) return { message: onBandit.message, field: { list: 'metrics', index: onBandit.index, field: 'guardrail_on' } };
+  const onBandit = bandit ? banditMetricProblem({ metrics, type: 'bandit' }) : null;
+  if (onBandit) return { message: onBandit.message, field: { list: 'metrics', index: onBandit.index, field: onBandit.field } };
   return null;
 }
 
@@ -1376,7 +1443,7 @@ export type ExperimentFormAction =
   /** A row copied from the metric library (#2213, beta), appended like `addMetric`'s. */
   | { type: 'pickLibraryMetric'; pick: LibraryPick }
   | { type: 'removeMetric'; index: number }
-  | { type: 'changeMetric'; index: number; field: keyof MetricFormData; value: string | boolean }
+  | { type: 'changeMetric'; index: number; field: keyof MetricFormData; value: string | boolean | string[] }
   | { type: 'setPrimary'; index: number };
 
 export function experimentFormReducer(
@@ -1530,6 +1597,8 @@ export function experimentFormReducer(
         fromLibrary: pick,
       };
       if (pick.conversion_window_hours !== null) row.conversion_window_text = String(pick.conversion_window_hours);
+      const steps = funnelSteps(pick.definition);
+      if (steps) row.steps = steps;
       return { ...state, metrics: [...state.metrics, row] };
     }
     case 'removeMetric': {

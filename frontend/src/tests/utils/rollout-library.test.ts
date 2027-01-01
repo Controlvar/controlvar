@@ -72,6 +72,11 @@ describe('which library metrics are offered', () => {
     ['a duration metric', false, { ...base, id: 'lib-dur', metric_type: 'duration' }],
     ['a custom metric', false, { ...base, id: 'lib-custom', metric_type: 'custom' }],
     [
+      'a funnel metric',
+      false,
+      { ...base, id: 'lib-funnel', metric_type: 'funnel', definition: { steps: ['view', 'purchase'] } },
+    ],
+    [
       'an archived conversion metric',
       false,
       { ...base, id: 'lib-old', archived: true, archived_at: '2026-10-05T10:00:00' },
