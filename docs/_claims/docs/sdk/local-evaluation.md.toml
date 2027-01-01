@@ -614,6 +614,13 @@ by = [
 ]
 
 [[unit]]
+text = "The default refresh interval may get shorter in a later release."
+by = [
+    "test:sdk/js/__tests__/local.test.ts::defaults to 30 seconds",
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_local_evaluation_timings_are_the_numbers_the_page_states",
+]
+
+[[unit]]
 text = "For a flag with a split or a rule's own value, which the SDK asks the server about, a change other than turning it off follows the cache lifetime instead (above)."
 by = [
     "test:backend/tests/unit/services/test_sdk_ruleset_vectors.py::test_a_flag_with_a_split_or_a_rule_value_is_remote_while_it_is_active",

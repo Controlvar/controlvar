@@ -829,8 +829,9 @@ variant's `traffic_allocation`.
 The CloudFront edge router (beta) puts a CloudFront distribution in front of your site, with
 a Lambda@Edge function that follows the rules in
 [Set it up in your server or edge](#set-it-up-in-your-server-or-edge): it keeps the routes
-table, asks the assign route about each `GET` of an entry page, and redirects or serves. It
-runs at two of the distribution's events:
+table, asks the assign route about each `GET` of an entry page, and redirects or serves. The
+router is beta on its own: the API's split URL routes carry their own beta label. It runs at
+two of the distribution's events:
 
 - at viewer request, it asks where to send the visitor, and answers a treatment's `302`
   itself, with the visitor-id cookie for a visitor who arrived without one;

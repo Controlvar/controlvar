@@ -94,8 +94,12 @@ text = "Every route is stable by default."
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_compare_flags_changes_to_stable_operations_as_errors"]
 
 [[unit]]
-text = "Stability is a promise about the shape of the route — its URL, parameters, request and response schemas — not about its behaviour."
-by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_compare_flags_changes_to_stable_operations_as_errors"]
+text = "Stability is a promise about the shape of the route — its URL, parameters, request and response schemas — and about what its existing fields mean."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "What may still change is in Changing a stable route."
+by = ["exempt:navigation"]
 
 [[unit]]
 text = "Marking a route beta"
@@ -128,7 +132,7 @@ by = [
 ]
 
 [[unit]]
-text = "Use beta for a route whose request or response is still being shaped by real use — a new analysis endpoint, a first cut of a bulk operation."
+text = "Use beta for the routes of a new feature — a new analysis endpoint, a first cut of a bulk operation — until the feature passes the bar in Leaving beta."
 by = ["exempt:policy"]
 
 [[unit]]
@@ -140,18 +144,42 @@ by = [
 ]
 
 [[unit]]
-text = "A field whose description says it is beta may change too, even on a stable operation; the smoke test still pins it."
+text = "A field whose description says it is beta may change too, even on a stable operation, as an exception to Changing a stable route; the smoke test still pins it."
 by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
 
 [[unit]]
+text = "What beta means"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The word is used for three things:"
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "What is beta | How it is marked | What it means"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A feature or a route | \"(beta)\" beside the feature; x-stability: beta on the route | Its requests, responses and settings may change in any release."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "An analysis's numbers | analysis_status: \"beta\" in the response, with an analysis_notice | Part of the analysis is not yet computed as its fields describe."
+by = ["test:backend/tests/unit/core/test_analysis_status.py::test_a_notice_is_present_exactly_when_beta"]
+
+[[unit]]
+text = "An SDK | A version that starts with 0, such as 0.3.0 | The SDK has not reached 1.0, and its own interface may change in a later release."
+by = ["exempt:policy"]
+
+[[unit]]
 text = "x-stability and analysis_status are different promises"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "x-stability is about the shape of a route."
+text = "x-stability is about a route's shape and what its fields mean."
 by = ["test:backend/tests/unit/core/test_analysis_status.py::test_a_notice_is_present_exactly_when_beta"]
 
 [[unit]]
@@ -163,77 +191,129 @@ text = "The values come from one table, backend/app/core/analysis_status.py."
 by = ["test:backend/tests/unit/core/test_analysis_status.py::test_a_response_follows_a_changed_table_entry"]
 
 [[unit]]
-text = "A route whose numbers are beta is also marked x-stability: beta (the interaction-pair route, #219), because fixing the numbers will change its response."
-by = ["test:backend/tests/unit/core/test_analysis_status.py::test_demoted_routes_are_beta_in_the_openapi_document"]
-
-[[unit]]
-text = "The CUPED route's numbers are ga (#217), and the route stays x-stability: beta while its response is still being shaped: CUPED and winsorization cannot yet be set on one experiment; /interactions/scan stays stable, and its items keep their shape with the interaction, novelty and SUTVA sub-results null: the scan reports overlap only, and novelty and SUTVA are not offered."
+text = "The two are set separately:"
 by = [
     "test:backend/tests/unit/core/test_analysis_status.py::test_the_table_holds_exactly_the_expected_statuses",
-    "test:backend/tests/unit/core/test_analysis_status.py::test_the_neighbouring_routes_stay_stable",
-    "test:backend/tests/unit/services/test_interaction_detection_service.py",
+    "test:backend/tests/unit/core/test_analysis_status.py::test_demoted_routes_are_beta_in_the_openapi_document",
 ]
 
 [[unit]]
-text = "GET /api/v1/holdout/{holdout_id}/results is beta in both senses (#445): its numbers carry analysis_status: \"beta\" and the route is x-stability: beta."
+text = "The interaction-pair route (#219) and GET /api/v1/holdout/{holdout_id}/results (#445) are beta in both senses."
 by = [
+    "test:backend/tests/unit/core/test_analysis_status.py::test_the_table_holds_exactly_the_expected_statuses",
     "test:backend/tests/unit/core/test_analysis_status.py::test_demoted_routes_are_beta_in_the_openapi_document",
     "test:backend/tests/integration/api/test_holdout_results.py",
 ]
 
 [[unit]]
-text = "POST /api/v1/results/{id}/post-stratification is beta as well (#443), and is in neither API document (#963): it answers 501 for every existing experiment, 404 for an unknown one and 422 for a malformed body, rather than report numbers that do not come from an experiment's own assignments and events."
+text = "The CUPED route's numbers are ga (#217), and the route is x-stability: beta."
+by = [
+    "test:backend/tests/unit/core/test_analysis_status.py::test_the_table_holds_exactly_the_expected_statuses",
+    "test:backend/tests/unit/core/test_analysis_status.py::test_demoted_routes_are_beta_in_the_openapi_document",
+]
+
+[[unit]]
+text = "The sequential analysis is the other way round: see Beta numbers on a stable route."
+by = [
+    "test:backend/tests/unit/core/test_analysis_status.py::test_the_table_holds_exactly_the_expected_statuses",
+    "test:backend/tests/unit/core/test_analysis_status.py::test_the_neighbouring_routes_stay_stable",
+]
+
+[[unit]]
+text = "/interactions/scan is stable and has no analysis_status."
+by = [
+    "test:backend/tests/unit/core/test_analysis_status.py::test_the_neighbouring_routes_stay_stable",
+    "test:backend/tests/unit/core/test_analysis_status.py::test_the_stable_scan_schema_is_not_labelled",
+]
+
+[[unit]]
+text = "Its items keep their shape with the interaction, novelty and SUTVA sub-results null: the scan reports overlap only, and novelty and SUTVA are not offered."
+by = [
+    "test:backend/tests/unit/core/test_analysis_status.py::test_scan_items_carry_null_sub_results",
+    "test:backend/tests/unit/services/test_interaction_detection_service.py",
+]
+
+[[unit]]
+text = "POST /api/v1/results/{id}/post-stratification is beta (#443) and is in neither API document (#963): it answers 501 for every existing experiment, 404 for an unknown one and 422 for a malformed body, rather than report numbers that do not come from an experiment's own assignments and events."
 by = [
     "test:backend/tests/integration/api/test_post_strat_api.py",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_the_post_stratification_route_is_not_in_the_published_documents",
 ]
 
 [[unit]]
-text = "GET /api/v1/results/{id}/balanced-groups is beta too (#448): it answers for an experiment that balances its split within groups, and its response may still change."
-by = [
-    "test:backend/tests/smoke/test_openapi_snapshot.py::test_the_balanced_groups_route_is_beta_and_carries_no_place_in_a_group",
-    "test:backend/tests/integration/api/test_balanced_groups_results.py::test_an_experiment_that_balances_nothing_answers_409",
-]
+text = "Leaving beta"
+by = ["exempt:label"]
 
 [[unit]]
-text = "GET /api/v1/results/{id}/segments/{segment_id} is beta too (#1933): it answers for one ID-list segment's members, and its response may still change."
-by = [
-    "test:backend/tests/smoke/test_openapi_snapshot.py::test_the_segment_results_route_is_beta_and_adds_only_its_two_components",
-    "test:backend/tests/integration/api/test_segment_results_api.py::test_fixture_m_matches_the_hand_counts",
-]
+text = "A feature leaves beta when it has passed a soak: the release's code runs for at least 72 hours on simulated traffic shaped like real use, including failures planned in advance, and its results are checked against expected results worked out separately."
+by = ["exempt:policy"]
 
 [[unit]]
-text = "POST /api/v1/admin/app-users/erase is beta too (#2042): it erases one app user's data for a superuser, and its response may still change (Erase one app user's data)."
-by = [
-    "test:backend/tests/unit/api/test_capabilities_beta_operations.py::test_a_core_operation_the_page_calls_beta_is_beta",
-    "test:backend/tests/integration/api/test_app_user_erase_api.py::test_only_a_superuser_may_erase",
-]
+text = "A soak is not use by customers."
+by = ["exempt:policy"]
 
 [[unit]]
-text = "POST /api/v1/experiments/{experiment_id}/unarchive is beta too (#2278): it brings an archived experiment that has ended back to completed, and its response may still change (Unarchive Experiment)."
-by = [
-    "test:backend/tests/unit/api/test_capabilities_beta_operations.py::test_a_core_operation_the_page_calls_beta_is_beta",
-    "test:backend/tests/integration/api/test_experiment_unarchive.py::test_unarchive_returns_an_ended_experiment_to_completed",
-]
+text = "An outside service, such as a data warehouse or an identity provider, may be replaced by a stand-in; the feature's page then says so."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "The maintainers decide, in the pull request that promotes the feature, which gives the soak's result."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "A feature that does not pass stays beta and can try again in a later release."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "After a release, a promoted feature does not go back to beta."
+by = ["exempt:policy"]
 
 [[unit]]
 text = "Changing a stable route"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "Do not."
-by = ["exempt:baseline"]
+text = "A stable route keeps its path, its method, its existing fields and what they mean."
+by = ["exempt:policy"]
 
 [[unit]]
-text = "Add a new route (mark it beta while it settles) or bump the API version."
-by = ["exempt:baseline"]
+text = "It may gain:"
+by = ["exempt:policy"]
 
 [[unit]]
-text = "If a change to a stable route is unavoidable — a security fix that has to remove a field, say — regenerate the snapshots with make openapi, and say in the pull request which stable operations changed and why; the smoke test's failure message lists them by method and path, with the first differing keys."
+text = "optional request fields; leaving one out changes nothing;"
+by = ["exempt:policy"]
+
+[[unit]]
+text = "response fields;"
+by = ["exempt:policy"]
+
+[[unit]]
+text = "enum values and error codes, only for something new that a request or a stored object uses."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "What worked before gets the same values and is not newly refused."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "Clients should ignore fields they do not know, and handle an unknown enum value or error code without failing."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "The flag ruleset is stricter: a flag that its format cannot express is marked for the server to evaluate, or the format gets a new schema number."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "Any other change needs a new route (mark it beta) or a new API version, unless it is unavoidable: a security fix that has to remove a field, say, or a fix for a wrong result."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "For every change to a stable route, one that only adds included, add a row to the table below, regenerate the snapshots with make openapi, and say in the pull request which stable operations changed and why; the smoke test's failure message lists them by method and path, with the first differing keys."
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_compare_flags_changes_to_stable_operations_as_errors"]
 
 [[unit]]
-text = "Stable operations changed this way:"
+text = "Changes made to stable operations so far, some before this rule was written:"
 by = ["exempt:label"]
 
 [[unit]]

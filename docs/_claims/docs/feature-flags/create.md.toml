@@ -432,7 +432,7 @@ text = "Optional: require other flags"
 by = ["exempt:label"]
 
 [[unit]]
-text = "A flag can require other flags: it is then on for a user only while each flag it requires gives that user what it requires."
+text = "A flag can require other flags (beta): it is then on for a user only while each flag it requires gives that user what it requires."
 by = [
     "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
     "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value",
