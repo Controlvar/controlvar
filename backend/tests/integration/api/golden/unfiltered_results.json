@@ -4,8 +4,8 @@
    "bayesian_results": {
     "analysis": "proportion",
     "decision": "CONTINUE",
-    "decision_reason": null,
-    "engine_version": "1.28.0",
+    "decision_reason": "too_little_data",
+    "engine_version": "1.29.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -453,8 +453,8 @@
    "bayesian_results": {
     "analysis": "proportion",
     "decision": "CONTINUE",
-    "decision_reason": null,
-    "engine_version": "1.28.0",
+    "decision_reason": "too_little_data",
+    "engine_version": "1.29.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -981,8 +981,8 @@
    "bayesian_results": {
     "analysis": "proportion",
     "decision": "CONTINUE",
-    "decision_reason": null,
-    "engine_version": "1.28.0",
+    "decision_reason": "too_little_data",
+    "engine_version": "1.29.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1430,8 +1430,8 @@
    "bayesian_results": {
     "analysis": "proportion",
     "decision": "CONTINUE",
-    "decision_reason": null,
-    "engine_version": "1.28.0",
+    "decision_reason": "too_little_data",
+    "engine_version": "1.29.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1878,8 +1878,8 @@
   "snapshot_bayesian": {
    "analysis": "proportion",
    "decision": "CONTINUE",
-   "decision_reason": null,
-   "engine_version": "1.28.0",
+   "decision_reason": "too_little_data",
+   "engine_version": "1.29.0",
    "is_enabled": true,
    "metric_id": "19330000-0000-4000-8000-000000000021",
    "n_samples": 100000,
@@ -1920,8 +1920,8 @@
    "bayesian_results": {
     "analysis": "proportion",
     "decision": "CONTINUE",
-    "decision_reason": null,
-    "engine_version": "1.28.0",
+    "decision_reason": "too_little_data",
+    "engine_version": "1.29.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -2409,5 +2409,5 @@
    "winsorization": null
   }
  },
- "engine_version": "1.28.0"
+ "engine_version": "1.29.0"
 }

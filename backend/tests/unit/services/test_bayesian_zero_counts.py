@@ -5,9 +5,14 @@ set up in 0.54.0, which it reads as zero in every arm: if Bayesian analysis
 is on, its Bayesian ``decision`` can still read ``STOP_WINNER`` from those
 zeros when the arms differ in size (with the default prior, when an arm has
 under 3% of the users), as it can for any experiment before its first
-conversion. That release's engine is this one's
-(``BayesianService.analyze``), so this file holds the sentence's safe side
-here, as a pure function: every arm at zero conversions, and
+conversion. That release decides with ``should_stop`` alone on the numbers
+``BayesianService.analyze`` computes (the posteriors, the probabilities to be
+best and the expected losses, which #2719 leaves unchanged). Since #2719 this
+release's own ``analyze`` answers ``CONTINUE`` for every such case, because no
+arm has 10 conversions, so it can no longer stand in for the release before:
+this file decides each case with ``should_stop`` on ``analyze``'s numbers,
+the earlier release's rule, and holds the sentence's safe side there, as a
+pure function: every arm at zero conversions, and
 
 * with the default config, two arms, the smaller at 3% of the users rounded
   up, for 34 to 100,000 users, in either order and either direction:
@@ -22,7 +27,7 @@ to be best is (1 + n_larger) / (2 + n_total), at most 0.970 at 3%, below
 the API's 100,000 draws; a threshold of 0.96 turns the 3% rows from 100
 users up into ``STOP_WINNER``. Under the 3% the rule can stop, and with a prior
 alpha above 1 it can stop at much less uneven splits; neither is asserted
-here (the engine's rule is #2719's to change).
+here (#2719 changed this release's rule, not the earlier one's).
 """
 
 from __future__ import annotations
@@ -32,7 +37,7 @@ from typing import List
 import pytest
 
 from backend.app.schemas.bayesian import BayesianConfig, BayesianDecision
-from backend.app.services.bayesian_service import BayesianService
+from backend.app.services.bayesian_service import BayesianService, should_stop
 
 pytestmark = pytest.mark.unit
 
@@ -56,12 +61,21 @@ def _zeros(sizes: List[int]) -> List[dict]:
 
 
 def _decisions(service: BayesianService, sizes: List[int], lower_is_better: bool):
+    """The release before 0.54.0's decision on each seed: ``should_stop`` on
+    the posteriors, with the probabilities to be best and the expected losses
+    ``analyze`` computed from them (in the metric's direction)."""
     out = []
     for seed in SEEDS:
         result = service.analyze(
             _zeros(sizes), seed=seed, lower_is_better=lower_is_better
         )
-        out.append((seed, result["decision"], result["probability_to_be_best"]))
+        decision = should_stop(
+            result["posteriors"],
+            service.config,
+            losses=result["expected_loss"],
+            ptbb=result["probability_to_be_best"],
+        )
+        out.append((seed, decision, result["probability_to_be_best"]))
     return out
 
 

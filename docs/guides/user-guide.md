@@ -426,7 +426,9 @@ analysis of the primary metric: its decision (*Continue*, *Stop: a winner is cle
 variants are equivalent* or *Stop: a meaningful difference is unlikely*) and, for each variant,
 the chance it is the best, the expected loss, the posterior mean and the credible interval. On a
 completed or archived experiment, which takes no more users, *Continue* reads *No stopping rule
-met, and this experiment has ended*. It is a second analysis and does not change the
+met, and this experiment has ended*. For a conversion metric, while a variant has fewer than 10
+users who converted or fewer than 10 who did not, no stopping rule is applied, and a line under
+the decision says so. It is a second analysis and does not change the
 recommendation. When Bayesian analysis is on but the results carry none, a line says it could not
 be computed. The method is described in [Bayesian analysis](../api/bayesian.md).
 

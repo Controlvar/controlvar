@@ -1,6 +1,10 @@
 import React from 'react';
 import { unknownValueText } from '@/types/experiments';
-import { BayesianDecision, BayesianResultsResponse } from '@/types/results';
+import {
+  BayesianDecision,
+  BayesianDecisionReason,
+  BayesianResultsResponse,
+} from '@/types/results';
 import {
   formatAmount,
   isFiniteNumber,
@@ -71,6 +75,28 @@ export const BAYESIAN_NO_DATA = 'The Bayesian analysis has no data yet.';
 export const BAYESIAN_CONTROL_MEAN_ZERO =
   "No stopping decision can be reached while the control's mean is 0: the loss threshold " +
   'and the equivalence range are fractions of it.';
+/**
+ * Shown for `decision_reason: "too_little_data"` (#2719). Worded to hold on an
+ * ended experiment too, and to name the minimum, not the chance to be best, as
+ * what holds the decision back.
+ */
+export const BAYESIAN_TOO_LITTLE_DATA =
+  'No stopping rule is applied while a variant has fewer than 10 users who converted or ' +
+  'fewer than 10 who did not, so neither a winner nor equivalence is declared, whatever ' +
+  'the chance to be best.';
+
+/** Fixed copy for each `decision_reason` the API can send; any other shows nothing. */
+export const BAYESIAN_DECISION_REASONS: Record<BayesianDecisionReason, string> = {
+  control_mean_zero: BAYESIAN_CONTROL_MEAN_ZERO,
+  too_little_data: BAYESIAN_TOO_LITTLE_DATA,
+};
+
+function reasonLine(reason: string | null | undefined): string | null {
+  if (reason && Object.prototype.hasOwnProperty.call(BAYESIAN_DECISION_REASONS, reason)) {
+    return BAYESIAN_DECISION_REASONS[reason as BayesianDecisionReason];
+  }
+  return null;
+}
 
 function decisionLabel(
   decision: BayesianDecision | null | undefined,
@@ -123,7 +149,9 @@ function formatInterval(
  *
  * - `bayesian.is_enabled`: the decision and a row per variant. On a
  *   completed or archived experiment, `CONTINUE` reads
- *   `BAYESIAN_CONTINUE_ENDED`; the other decisions keep their labels.
+ *   `BAYESIAN_CONTINUE_ENDED`; the other decisions keep their labels. A
+ *   `decision_reason` the API can send adds its line under the decision
+ *   (`BAYESIAN_DECISION_REASONS`), whatever the status; any other adds none.
  * - enabled with no variant rows: says there is no data yet.
  * - no block (or not enabled) while the experiment has Bayesian on: a muted
  *   line saying it could not be computed.
@@ -171,6 +199,7 @@ export function BayesianPanel({
   const rows = bayesian.variant_results ?? [];
   const asMean = bayesian.analysis === 'mean';
   const formatValue = asMean ? formatMean : formatRate;
+  const reason = reasonLine(bayesian.decision_reason);
   return (
     <section aria-labelledby="bayesian-heading" data-testid="bayesian-panel" className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -195,9 +224,9 @@ export function BayesianPanel({
           {note}
         </p>
       )}
-      {bayesian.decision_reason === 'control_mean_zero' && (
+      {reason && (
         <p className="text-sm text-slate-600" data-testid="bayesian-decision-reason">
-          {BAYESIAN_CONTROL_MEAN_ZERO}
+          {reason}
         </p>
       )}
       {srmWarning && (

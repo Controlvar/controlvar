@@ -1885,7 +1885,9 @@ class AnalysisService:
 
         Returns:
             BayesianResultsResponse with posterior distributions, PtBB,
-            expected loss, a BayesianDecision, and seed provenance.
+            expected loss, a BayesianDecision and its ``decision_reason``
+            (``too_little_data`` while a variant is under the minimum,
+            ``bayesian_service.MIN_OUTCOME_COUNT``), and seed provenance.
         """
         service = BayesianService(self._bayesian_config(experiment))
 
@@ -1949,6 +1951,7 @@ class AnalysisService:
             metric_id=metric.id if metric is not None else None,
             analysis="proportion",
             decision=decision,
+            decision_reason=analysis["decision_reason"],
             variant_results=variant_results,
             seed=seed,
             n_samples=int(n_samples),
