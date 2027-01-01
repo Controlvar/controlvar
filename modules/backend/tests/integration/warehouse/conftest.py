@@ -22,6 +22,7 @@ from __future__ import annotations
 import dataclasses
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional
@@ -30,7 +31,8 @@ import pytest
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.main import app
@@ -354,6 +356,126 @@ class Harness:
                 return run
             assert time.monotonic() < deadline, f"run did not finish: {run}"
             time.sleep(0.05)
+
+    # -- two requests at once ------------------------------------------------
+
+    def while_it_reads_the_warehouse(self, request: Callable, act: Callable):
+        """Hold ``request`` where it reads the warehouse, run ``act``, let the
+        request finish; what the two returned."""
+        answers: List[Any] = []
+        self.gate = threading.Event()
+        held = threading.Thread(target=lambda: answers.append(request()))
+        held.start()
+        try:
+            assert self.entered.acquire(timeout=20)
+            done = act()
+        finally:
+            self.gate.set()
+            held.join(30)
+            self.gate = None
+        return answers[0], done
+
+    def row_is_held(self, table: str, row_id: str) -> bool:
+        """Whether an open transaction keeps an edit of the row waiting."""
+        with self.db.get_bind().connect() as other:
+            try:
+                other.execute(
+                    text(
+                        f"SELECT 1 FROM test_experimentation.{table} "
+                        "WHERE id = :id FOR NO KEY UPDATE NOWAIT"
+                    ),
+                    {"id": row_id},
+                )
+            except OperationalError as exc:
+                assert exc.orig.pgcode == "55P03", exc
+                return True
+        return False
+
+    def while_it_saves(
+        self, step: str, table: str, row_id: str, save: Callable, other: Callable
+    ):
+        """Hold ``save`` at ``step``, a function of the API module it calls
+        after it has read its row; run ``other``; let ``save`` go on once
+        ``other`` has finished, or is about to wait for that row.  What the
+        two returned."""
+        held, go = threading.Event(), threading.Event()
+        answers: Dict[str, Any] = {}
+        original = getattr(wa, step)
+
+        def hold(*args, **kwargs):
+            if not held.is_set():
+                held.set()
+                assert go.wait(30)
+            return original(*args, **kwargs)
+
+        def about_to_read(conn, cursor, statement, *rest):
+            if (
+                table in statement
+                and "FOR NO KEY UPDATE" in statement
+                and "NOWAIT" not in statement
+                and self.row_is_held(table, row_id)
+            ):
+                go.set()
+
+        def run_other():
+            try:
+                answers["other"] = other()
+            finally:
+                go.set()
+
+        first = threading.Thread(target=lambda: answers.update(save=save()))
+        second = threading.Thread(target=run_other)
+        engine = self.db.get_bind()
+        with self.monkeypatch.context() as patch:
+            patch.setattr(wa, step, hold)
+            first.start()
+            assert held.wait(20)
+            event.listen(engine, "before_cursor_execute", about_to_read)
+            try:
+                second.start()
+                second.join(60)
+                first.join(60)
+            finally:
+                event.remove(engine, "before_cursor_execute", about_to_read)
+        return answers["save"], answers["other"]
+
+    def with_a_delete_waiting(self, table: str, save: Callable, delete: Callable):
+        """Hold ``save`` where it writes its audit row, its own row held; start
+        ``delete``, which waits for that row; then hold ``save`` again just
+        after its commit, until the delete has finished.  What the two
+        returned."""
+        held, go, deleted = (threading.Event() for _ in range(3))
+        original = wa._audit
+
+        def hold(db, *args, **kwargs):
+            if not held.is_set():
+                event.listen(db, "after_commit", lambda _: deleted.wait(20), once=True)
+                held.set()
+                assert go.wait(20)
+            return original(db, *args, **kwargs)
+
+        def about_to_delete(conn, cursor, statement, *rest):
+            if statement.startswith("DELETE") and table in statement:
+                go.set()
+
+        def run_delete():
+            try:
+                return delete()
+            finally:
+                go.set()
+                deleted.set()
+
+        engine = self.db.get_bind()
+        with self.monkeypatch.context() as patch, ThreadPoolExecutor(2) as threads:
+            patch.setattr(wa, "_audit", hold)
+            event.listen(engine, "before_cursor_execute", about_to_delete)
+            try:
+                saved = threads.submit(save)
+                assert held.wait(20)
+                done = threads.submit(run_delete)
+                return saved.result(60), done.result(60)
+            finally:
+                event.remove(engine, "before_cursor_execute", about_to_delete)
 
     def close(self) -> None:
         if self.gate is not None:
