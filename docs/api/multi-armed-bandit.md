@@ -254,7 +254,7 @@ The cadence is `BANDIT_UPDATE_INTERVAL_MINUTES` (default 5). It does not run und
 
 With several API processes, the weights are still updated once per interval: a process whose turn comes later in
 the same interval finds the recorded run and skips it. A failed run does not count, so the next process whose turn
-comes tries again. A restarted API waits until the next update is due.
+comes tries again. A restarted API waits until the next update is due, or runs it at once if it is overdue.
 
 ### Where the counts come from
 

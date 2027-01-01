@@ -382,8 +382,11 @@ text = "A failed run does not count, so the next process whose turn comes tries 
 by = ["test:backend/tests/unit/core/test_scheduler_lock.py::TestOncePerInterval::test_a_failed_run_does_not_use_up_the_interval"]
 
 [[unit]]
-text = "A restarted API waits until the next update is due."
-by = ["test:backend/tests/integration/services/test_bandit_history_db.py::TestOneUpdatePerInterval::test_the_second_process_writes_nothing"]
+text = "A restarted API waits until the next update is due, or runs it at once if it is overdue."
+by = [
+    "test:backend/tests/integration/services/test_bandit_history_db.py::TestOneUpdatePerInterval::test_the_second_process_writes_nothing",
+    "test:backend/tests/unit/core/test_scheduler_lock.py::TestOncePerInterval::test_when_the_next_run_is_due",
+]
 
 [[unit]]
 text = "Where the counts come from"
