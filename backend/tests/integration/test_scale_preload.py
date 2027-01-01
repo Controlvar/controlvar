@@ -27,21 +27,23 @@ from pathlib import Path
 
 import psycopg2
 import pytest
+from sqlalchemy import text
 
 from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event, normalize_event_timestamp
 from backend.app.models.experiment import Experiment, ExperimentStatus, Variant
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
 from backend.app.models.metrics.metric import RawMetric
+from backend.app.services.feature_flag_service import FeatureFlagService
 
 pytestmark = pytest.mark.integration
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "scale_stack.py"
 
 
-def _load():
+def _load(name="scale_stack_for_preload", script=SCRIPT):
     # In sys.modules before exec_module, as the module's docstring requires.
-    spec = importlib.util.spec_from_file_location("scale_stack_for_preload", SCRIPT)
+    spec = importlib.util.spec_from_file_location(name, script)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -177,6 +179,51 @@ def test_a_second_call_loads_nothing(test_db, db_session, scale_ab):
         db_session.query(RawMetric).filter(RawMetric.user_id.like(f"{PREFIX}%")).count()
         == 8
     )
+
+
+def test_the_rows_an_evaluation_stores_are_the_ones_the_load_verdict_expects(
+    test_db, db_session, scale_ab
+):
+    """scale_load.py's own query, around real evaluations: two rows each, and a
+    third when a rule matched."""
+    sl = _load("scale_load_for_preload", SCRIPT.with_name("scale_load.py"))
+    conditions = [{"attribute": "country", "operator": "eq", "value": "US"}]
+    flag = FeatureFlag(
+        key="scale_preload_test_rule",
+        name="rule",
+        status=FeatureFlagStatus.ACTIVE,
+        rollout_percentage=0,
+        targeting_rules={
+            "rules": [
+                {
+                    "id": "r-1",
+                    "rule": {"operator": "and", "conditions": conditions},
+                    "rollout_percentage": 100,
+                }
+            ]
+        },
+    )
+    db_session.add(flag)
+    db_session.commit()
+
+    def stored():
+        answer = db_session.execute(text(sl.STORED_SQL.format(schema=SCHEMA))).scalar()
+        return dict(zip(sl.STORED, map(int, answer.split("|"))))
+
+    before, reasons = stored(), []
+    for user, country in ((f"{PREFIX}a", "US"), (f"{PREFIX}b", "FR")):
+        answer = FeatureFlagService(db_session).evaluate_flag_detailed(
+            flag, user, {"country": country}
+        )
+        reasons.append(answer["reason"])
+    now = stored()
+    assert reasons == ["targeting_rule", "rollout"]
+    assert {kind: now[kind] - before[kind] for kind in sl.STORED} == {
+        "flag_evaluation": 2,
+        "latency": 2,
+        "rule_match": 1,
+        "all": 5,
+    }
 
 
 def test_it_refuses_a_partly_loaded_experiment(test_db, db_session, scale_ab):

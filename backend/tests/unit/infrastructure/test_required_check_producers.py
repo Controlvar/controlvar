@@ -40,6 +40,7 @@ DYNAMIC_NAMES = {
     ("pull_request", "sdk-unit-tests.yml", "linux"),
     # The measurement's matrix comes from its plan job; it runs only on a
     # dispatch (its plan job's if:), and is never a required check.
+    ("pull_request", "scale-evidence.yml", "load"),
     ("pull_request", "scale-evidence.yml", "measure"),
 }
 

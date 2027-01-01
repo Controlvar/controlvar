@@ -501,10 +501,11 @@ def cmd_up(work: Path, port: Optional[int], io: Io) -> None:
 # -- fixtures ------------------------------------------------------------------
 
 
-def flag_payloads() -> List[Dict[str, Any]]:
-    """The 100 flags: the first RULE_FLAG_COUNT carry RULE."""
+def flag_payloads(count: int = FLAG_COUNT) -> List[Dict[str, Any]]:
+    """The *count* flags: RULE_FLAG_COUNT of every FLAG_COUNT, the first ones,
+    carry RULE."""
     flags = []
-    for index in range(FLAG_COUNT):
+    for index in range(count):
         key = f"{FLAG_PREFIX}{index:03d}"
         payload: Dict[str, Any] = {
             "key": key,
@@ -513,7 +514,7 @@ def flag_payloads() -> List[Dict[str, Any]]:
             "is_active": True,
             "rollout_percentage": FLAG_ROLLOUT_PERCENTAGE,
         }
-        if index < RULE_FLAG_COUNT:
+        if index < count * RULE_FLAG_COUNT // FLAG_COUNT:
             payload["targeting_rules"] = json.loads(json.dumps(RULE))
         flags.append(payload)
     return flags
@@ -577,17 +578,8 @@ class Api:
             raise Failed(f"{method} {path} did not answer JSON") from err
 
 
-def _items(data: Any) -> List[Dict[str, Any]]:
-    items = data.get("items") if isinstance(data, dict) else data
-    return [item for item in items or [] if isinstance(item, dict)]
-
-
-def _status(item: Mapping[str, Any]) -> str:
-    return str(item.get("status", "")).lower()
-
-
-def create_fixtures(work: Path, values: Mapping[str, str], io: Io) -> Dict[str, Any]:
-    """The flags, scale_ab and the two API keys, each created only if missing."""
+def signed_in(values: Mapping[str, str], io: Io) -> Api:
+    """The stack's API, as its first superuser."""
     api = Api(values, io)
     login = api.call(
         "POST",
@@ -600,15 +592,37 @@ def create_fixtures(work: Path, values: Mapping[str, str], io: Io) -> Dict[str, 
     api.token = (login or {}).get("access_token")
     if not api.token:
         raise Failed("the sign-in answered without an access token")
+    return api
+
+
+def _items(data: Any) -> List[Dict[str, Any]]:
+    items = data.get("items") if isinstance(data, dict) else data
+    return [item for item in items or [] if isinstance(item, dict)]
+
+
+def _status(item: Mapping[str, Any]) -> str:
+    return str(item.get("status", "")).lower()
+
+
+def create_fixtures(
+    work: Path, values: Mapping[str, str], io: Io, flag_count: int = FLAG_COUNT
+) -> Dict[str, Any]:
+    """The flags, scale_ab and the two API keys, each created only if missing."""
+    api = signed_in(values, io)
 
     existing = {
         item.get("key"): item
         for item in _items(
-            api.call("GET", f"/api/v1/feature-flags/?search={FLAG_PREFIX}&limit=200")
+            api.call(
+                "GET",
+                f"/api/v1/feature-flags/?search={FLAG_PREFIX}"
+                f"&limit={max(200, flag_count)}",
+            )
         )
     }
     created = 0
-    for payload in flag_payloads():
+    payloads = flag_payloads(flag_count)
+    for payload in payloads:
         found = existing.get(payload["key"])
         if found is None:
             api.call("POST", "/api/v1/feature-flags/", payload, ok=(200, 201))
@@ -618,7 +632,7 @@ def create_fixtures(work: Path, values: Mapping[str, str], io: Io) -> Dict[str, 
                 f"the flag {payload['key']} exists but is {_status(found)}, not "
                 f"active: this is not a stack the harness set up as it is"
             )
-    io.say(f"flags: {created} created, {FLAG_COUNT - created} already there")
+    io.say(f"flags: {created} created, {flag_count - created} already there")
 
     experiments = [
         item
@@ -671,8 +685,8 @@ def create_fixtures(work: Path, values: Mapping[str, str], io: Io) -> Dict[str, 
         "base_url": values["PUBLIC_BASE_URL"],
         "api_keys": keys,
         "flags": {
-            "rule": [f["key"] for f in flag_payloads() if "targeting_rules" in f],
-            "plain": [f["key"] for f in flag_payloads() if "targeting_rules" not in f],
+            "rule": [f["key"] for f in payloads if "targeting_rules" in f],
+            "plain": [f["key"] for f in payloads if "targeting_rules" not in f],
         },
         "rule_context": RULE_CONTEXT,
         "experiment": {
@@ -740,10 +754,18 @@ def preload_argv(work: Path) -> List[str]:
     )
 
 
-def cmd_fixtures(work: Path, users: int, events: int, raw_metrics: int, io: Io) -> None:
+def cmd_fixtures(
+    work: Path,
+    users: int,
+    events: int,
+    raw_metrics: int,
+    io: Io,
+    flag_count: int = FLAG_COUNT,
+) -> None:
+    _count(flag_count, "--flags", 2)
     stdin = preload_input(users, events, raw_metrics)
     values = own_env(work)
-    fixtures = create_fixtures(work, values, io)
+    fixtures = create_fixtures(work, values, io, flag_count)
     fixtures["returning_users"]["count"] = users
     write_private(work / "fixtures.json", json.dumps(fixtures, indent=2) + "\n")
     io.say(f"wrote {work / 'fixtures.json'} (mode 0600)")
@@ -800,6 +822,12 @@ def parser() -> argparse.ArgumentParser:
         if name == "fixtures":
             for option in ("--users", "--events", "--raw-metrics"):
                 command.add_argument(option, type=int, required=True)
+            command.add_argument(
+                "--flags",
+                type=int,
+                default=FLAG_COUNT,
+                help=f"how many flags (default {FLAG_COUNT})",
+            )
     return top
 
 
@@ -811,7 +839,9 @@ def main(argv: Optional[Sequence[str]] = None, io: Optional[Io] = None) -> int:
         if args.command == "up":
             cmd_up(work, args.http_port, io)
         elif args.command == "fixtures":
-            cmd_fixtures(work, args.users, args.events, args.raw_metrics, io)
+            cmd_fixtures(
+                work, args.users, args.events, args.raw_metrics, io, args.flags
+            )
         else:
             cmd_down(work, io)
     except Refused as err:

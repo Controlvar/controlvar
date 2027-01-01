@@ -17,6 +17,16 @@ name: Scale evidence
 # mode (never publishable), then reads the latency calibration against a
 # stalling stub (V18) without being failed by it. A dispatch with mode=smoke runs the same one job, so a branch
 # that is never a pull request head can run it (the live tampers).
+# Dispatched with mode=load, it answers a question about a branch (#2745):
+# does an api image built from `image_branch` hold the fixed rates of
+# tests/scale/load.json within that file's limits? `load-plan` resolves the
+# branch to one commit; each `load` job builds that commit's api image under
+# the name compose.yml gives it, starts the same stack, and measures one run
+# (scripts/scale_load.py run); `load-verdict` judges every run from its request
+# rows and fails unless each gate's runs are all there and within the limits.
+# The workflow, the harness and the limits are the dispatched ref's, never the
+# branch's. Nothing it uploads is for publication, and merge, render and
+# provenance refuse it.
 # `provenance` verifies any results file the pull request adds or changes
 # against the artifact of the run it names.
 #
@@ -33,11 +43,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'measure: the matrix below; smoke: the pull request smoke and calibration (one job)'
+        description: 'measure: the matrix below; smoke: the pull request smoke and calibration (one job); load: a branch at a fixed rate, with a verdict'
         type: choice
         options:
           - measure
           - smoke
+          - load
         default: measure
       scenarios:
         description: 'Request types to measure, space-separated (default: all six)'
@@ -49,11 +60,17 @@ on:
         type: string
         required: false
         default: '3'
+      image_branch:
+        description: 'mode=load only: the branch of this repository whose api image is measured'
+        type: string
+        required: false
+        default: 'main'
   pull_request:
     paths:
       - 'tests/scale/**'
       - 'scripts/scale_stack.py'
       - 'scripts/scale_run.py'
+      - 'scripts/scale_load.py'
       - '.github/workflows/scale-evidence.yml'
       - 'docs/self-hosting/capacity.md'
       - 'docs/performance/scale-results/**'
@@ -268,6 +285,134 @@ jobs:
       - name: Take the stack down
         if: always()
         run: python3 scripts/scale_stack.py down --work "$RUNNER_TEMP/scale-work"
+
+  # mode=load: a branch's api image at the fixed rates of tests/scale/load.json.
+  load-plan:
+    name: load plan
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'load'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      revision: ${{ steps.plan.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: The runs, and the branch's commit
+        id: plan
+        env:
+          IMAGE_BRANCH: ${{ inputs.image_branch }}
+        run: |
+          plan="$(python3 scripts/scale_load.py plan --branch="$IMAGE_BRANCH")"
+          printf '%s\n' "$plan"
+          printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
+
+  load:
+    name: load (${{ matrix.step }}, run ${{ matrix.rep }})
+    needs: load-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix: ${{ fromJSON(needs.load-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out the branch's commit beside the harness
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.load-plan.outputs.revision }}
+          path: image-source
+
+      # Under the name compose.yml gives the api image, so that `up` starts it
+      # without a pull; `run` refuses an api whose revision label is not this
+      # commit.
+      - name: Build the branch's api image
+        env:
+          REVISION: ${{ needs.load-plan.outputs.revision }}
+        run: |
+          image="$(python3 scripts/scale_load.py image)"
+          docker build \
+            --build-arg BUILD_DATE="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+            --build-arg GIT_COMMIT="$REVISION" \
+            --build-arg OS_PACKAGES_REFRESHED="$(date -u +%Y-%m-%d)" \
+            --target core \
+            -t "$image" \
+            -f image-source/backend/Dockerfile \
+            image-source
+
+      - name: Start the harness's own stack
+        run: python3 scripts/scale_stack.py up --work "$RUNNER_TEMP/scale-work"
+
+      - name: Load the fixtures
+        run: python3 scripts/scale_load.py fixtures --work "$RUNNER_TEMP/scale-work"
+
+      - name: Measure
+        env:
+          STEP: ${{ matrix.step }}
+          REP: ${{ matrix.rep }}
+          REVISION: ${{ needs.load-plan.outputs.revision }}
+        run: >-
+          python3 scripts/scale_load.py run --work "$RUNNER_TEMP/scale-work"
+          --step "$STEP" --rep "$REP" --revision "$REVISION"
+          --out "$RUNNER_TEMP/scale-out"
+
+      - name: Upload the run's facts and rows (not for publication)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-job-${{ matrix.step }}-${{ matrix.rep }}
+          path: |
+            ${{ runner.temp }}/scale-out/load.json
+            ${{ runner.temp }}/scale-out/rows.csv.gz
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Take the stack down
+        if: always()
+        run: python3 scripts/scale_stack.py down --work "$RUNNER_TEMP/scale-work"
+
+  # Runs when a load job failed too: a missing run is a failed gate, said so.
+  load-verdict:
+    name: load verdict
+    needs: [load-plan, load]
+    if: ${{ !cancelled() && needs.load-plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # merge-multiple stays off: each run keeps its own load-job-* directory,
+      # which is where the verdict looks for it. With only one artifact the
+      # files land straight in the path, and the verdict fails on the others.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: load-job-*
+          path: ${{ runner.temp }}/load-jobs
+
+      - name: Judge every run against tests/scale/load.json
+        env:
+          REVISION: ${{ needs.load-plan.outputs.revision }}
+        run: >-
+          python3 scripts/scale_load.py verdict --jobs "$RUNNER_TEMP/load-jobs"
+          --out "$RUNNER_TEMP/load-verdict/verdict.json" --revision "$REVISION"
+
+      - name: Upload the verdict (not for publication)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-verdict
+          path: ${{ runner.temp }}/load-verdict/verdict.json
+          if-no-files-found: error
+          retention-days: 90
 
   provenance:
     name: provenance

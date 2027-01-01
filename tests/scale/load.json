@@ -1,0 +1,54 @@
+{
+  "runs": 3,
+  "flags": 500,
+  "latency_checked_flags": 10,
+  "settle_s": 10,
+  "warmup_s": 30,
+  "gap_s": 10,
+  "max_errors": 0,
+  "max_dropped": 0,
+  "steps": {
+    "evaluate": {
+      "gate": true,
+      "rate_milli_rps": 83300,
+      "measure_s": 600,
+      "mix": {
+        "evaluate_get": 100
+      },
+      "limits_ms": {
+        "evaluate_get": {
+          "p95": 80,
+          "p99": 200
+        }
+      }
+    },
+    "evaluate_and_polls": {
+      "gate": true,
+      "rate_milli_rps": 104125,
+      "measure_s": 600,
+      "mix": {
+        "evaluate_get": 80,
+        "ruleset": 20
+      },
+      "limits_ms": {
+        "evaluate_get": {
+          "p95": 80,
+          "p99": 200
+        },
+        "ruleset": {
+          "p95": 200
+        }
+      }
+    },
+    "double": {
+      "gate": false,
+      "rate_milli_rps": 208750,
+      "measure_s": 600,
+      "mix": {
+        "evaluate_get": 80,
+        "ruleset": 20
+      },
+      "limits_ms": {}
+    }
+  }
+}

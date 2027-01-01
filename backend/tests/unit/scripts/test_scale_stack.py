@@ -567,6 +567,7 @@ def test_there_is_no_way_to_aim_it_at_another_target(work):
         "--work",
         "--http-port",
         "--users",
+        "--flags",
         "--events",
         "--raw-metrics",
     }

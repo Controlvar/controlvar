@@ -67,6 +67,11 @@ UPLOADS = {
         "${{ runner.temp }}/scale-out/results.json",
         "${{ runner.temp }}/scale-out/rows.csv.gz",
     ],
+    "load": [
+        "${{ runner.temp }}/scale-out/load.json",
+        "${{ runner.temp }}/scale-out/rows.csv.gz",
+    ],
+    "load-verdict": ["${{ runner.temp }}/load-verdict/verdict.json"],
 }
 
 
@@ -228,9 +233,9 @@ def test_each_planted_defect_is_named(old, new, words):
 def test_the_dispatch_is_six_request_types_times_three_runs_seven_at_once():
     document = _load()
     inputs = document["on"]["workflow_dispatch"]["inputs"]
-    assert set(inputs) == {"mode", "scenarios", "repetitions"}
+    assert set(inputs) == {"mode", "scenarios", "repetitions", "image_branch"}
     assert inputs["mode"]["type"] == "choice"
-    assert inputs["mode"]["options"] == ["measure", "smoke"]
+    assert inputs["mode"]["options"] == ["measure", "smoke", "load"]
     assert inputs["mode"]["default"] == "measure"
     assert inputs["scenarios"]["default"] == DEFAULT_SCENARIOS
     matrix = sr.plan_matrix(
@@ -267,6 +272,7 @@ def test_the_pull_request_runs_the_smoke_and_provenance_and_never_measures():
         "tests/scale/**",
         "scripts/scale_stack.py",
         "scripts/scale_run.py",
+        "scripts/scale_load.py",
         ".github/workflows/scale-evidence.yml",
         "docs/self-hosting/capacity.md",
         "docs/performance/scale-results/**",
@@ -297,6 +303,59 @@ def test_the_pull_request_runs_the_smoke_and_provenance_and_never_measures():
     assert on_dispatch["if"] == "github.event_name != 'pull_request'"
     provenance = " ".join(step.get("run", "") for step in jobs["provenance"]["steps"])
     assert "scale_run.py provenance --base HEAD^1 --head HEAD" in provenance
+
+
+def test_the_load_mode_builds_the_branch_s_commit_and_always_ends_in_a_verdict():
+    document = _load()
+    jobs = document["jobs"]
+    assert document["on"]["workflow_dispatch"]["inputs"]["image_branch"]["default"] == (
+        "main"
+    )
+    # Only mode=load starts it, and mode=load starts nothing else.
+    assert jobs["load-plan"]["if"] == (
+        "github.event_name == 'workflow_dispatch' && inputs.mode == 'load'"
+    )
+    revision = "${{ needs.load-plan.outputs.revision }}"
+    harness, source = [
+        step["with"]
+        for step in jobs["load"]["steps"]
+        if step.get("uses") == "actions/checkout@v7"
+    ]
+    # The harness and its limits are the dispatched ref's; only the image's
+    # source is the branch's.
+    assert harness == {"persist-credentials": False}
+    assert source["ref"] == revision and source["path"] == "image-source"
+    (build,) = [s for s in jobs["load"]["steps"] if "docker build" in s.get("run", "")]
+    assert build["env"] == {"REVISION": revision}
+    assert '--build-arg GIT_COMMIT="$REVISION"' in build["run"]
+    assert "scripts/scale_load.py image" in build["run"]
+    # The label is only an argument: the image is the branch's because its
+    # Dockerfile and its context are the branch's checkout.
+    (command,) = re.findall(
+        r"^docker build (.+)$", build["run"].replace("\\\n", " "), re.M
+    )
+    words = command.split()
+    assert words[words.index("-f") + 1] == "image-source/backend/Dockerfile"
+    assert words[-1] == "image-source"
+    assert words.count("-f") == 1 and "--file" not in command
+    names = [step.get("name") for step in jobs["load"]["steps"]]
+    assert names.index(build["name"]) < names.index("Start the harness's own stack")
+    # A failed or missing run reaches the verdict, which fails on it.
+    verdict = jobs["load-verdict"]
+    assert verdict["needs"] == ["load-plan", "load"]
+    assert verdict["if"] == (
+        "${{ !cancelled() && needs.load-plan.result == 'success' }}"
+    )
+    runs = [step["run"] for step in verdict["steps"] if "run" in step]
+    assert len(runs) == 1 and "scripts/scale_load.py verdict" in runs[0]
+    # Nothing of it can be taken for the published results.
+    names = {
+        step["with"]["name"]
+        for job in ("load", "load-verdict")
+        for step in jobs[job]["steps"]
+        if step.get("uses") == "actions/upload-artifact@v7"
+    }
+    assert all(name.startswith("load-") for name in names), names
 
 
 def test_the_results_artifact_is_the_one_verify_downloads():

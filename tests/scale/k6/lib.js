@@ -190,9 +190,11 @@ export function errorKind(status, errorCode) {
 }
 
 // The mix's request for an iteration: its place in each run of 100, against
-// the weights in their order, so a smoke run is the same every time.
+// the weights in their order, so a run is the same every time. 21 shares no
+// factor with 100, so every place is still taken once in each 100, and a
+// request's share is spread over the run, not sent back to back.
 export function mixScenario(iteration, mix) {
-  let slot = iteration % 100;
+  let slot = (iteration * 21) % 100;
   for (const name of Object.keys(mix)) {
     if (slot < mix[name]) {
       return name;

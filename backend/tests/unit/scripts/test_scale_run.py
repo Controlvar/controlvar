@@ -1798,7 +1798,7 @@ class FakeWorld:
         for i in range(started):
             scenario = variables["SCALE_SCENARIO"]
             if scenario == "mix":
-                slot, scenario = i % 100, None
+                slot, scenario = (i * 21) % 100, None  # lib.js mixScenario
                 for name, weight in mix.items():
                     if slot < weight:
                         scenario = name
