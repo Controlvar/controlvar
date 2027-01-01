@@ -409,7 +409,7 @@ by = [
 ]
 
 [[unit]]
-text = "While a holdout is active, the API records each new user POST /api/v1/tracking/assign answers for, and whether the holdout kept them out; that record starts when the holdout is activated."
+text = "While a holdout is active, the API records each user first seen, and whether the holdout kept them out; that record starts when the holdout is activated."
 by = [
     "test:backend/tests/unit/services/test_assignment_service_eligibility.py::TestHoldoutPopulation::test_held_out_user_is_recorded_and_committed_once",
     "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestHoldoutPopulation::test_a_batch_records_the_population_the_single_route_records",
@@ -613,11 +613,29 @@ by = [
 ]
 
 [[unit]]
-text = "A user is first seen the first time POST /api/v1/tracking/assign answers for them while the holdout is active."
+text = "A user is first seen the first time, while the holdout is active, that one of these routes answers for them about an experiment they are not already assigned to:"
 by = [
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestHoldoutPopulation::test_who_is_first_seen_and_what_excluded_users_counts",
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestHoldoutPopulation::test_a_batch_records_the_population_the_single_route_records",
     "test:backend/tests/unit/services/test_assignment_service_eligibility.py::TestHoldoutPopulation::test_held_out_user_is_recorded_and_committed_once",
     "test:backend/tests/integration/api/test_holdout_results.py::TestExclusion::test_assigned_by_assign_user_after_first_seen_is_in_the_group",
 ]
+
+[[unit]]
+text = "POST /api/v1/tracking/assign"
+by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestHoldoutPopulation::test_who_is_first_seen_and_what_excluded_users_counts"]
+
+[[unit]]
+text = "POST /api/v1/tracking/assign/batch (beta)"
+by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestHoldoutPopulation::test_who_is_first_seen_and_what_excluded_users_counts"]
+
+[[unit]]
+text = "POST /api/v1/tracking/visual (beta)"
+by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestHoldoutPopulation::test_who_is_first_seen_and_what_excluded_users_counts"]
+
+[[unit]]
+text = "POST /api/v1/tracking/split-url/assign (beta, full profile)"
+by = ["test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_split_url_visitor_is_first_seen_as_by_the_assign_route"]
 
 [[unit]]
 text = "Every user recorded is in their group, including users the targeting rules or a mutual exclusion group turned away."
@@ -627,8 +645,17 @@ by = [
 ]
 
 [[unit]]
-text = "A user who already had an experiment assignment before they were first seen is in neither group; excluded_users counts them, in total and per group."
-by = ["test:backend/tests/integration/api/test_holdout_results.py::TestExclusion::test_assigned_one_second_before_first_seen_is_in_neither_group"]
+text = "A user who already had an assignment in another experiment when they were first seen is in neither group; excluded_users counts them once, in total and per group."
+by = [
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestHoldoutPopulation::test_who_is_first_seen_and_what_excluded_users_counts",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestExclusion::test_assigned_one_second_before_first_seen_is_in_neither_group",
+]
+
+[[unit]]
+text = "A user asked about only the experiments they are already assigned to gets their stored variant and is counted nowhere, not in excluded_users either."
+by = [
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestHoldoutPopulation::test_who_is_first_seen_and_what_excluded_users_counts",
+]
 
 [[unit]]
 text = "An event counts when its own time and the time the server received it are both between the user's first-seen time and the end of the holdout."
