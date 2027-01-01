@@ -8,6 +8,7 @@ directory with no tests in the report, which would otherwise be a vacuous pass.
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -55,7 +56,7 @@ def _report(tmp_path: Path, cases: str) -> Path:
     return path
 
 
-def _check(report: Path, *directories: str) -> subprocess.CompletedProcess:
+def _check(report: Path | str, *directories: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(SCRIPT), str(report), *directories],
         capture_output=True,
@@ -177,6 +178,79 @@ def test_an_unreadable_report_is_an_error(tmp_path):
     assert "cannot read JUnit report" in result.stdout
 
 
+def _parts(tmp_path: Path, *cases: str) -> Path:
+    """A directory holding one report per part, as download-artifact writes it."""
+    root = tmp_path / "shard-reports"
+    for number, part in enumerate(cases, 1):
+        directory = root / f"part-{number}"
+        directory.mkdir(parents=True)
+        _report(directory, part).rename(directory / f"unit-junit-{number}.xml")
+    return root
+
+
+def _case(path: str, name: str, body: str = "") -> str:
+    return f'<testcase classname="{path}" name="{name}">{body}</testcase>'
+
+
+IN_UNIT = "backend.tests.unit.infrastructure.test_x"
+IN_DOCS = "backend.tests.unit.docs.test_y"
+SKIPPED = '<skipped message="planted"/>'
+
+
+@pytest.mark.regression
+def test_one_part_without_a_test_of_a_directory_is_refused_alone(tmp_path):
+    """Why the parts are judged together (#2771): a shard that holds no test of
+    a small directory is red on its own, and clean with the others."""
+    root = _parts(tmp_path, _case(IN_UNIT, "test_a"), _case(IN_DOCS, "test_b"))
+    alone = _check(root / "part-1" / "unit-junit-1.xml", UNIT, DOCS)
+    assert alone.returncode == 1 and f"no test under {DOCS}" in alone.stdout
+    together = _check("--reports", "2", str(root), UNIT, DOCS)
+    assert together.returncode == 0, together.stdout
+
+
+@pytest.mark.regression
+def test_a_skip_in_any_part_fails(tmp_path):
+    root = _parts(tmp_path, _case(IN_UNIT, "test_a"), _case(IN_UNIT, "test_b", SKIPPED))
+    result = _check("--reports", "2", str(root), UNIT)
+    assert result.returncode == 1, result.stdout
+    assert "test_x::test_b was skipped: planted" in result.stdout
+
+
+@pytest.mark.regression
+def test_a_module_skipped_while_collected_is_listed_once_over_the_parts(tmp_path):
+    """Every part collects the whole suite, so every part's report has it."""
+    root = _parts(tmp_path, COLLECTION_SKIP, _case(IN_DOCS, "t") + COLLECTION_SKIP)
+    result = _check("--reports", "2", str(root), DOCS)
+    assert result.returncode == 1, result.stdout
+    assert result.stdout.count("test_floor was skipped") == 1, result.stdout
+
+
+@pytest.mark.regression
+def test_a_directory_no_part_ran_fails(tmp_path):
+    root = _parts(tmp_path, _case(IN_UNIT, "a"), _case(IN_UNIT, "b"))
+    result = _check("--reports", "2", str(root), UNIT, DOCS)
+    assert result.returncode == 1, result.stdout
+    assert f"no test under {DOCS}" in result.stdout
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("present, expected", [(0, "4"), (3, "4"), (2, "1")])
+def test_any_other_number_of_reports_is_an_error(tmp_path, present, expected):
+    """The missing part may be the one with the skip."""
+    root = _parts(tmp_path, *[_case(IN_UNIT, f"t{i}") for i in range(present)])
+    result = _check("--reports", expected, str(root), UNIT)
+    assert result.returncode == 2, result.stdout
+    assert f"{present} JUnit report(s) under" in result.stdout
+    assert f"not {expected}" in result.stdout
+
+
+@pytest.mark.parametrize("count", ["0", "-1", "four", "\u0664", ""])
+def test_a_count_that_is_not_a_number_is_a_usage_error(tmp_path, count):
+    root = _parts(tmp_path, _case(IN_UNIT, "a"))
+    result = _check("--reports", count, str(root), UNIT)
+    assert result.returncode == 2 and "needs a number" in result.stderr
+
+
 def _job_steps(workflow: str, job_name: str) -> list[dict]:
     document = yaml.safe_load((WORKFLOWS / workflow).read_text())
     (job,) = [j for j in document["jobs"].values() if j.get("name") == job_name]
@@ -187,18 +261,6 @@ def _job_steps(workflow: str, job_name: str) -> list[dict]:
 @pytest.mark.parametrize(
     "workflow, job_name, scope",
     [
-        ("pr-qa-gate.yml", "Unit Tests", UNIT),
-        ("pr-qa-gate.yml", "Unit Tests", STATS),
-        ("pr-qa-gate.yml", "Unit Tests", REALISTIC),
-        ("pr-qa-gate.yml", "Unit Tests", SHOWCASE),
-        ("pr-qa-gate.yml", "Unit Tests", DOCS),
-        ("pr-qa-gate.yml", "Unit Tests", INSTALLER),
-        ("pr-qa-gate.yml", "Unit Tests", GROUND_TRUTH),
-        (
-            "pr-qa-gate.yml",
-            "Unit Tests",
-            "backend/tests/unit/services/test_email_notifier_tls",
-        ),
         ("infrastructure-tests.yml", "CDK Stack Tests (Python)", CDK),
         ("pr-qa-gate.yml", "Module Tests", SSO_UNIT),
         ("pr-qa-gate.yml", "Module Tests", SSO_INTEGRATION),
@@ -222,6 +284,56 @@ def test_the_job_asserts_zero_skips(workflow, job_name, scope):
     assert min(checkers) > writer, "the check runs before the report exists"
 
 
+#: The eight places Unit Tests may skip nothing, in the order the step has them.
+UNIT_SCOPES = (
+    UNIT,
+    STATS,
+    REALISTIC,
+    SHOWCASE,
+    DOCS,
+    INSTALLER,
+    "backend/tests/unit/services/test_email_notifier_tls",
+    GROUND_TRUTH,
+)
+
+
+@pytest.mark.regression
+def test_the_unit_tests_summary_asserts_zero_skips_over_every_shard():
+    """Since #2771 the writer and the checker are in two jobs: each shard writes
+    a JUnit report beside its shard report and uploads both, and the summary,
+    after the download, checks as many reports as the matrix has shards, for
+    all eight scopes. test_unit_shards.py runs the step."""
+    jobs = yaml.safe_load((WORKFLOWS / "pr-qa-gate.yml").read_text())["jobs"]
+    shard, summary = jobs["unit-shard"]["steps"], jobs["unit-tests"]["steps"]
+    (writer,) = [s for s in shard if "--junitxml=" in str(s.get("run", ""))]
+    (option,) = [w for w in shlex.split(writer["run"]) if w.startswith("--junitxml=")]
+    written = option.split("=", 1)[1]
+    assert written == "$RUNNER_TEMP/unit-junit-${{ matrix.shard }}.xml"
+    (upload,) = [s for s in shard if "upload-artifact" in str(s.get("uses"))]
+    assert (
+        written.replace("$RUNNER_TEMP", "${{ runner.temp }}")
+        in upload["with"]["path"].splitlines()
+    )
+    names = [s.get("name") for s in summary]
+    checker = names.index("No required test was skipped")
+    assert checker > names.index("Collect the shard reports")
+    count = len(jobs["unit-shard"]["strategy"]["matrix"]["shard"])
+    assert shlex.split(summary[checker]["run"]) == [
+        "python3",
+        "scripts/check_junit_skips.py",
+        "--reports",
+        str(count),
+        "$RUNNER_TEMP/shard-reports",
+        *UNIT_SCOPES,
+    ]
+
+
+@pytest.mark.parametrize("scope", UNIT_SCOPES)
+def test_every_scope_exists(scope):
+    path = REPO_ROOT / scope
+    assert path.is_dir() or path.with_name(path.name + ".py").is_file(), scope
+
+
 #: core-build's docs-only lane: the step that runs the docs tests, and the
 #: step after it that checks the report.
 DOCS_STEP = "Docs content tests"
@@ -230,7 +342,7 @@ DOCS_CHECK = "No docs content test was skipped"
 
 @pytest.mark.regression
 def test_the_docs_only_lane_asserts_zero_skips_over_the_docs_tests():
-    """On a docs-only change Unit Tests does not run, and core-build's docs
+    """On a docs-only change Unit Tests runs no test, and core-build's docs
     step is where the docs tests run (#1142, PE 8). It writes a report, and the
     next step checks it for skips under backend/tests/unit/docs, on exactly
     the same condition: never without a report, never skipped when one exists.

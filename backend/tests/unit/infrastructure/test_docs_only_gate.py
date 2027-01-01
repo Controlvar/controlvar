@@ -23,6 +23,9 @@ not classified here fails until it is:
   shards' results and reports;
 * ``full-build``: every step but the printed reason ``docs_only != 'true'``,
   and no docs tests;
+* ``unit-shard`` (the unit suite in shards, #2771) and ``unit-tests`` (their
+  summary, the required ``Unit Tests``): on a docs-only change each prints its
+  reason, and the summary reads the results;
 * the shards and full-build share their runner, Postgres service,
   environment and every step they both have, as the matrix legs did by
   construction; the shards alone have the ``redis`` service their
@@ -112,6 +115,30 @@ FULL_BUILD_STEPS: Dict[str, Optional[str]] = {
     "Install module dependencies": NOT_DOCS,
     "Install gitleaks": NOT_DOCS,
     "full build": NOT_DOCS,
+}
+
+#: The same for unit-shard (#2771). Two steps run in shard 1 alone.
+SHARD_1_NOT_DOCS = f"{NOT_DOCS} && matrix.shard == 1"
+UNIT_SHARD_STEPS: Dict[str, Optional[str]] = {
+    "Docs-only change": DOCS,
+    "actions/checkout@v7": NOT_DOCS,
+    "Set up Python": NOT_DOCS,
+    "Install dependencies": NOT_DOCS,
+    "The jq these tests run with": SHARD_1_NOT_DOCS,
+    "Run unit tests": NOT_DOCS,
+    "Run Lambda tests": SHARD_1_NOT_DOCS,
+    "Upload the shard reports": ALWAYS_NOT_DOCS,
+}
+
+#: The same for unit-tests, the summary. Its results step has no condition, so
+#: a classifier that failed is red whatever it wrote first.
+UNIT_TESTS_STEPS: Dict[str, Optional[str]] = {
+    "Docs-only change": DOCS,
+    "actions/checkout@v7": NOT_DOCS,
+    "Collect the shard reports": NOT_DOCS,
+    "Every job passed": None,
+    "Every test ran in exactly one shard": ALWAYS_NOT_DOCS,
+    "No required test was skipped": ALWAYS_NOT_DOCS,
 }
 
 #: The build step's exact command in each job: the matrix's
@@ -497,7 +524,12 @@ NEVER_SKIPS = "${{ !cancelled() }}"
 
 
 #: The jobs that always run and condition their steps instead.
-NEVER_SKIP_JOBS = ("core-build-shard", "full-build", "sdk-live-contract")
+NEVER_SKIP_JOBS = (
+    "unit-shard",
+    "core-build-shard",
+    "full-build",
+    "sdk-live-contract",
+)
 
 #: The summary's `if:`: after any result of the shards, a cancelled run too,
 #: so that it reports (test_ci_aggregators.py holds a required summary to it).
@@ -519,6 +551,12 @@ class TestNoJobLevelSkip:
         job = gate["jobs"]["core-build"]
         assert job.get("if") == SUMMARY_IF, job.get("if")
         assert job.get("needs") == ["changes", "core-build-shard"], job.get("needs")
+
+    def test_the_unit_tests_summary_runs_after_any_result(self, gate):
+        """The required `Unit Tests`, likewise (#2771)."""
+        job = gate["jobs"]["unit-tests"]
+        assert job.get("if") == SUMMARY_IF, job.get("if")
+        assert job.get("needs") == ["changes", "unit-shard"], job.get("needs")
 
     def test_no_matrix_or_reusable_job_skips_on_docs_only(self, gate):
         """The same trap for any job added later in either shape, and for
@@ -574,13 +612,23 @@ class TestBuildJobSteps:
         actual = _conditions(gate["jobs"]["full-build"]["steps"])
         assert list(actual.items()) == list(FULL_BUILD_STEPS.items())
 
+    def test_unit_shard_steps_have_exactly_their_conditions(self, gate):
+        actual = _conditions(gate["jobs"]["unit-shard"]["steps"])
+        assert list(actual.items()) == list(UNIT_SHARD_STEPS.items())
+
+    def test_unit_tests_steps_have_exactly_their_conditions(self, gate):
+        actual = _conditions(gate["jobs"]["unit-tests"]["steps"])
+        assert list(actual.items()) == list(UNIT_TESTS_STEPS.items())
+
     @pytest.mark.parametrize("job_id", list(BUILD_COMMANDS))
     def test_the_build_itself_is_the_core_build_script(self, gate, job_id):
         steps = {_key(s): s for s in gate["jobs"][job_id]["steps"]}
         name, command = BUILD_COMMANDS[job_id]
         assert steps[name]["run"].strip() == command
 
-    @pytest.mark.parametrize("job_id", BUILD_JOBS + ("core-build-shard",))
+    @pytest.mark.parametrize(
+        "job_id", BUILD_JOBS + ("core-build-shard", "unit-shard", "unit-tests")
+    )
     def test_the_skip_reason_is_printed(self, gate, job_id):
         first = gate["jobs"][job_id]["steps"][0]
         assert "docs-only change" in first["run"]

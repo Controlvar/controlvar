@@ -51,6 +51,7 @@ EXPECTED = {
     "SDK Unit Tests",
     "integration-tests",
     "core-build",
+    "Unit Tests",
 }
 
 TYPED_RESULT = re.compile(r"needs\.[A-Za-z_][\w-]*\.result")
@@ -215,6 +216,7 @@ def test_needs_are_transitively_closed(workflow, job_id, job, jobs):
 CONTINUE_ON_ERROR_STEPS = {
     ("integration-tests.yml", "integration-tests"): {"Collect the shard reports"},
     ("pr-qa-gate.yml", "core-build"): {"Collect the shard reports"},
+    ("pr-qa-gate.yml", "unit-tests"): {"Collect the shard reports"},
     ("nightly-qa.yml", "integration-tests"): {"Collect the shard reports"},
     ("nightly-qa.yml", "unit-tests"): {"Collect the shard reports"},
 }
