@@ -18,6 +18,10 @@ Rules
 
       @router.get("/things", openapi_extra={"x-stability": "beta"})
 
+  and list it under its item in ``beta_items.py``.
+* A path/method the snapshot marks beta that is still served without the mark
+  fails: a route leaves beta by an edit to the snapshots and to
+  ``beta_items.py``, never by a dropped line alone.
 * A path/method that exists but is not in the snapshot yet is a warning too:
   run ``make openapi`` and commit the result, and mark it beta unless it is
   meant to be stable from day one.
@@ -42,6 +46,8 @@ import warnings
 from typing import Any, Dict, Iterator, List, Set, Tuple
 
 import pytest
+
+from backend.tests.smoke.beta_items import BETA_ITEMS
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 DOCS_API = REPO_ROOT / "docs" / "api"
@@ -162,8 +168,9 @@ def compare(
 ) -> Tuple[List[str], List[str]]:
     """Return ``(errors, warnings)`` for *current* against *snapshot*.
 
-    Errors are changes to stable operations; warnings are changes to beta
-    operations and operations the snapshot does not know yet.
+    Errors are changes to stable operations, and a beta operation still served
+    without its mark; warnings are other changes to beta operations and
+    operations the snapshot does not know yet.
     """
     errors: List[str] = []
     notes: List[str] = []
@@ -178,6 +185,12 @@ def compare(
         if live is None:
             bucket.append(f"{label}: removed")
             continue
+        if is_beta(operation) and not is_beta(live):
+            errors.append(
+                f"{label}: beta in the snapshot, served without x-stability: beta; "
+                "restore the mark, or, if the route is leaving beta, take it out "
+                "of beta_items.py and run `make openapi`"
+            )
         if live != operation:
             keys = ", ".join(_differing_keys(operation, live)[:8])
             bucket.append(f"{label}: operation changed at {keys}")
@@ -261,6 +274,21 @@ def test_compare_flags_changes_to_beta_operations_as_warnings_only():
     ]
 
 
+@pytest.mark.regression
+def test_compare_flags_a_changed_stability_marker_as_an_error():
+    """#2688: a beta operation served without its mark was only a warning, so
+    a route could leave beta with a stale snapshot and nothing failed."""
+    snapshot = _doc({"/b": {"post": {"x-stability": "beta", "responses": {}}}})
+    expected = (
+        "POST /b: beta in the snapshot, served without x-stability: beta; "
+        "restore the mark, or, if the route is leaving beta, take it out of "
+        "beta_items.py and run `make openapi`"
+    )
+    for live in ({"responses": {}}, {"x-stability": "stable", "responses": {}}):
+        errors, _notes = compare(snapshot, _doc({"/b": {"post": live}}))
+        assert errors == [expected], live
+
+
 def test_compare_reports_unsnapshotted_operations_as_warnings():
     snapshot = _doc({})
     errors, notes = compare(snapshot, _doc({"/c": {"get": {"responses": {}}}}))
@@ -337,6 +365,41 @@ def test_stable_snapshot_is_a_subset_of_the_full_snapshot(
         "openapi-v1.full.json is not a superset of openapi-v1.stable.json "
         "(regenerate both with `make openapi`):",
         errors,
+    )
+
+
+def test_every_beta_operation_belongs_to_one_item(full_snapshot):
+    """#2688: ``BETA_ITEMS`` lists exactly the full snapshot's beta operations,
+    each under one item, so no route joins or leaves beta in the snapshot
+    without an edit to that list."""
+    marked = {
+        (method.upper(), path)
+        for path, method, operation in _operations(full_snapshot)
+        if is_beta(operation)
+    }
+    items: Dict[Tuple[str, str], List[str]] = {}
+    for item, operations in BETA_ITEMS.items():
+        for operation in operations:
+            items.setdefault(operation, []).append(item)
+    problems = [
+        f"{method} {path}: beta in the snapshot, in no item"
+        for method, path in sorted(marked - set(items))
+    ]
+    problems += [
+        f"{method} {path}: in {items[method, path]}, not beta in the snapshot"
+        for method, path in sorted(set(items) - marked)
+    ]
+    problems += [
+        f"{method} {path}: in more than one item: {names}"
+        for (method, path), names in sorted(items.items())
+        if len(names) > 1
+    ]
+    assert not problems, _report(
+        "backend/tests/smoke/beta_items.py and openapi-v1.full.json disagree on "
+        "what is beta. In no item: add the route to its item. Not beta in the "
+        "snapshot: restore the route's x-stability mark and run `make openapi`; "
+        "take it out of the list only if it was removed or is being promoted:",
+        problems,
     )
 
 

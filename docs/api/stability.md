@@ -25,8 +25,9 @@ in a fresh interpreter and compares them with the snapshots:
   operation object — parameters, request body, responses, and every component
   schema those reference, transitively — must be identical. Any difference
   **fails** the smoke suite.
-- A path/method marked **beta** may change or disappear: the test **warns**
-  instead.
+- A path/method marked **beta** may change shape or disappear: the test
+  **warns** instead. One the snapshot marks beta that is still served without
+  the mark **fails**.
 - A path/method that exists but is not in the snapshot yet is a warning too:
   run `make openapi`, commit the result, and decide whether it is beta.
 - `openapi-v1.full.json` must be a superset of `openapi-v1.stable.json`, and the
@@ -41,8 +42,8 @@ behaviour.
 ## Marking a route beta
 
 Stability is declared on the route, in the OpenAPI document itself, with the
-`x-stability` extension, so the snapshot carries it and the test can read it
-without a side table:
+`x-stability` extension, so the snapshot carries it and the comparison
+reads it there:
 
 ```python
 @router.post(
@@ -56,8 +57,11 @@ def something_new(...):
 
 `openapi_extra` is merged into the operation object by FastAPI, so the
 snapshot shows `"x-stability": "beta"` on that method. Only the value `beta`
-means anything; leave the key off a stable route. Promoting a route is deleting
-the line and regenerating the snapshots.
+means anything; leave the key off a stable route.
+`backend/tests/smoke/beta_items.py` lists every beta route under one item, and
+the smoke suite fails when that list and the full snapshot disagree. Promoting a
+route is deleting the line, taking the route out of that list and regenerating
+the snapshots.
 
 Use beta for a route whose request or response is still being shaped by real
 use — a new analysis endpoint, a first cut of a bulk operation. Beta means the
