@@ -68,7 +68,9 @@ Use beta for the routes of a new feature — a new analysis endpoint, a first cu
 of a bulk operation — until the feature passes the bar in
 [Leaving beta](#leaving-beta). Beta means the shape may change; the SDKs and
 the dashboard call some beta routes. A field whose description says it is beta
-may change too, even on a stable operation; the smoke test still pins it.
+may change too, even on a stable operation, as an exception to
+[Changing a stable route](#changing-a-stable-route); the smoke test still pins
+it.
 
 ## What beta means
 
@@ -82,7 +84,7 @@ The word is used for three things:
 
 ### `x-stability` and `analysis_status` are different promises
 
-`x-stability` is about the **shape** of a route. An analysis response's
+`x-stability` is about a route's **shape** and what its fields mean. An analysis response's
 `analysis_status` field (`ga` or `beta`, with an `analysis_notice` exactly when
 it is `beta`) is about its **numbers**: `beta` there means part of the analysis
 is not yet computed as its fields describe, and the notice says which part and
@@ -138,7 +140,7 @@ say in the pull request which stable operations changed and why; the smoke
 test's failure message lists them by method and path, with the first differing
 keys.
 
-Stable operations changed this way:
+Changes made to stable operations so far, some before this rule was written:
 
 | Operations | Changed by | What changed |
 |---|---|---|
