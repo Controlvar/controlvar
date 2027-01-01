@@ -213,7 +213,7 @@ function SourcesPanel({ data, kind }: { data: Data; kind: SourceKind }) {
                     )}
                   </td>
                   <td className="py-2 pr-4 text-slate-800">{byId.get(s.connection_id)?.name ?? '—'}</td>
-                  <td className="py-2 pr-4 font-mono text-xs text-slate-800">{s.table}</td>
+                  <td className="py-2 pr-4 font-mono text-xs text-slate-800">{s.table ?? 'Not a table'}</td>
                   {kind === 'metric' && (
                     <td className="py-2 pr-4 text-slate-800">{metricTypeText(s.metric_type)}</td>
                   )}

@@ -22675,8 +22675,16 @@
             "type": "string"
           },
           "table": {
-            "title": "Table",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The table or view, named in full. Null when the source is not a table or view; every source has one today.",
+            "title": "Table"
           },
           "updated_at": {
             "anyOf": [

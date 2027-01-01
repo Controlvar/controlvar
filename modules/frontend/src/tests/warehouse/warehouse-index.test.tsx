@@ -210,6 +210,16 @@ describe('roles', () => {
 });
 
 describe('sources tabs', () => {
+  it('lists a source with no table as "Not a table"', async () => {
+    mockQuery = { tab: 'assignment' };
+    setData({ srcs: [source(), source({ id: 's-2', name: 'Exposures by query', table: null })] });
+    renderPage();
+    const rows = within(await screen.findByTestId('warehouse-assignment-table')).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('acme-billing.experiments.exposures');
+    expect(rows[2]).toHaveTextContent('Not a table');
+    expect(rows[2]).not.toHaveTextContent(/null/i);
+  });
+
   it('tags a metric source marked lower is better in the list, outside its link', async () => {
     mockQuery = { tab: 'metric' };
     setData({

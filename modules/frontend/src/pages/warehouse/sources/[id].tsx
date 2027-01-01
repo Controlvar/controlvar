@@ -314,7 +314,7 @@ function SourcePage() {
           <Row label="Kind">{kindLabel}</Row>
           <Row label="Connection">{connection ? `${connection.name} (${warehouseName(connection.warehouse_type)})` : '—'}</Row>
           <Row label="Table or view">
-            <code className="font-mono text-xs">{s.table}</code>
+            {s.table ? <code className="font-mono text-xs">{s.table}</code> : 'Not a table'}
           </Row>
           {Object.entries(s.columns).map(([role, col]) => (
             <Row key={role} label={`${COLUMN_LABELS[role] ?? role} column`}>
@@ -367,7 +367,7 @@ function SourcePage() {
                 {validation.columns && (
                   <details className="mt-2">
                     <summary className="cursor-pointer text-slate-800">
-                      Columns in {s.table} ({validation.columns.length})
+                      Columns{s.table ? ` in ${s.table}` : ''} ({validation.columns.length})
                     </summary>
                     <ul className="mt-1 font-mono text-xs text-slate-800">
                       {validation.columns.map((c) => (

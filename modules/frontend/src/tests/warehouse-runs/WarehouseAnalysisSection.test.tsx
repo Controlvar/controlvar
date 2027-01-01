@@ -223,6 +223,27 @@ describe('roles', () => {
 });
 
 describe('starting an analysis', () => {
+  it('offers a source with no table by its name alone', async () => {
+    const [exposures, ...metrics] = SOURCES;
+    install([
+      { path: RUNS_PATH, handler: () => ({ runs: [] }) },
+      { path: CONNECTIONS_PATH, handler: () => ({ connections: [connection()] }) },
+      {
+        path: SOURCES_PATH,
+        handler: () => ({
+          sources: [exposures, { ...exposures, id: 'src-q', name: 'Exposures by query', table: null }, ...metrics],
+        }),
+      },
+    ]);
+    renderSection();
+    await openForm();
+    const options = within(screen.getByLabelText('Assignment source')).getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual([
+      `${exposures.name} (analytics.exposures)`,
+      'Exposures by query',
+    ]);
+  });
+
   it('says so when there is no warehouse connection', async () => {
     install([
       { path: RUNS_PATH, handler: () => ({ runs: [] }) },
