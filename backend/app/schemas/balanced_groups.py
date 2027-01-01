@@ -153,6 +153,6 @@ class BalancedGroupsResponse(BaseModel):
         ),
     )
     engine_version: str = Field(
-        ENGINE_VERSION,
+        default_factory=lambda: ENGINE_VERSION,
         description="Statistics engine version that produced these results.",
     )

@@ -2021,7 +2021,6 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.31.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2147,7 +2146,6 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.31.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -2593,7 +2591,6 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.31.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -4115,7 +4112,6 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.31.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
