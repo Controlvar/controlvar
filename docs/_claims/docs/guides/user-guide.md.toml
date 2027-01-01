@@ -2338,6 +2338,13 @@ text = "To disable a flag, turn it off with the switch at the top of its page; i
 by = ["test:frontend/src/tests/pages/feature-flag-detail.test.tsx"]
 
 [[unit]]
+text = "The server answers off now; an app that already has an answer can keep it, usually for up to 5 minutes (see Turning a Flag Off)."
+by = [
+    "test:backend/tests/integration/api/test_feature_flag_kill_switch.py::TestKillSwitch::test_disabled_flag_evaluates_off_for_sdk_clients",
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_every_sdk_but_the_edge_sdk_keeps_an_answer_five_minutes_and_the_edge_sdk_one",
+]
+
+[[unit]]
 text = "Setting the rollout percentage to 0 is not the same: users matched by a targeting rule keep the flag."
 by = ["test:backend/tests/integration/services/test_feature_flag_targeting_rules.py::TestDashboardRules::test_matched_rule_uses_rule_percentage_unmatched_uses_global"]
 

@@ -34,6 +34,10 @@ page with it, move too:
   the two figures the page derives from them: a flag the relay answers itself
   reaches it within 33 seconds, and an SDK in server mode behind it within
   that plus its cache lifetime, 5 minutes 33 seconds.
+* The figures of "Making it faster" are derived the same way: 5.5 and 10.5
+  seconds, the edge SDK's KV floor, about 500 users an address, 60 times.
+* The dashboard's rollback texts say "5 minutes" too (#2747): the last section
+  reads the sentence from the dashboard's source and the number from the SDKs'.
 
 Plain file reads only: ``scripts/core_build.sh``'s copy has no ``.git``. The
 file reads no page and matches no ``DOCS_READER`` pattern, so the docs-only gate
@@ -58,6 +62,7 @@ pytestmark = [pytest.mark.unit]
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SDK = REPO_ROOT / "sdk"
 RELAY_SOURCE = REPO_ROOT / "relay" / "controlvar_relay"
+DASHBOARD = REPO_ROOT / "frontend" / "src"
 
 #: Seconds in one unit of a number as the source writes it.
 MS = Fraction(1, 1000)
@@ -711,3 +716,125 @@ def test_the_mobile_sdks_serve_their_stored_answer_offline_by_default():
         "flutter/lib/src/shared_preferences_offline_store.dart",
         r"^class SharedPreferencesOfflineStore ",
     )
+
+
+def test_a_php_cache_ttl_of_zero_never_expires():
+    """The page: ``cacheTtl`` (300); 0 never expires. The config accepts 0."""
+    read_once(
+        "php/src/Cache.php",
+        r"^ +\$expiresAt = \(\$effectiveTtl > 0\) \? microtime\(true\) \+ \$effectiveTtl : null;$",
+    )
+    read_once("php/src/SdkConfig.php", r"^ +if \(\$cacheTtl < 0\) \{$")
+
+
+def test_a_restarted_react_native_app_gives_a_stored_answer_a_new_lifetime():
+    """The page: up to 10 minutes. ``evaluateFlag`` copies an unexpired stored
+    answer into memory, whose ``set`` gives it a whole ``cacheTtlMs`` and leaves
+    the stored expiry alone: two lifetimes at most. When #2748 is fixed this
+    fails, and the page's two sentences about a restart go."""
+    read_once(
+        "react-native/src/client.ts",
+        r"^      const stored = this\.offlineFallback \? await this\.storage\.getFlag\(userId, flagKey\) : null;\n"
+        r"      if \(stored && Date\.now\(\) <= stored\.expiresAt\) \{\n"
+        r"        this\.flagCache\.set\(userId, flagKey, stored\.value\);$",
+    )
+    (pin,) = CACHE_DEFAULTS["react-native"]
+    assert 2 * seconds(pin) == 10 * 60
+
+
+# ---------------------------------------------------------------------------
+# "Making it faster"
+# ---------------------------------------------------------------------------
+#: The cache lifetime the page's examples set, in seconds.
+SHORT_LIFETIME = 5
+
+
+@pytest.mark.parametrize("sdk", sorted(LOCAL))
+def test_the_shortest_local_refresh_is_five_and_a_half_seconds(sdk):
+    """The minimum interval at the top of the jitter."""
+    jitter = read_once(*JITTER[sdk])
+    high = (
+        number(jitter, "low") + number(jitter, "span")
+        if sdk == "js"
+        else number(jitter, "high")
+    )
+    assert seconds(LOCAL[sdk]["minimum"]) * high == Fraction("5.5")
+
+
+def test_the_shortest_time_through_a_relay_is_ten_and_a_half_seconds():
+    """The relay's minimum interval at the top of its jitter, plus the SDK's
+    5-second cache lifetime."""
+    minimum = number(relay_read_once(RELAY["minimum"].path, RELAY["minimum"].pattern))
+    high = number(relay_read_once(*RELAY_JITTER), "high")
+    assert minimum * high + SHORT_LIFETIME == Fraction("10.5")
+
+
+def test_a_five_second_lifetime_serves_500_users_an_address_and_asks_60_times_as_often():
+    """6,000 requests a minute at one request per user every 5 seconds; and 5
+    minutes over 5 seconds, the most the evaluations behind ``error_rate`` can
+    multiply."""
+    config = (REPO_ROOT / "backend" / "app" / "core" / "config.py").read_text("utf-8")
+    limits = re.findall(r"^    SDK_RATE_LIMIT_PER_MINUTE: int = (\d+)$", config, re.M)
+    assert len(limits) == 1
+    assert Fraction(int(limits[0]), 60 // SHORT_LIFETIME) == 500
+    assert Fraction(REMOTE_SECONDS, SHORT_LIFETIME) == 60
+
+
+# ---------------------------------------------------------------------------
+# The dashboard's rollback texts (#2747)
+# ---------------------------------------------------------------------------
+def dashboard(path: str) -> str:
+    return (DASHBOARD / path).read_text(encoding="utf-8")
+
+
+@pytest.mark.regression
+def test_a_rollback_does_not_say_the_flag_is_already_off_for_every_user():
+    """#2747: the success text said "is off for every user" while apps could
+    still hold the old answer, and two notes promised "off at once"."""
+    words = dashboard("utils/flagApprovals.ts")
+    assert "is off for every user" not in words
+    assert "flag off at once" not in words
+    # Every text about a flag just turned off, or about to be, carries the note.
+    assert re.search(
+        r"^  return `\$\{name\} is off: the server answers off now\. \$\{APP_KEEPS_ANSWER_NOTE\} ",
+        words,
+        re.M,
+    )
+    assert re.search(
+        r"^export const ROLL_BACK_REACH = `[^`]*\$\{APP_KEEPS_ANSWER_NOTE\}`;$",
+        words,
+        re.M,
+    )
+    assert re.search(
+        r"^export const ROLL_BACK_EFFECT =\n  `[^`]*\$\{ROLL_BACK_REACH\}`;$",
+        words,
+        re.M,
+    )
+    assert re.search(
+        r"^ +\{ROLL_BACK_REACH\}$", dashboard("pages/admin/safety.tsx"), re.M
+    )
+    assert re.search(
+        r"^export const FLAG_OFF_CACHE_NOTE = `The server answers off now\. \$\{APP_KEEPS_ANSWER_NOTE\}`;$",
+        dashboard("pages/feature-flags/[id].tsx"),
+        re.M,
+    )
+
+
+@pytest.mark.regression
+def test_the_dashboards_minutes_are_the_sdks_default_cache_lifetime():
+    """The number in the dashboard's sentence is every SDK's own default but
+    the edge SDK's, which is shorter ("usually")."""
+    found = re.findall(
+        r"^export const APP_KEEPS_ANSWER_NOTE =\n  '[^'\n]*for up to (\d+) minutes, and"
+        r" longer on an open screen or an offline device\.';$",
+        dashboard("utils/flagApprovals.ts"),
+        re.M,
+    )
+    assert len(found) == 1, "the dashboard's note is gone or reads otherwise"
+    lifetimes = {
+        sdk: {seconds(pin) for pin in pins} for sdk, pins in CACHE_DEFAULTS.items()
+    }
+    stated = int(found[0]) * 60
+    (edge,) = lifetimes.pop("edge")
+    assert edge <= stated
+    assert {sdk: life for sdk, life in lifetimes.items() if life != {stated}} == {}

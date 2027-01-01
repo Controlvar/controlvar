@@ -99,7 +99,7 @@ by = [
 ]
 
 [[unit]]
-text = "Instantly disable a problematic feature without a code deploy"
+text = "Turn off a problematic feature without a code deploy (how long it takes)"
 by = [
     "test:backend/tests/smoke/test_no_flag_cache.py::test_no_source_names_a_flag_cache_key",
     "test:backend/tests/integration/services/test_feature_flag_targeting_rules.py::TestNativeRulesAndReasons::test_inactive_reason",
