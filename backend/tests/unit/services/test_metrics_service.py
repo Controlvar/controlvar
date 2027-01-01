@@ -2,7 +2,7 @@
 
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -46,141 +46,82 @@ def sample_segment_id():
     return UUID("98765432-9876-5432-9876-543298765432")
 
 
-def test_record_metric(mock_db_session):
-    """Test recording a new raw metric."""
-    # Create test data
-    test_uuid = uuid4()
-    feature_flag_id = uuid4()
-    timestamp = datetime.now(timezone.utc)
+def _written(session) -> list:
+    """The rows handed to *session*, which were added together, committed once
+    and not read back."""
+    session.add_all.assert_called_once()
+    session.add.assert_not_called()
+    session.commit.assert_called_once_with()
+    session.refresh.assert_not_called()
+    return list(session.add_all.call_args.args[0])
 
-    # Create the raw metric data
-    metric_data = RawMetricCreate(
+
+def test_a_raw_metric_row_holds_every_field_it_is_given():
+    """Every field of ``RawMetricCreate`` reaches its column."""
+    timestamp = datetime.now(timezone.utc)
+    data = RawMetricCreate(
         metric_type=MetricType.FLAG_EVALUATION,
-        feature_flag_id=feature_flag_id,
+        feature_flag_id=uuid4(),
         user_id="user123",
+        targeting_rule_id="rule-1",
+        segment_id=uuid4(),
         value=4.5,
-        count=1,
+        count=3,
         timestamp=timestamp,
         metadata={"browser": "Chrome", "device": "mobile"},
     )
-
-    # Setup mock
-    mock_metric = MagicMock(spec=RawMetric)
-    mock_db_session.add.return_value = None
-    mock_db_session.commit.return_value = None
-    mock_db_session.refresh.side_effect = lambda x: setattr(x, "id", test_uuid)
-
-    # Create a patch for RawMetric to control the instantiation
-    with patch("backend.app.services.metrics_service.RawMetric") as mock_raw_metric:
-        mock_raw_metric.return_value = mock_metric
-
-        # Call the service method
-        result = MetricsService.record_metric(mock_db_session, metric_data)
-
-        assert mock_raw_metric.call_count == 1
-        call_args = mock_raw_metric.call_args[1]  # Keyword arguments of the call
-
-        # Verify the important arguments
-        assert call_args["metric_type"] == metric_data.metric_type
-        assert call_args["timestamp"] == timestamp
-        assert call_args["feature_flag_id"] == feature_flag_id
-        assert call_args["user_id"] == "user123"
-        assert call_args["value"] == 4.5
-        assert call_args["count"] == 1
-        assert call_args["meta_data"] == {"browser": "Chrome", "device": "mobile"}
-
-        # Verify the session methods were called
-        mock_db_session.add.assert_called_once_with(mock_metric)
-        mock_db_session.commit.assert_called_once()
-        mock_db_session.refresh.assert_called_once_with(mock_metric)
-
-        # Verify the result is the mock metric
-        assert result == mock_metric
+    row = MetricsService._raw_metric(data)
+    assert isinstance(row, RawMetric)
+    stored = {
+        name: getattr(row, "meta_data" if name == "metadata" else name)
+        for name in RawMetricCreate.model_fields
+    }
+    assert stored == data.model_dump()
 
 
+def test_a_raw_metric_row_with_no_time_is_stamped_now():
+    before = datetime.utcnow()
+    row = MetricsService._raw_metric(
+        RawMetricCreate(metric_type=MetricType.FLAG_EVALUATION)
+    )
+    assert before <= row.timestamp <= datetime.utcnow()
+
+
+@pytest.mark.regression
 def test_record_flag_evaluation(mock_db_session, sample_feature_flag_id):
-    """Test recording a feature flag evaluation with related metrics."""
-    user_id = "test_user_123"
-    targeting_rule_id = "rule_abc"
+    """One row for the evaluation and one each for its latency, its rule and
+    its segment, in one commit, with nothing read back (#2755)."""
     segment_id = uuid4()
-    latency_ms = 42.5
+    returned = MetricsService.record_flag_evaluation(
+        db=mock_db_session,
+        feature_flag_id=sample_feature_flag_id,
+        user_id="test_user_123",
+        targeting_rule_id="rule_abc",
+        segment_id=segment_id,
+        latency_ms=42.5,
+    )
+    assert returned is None
+    rows = _written(mock_db_session)
+    assert [
+        (row.metric_type, row.targeting_rule_id, row.segment_id, row.value)
+        for row in rows
+    ] == [
+        (MetricType.FLAG_EVALUATION, "rule_abc", segment_id, None),
+        (MetricType.LATENCY, None, None, 42.5),
+        (MetricType.RULE_MATCH, "rule_abc", None, None),
+        (MetricType.SEGMENT_MATCH, None, segment_id, None),
+    ]
+    assert {(row.feature_flag_id, row.user_id, row.count) for row in rows} == {
+        (sample_feature_flag_id, "test_user_123", 1)
+    }
 
-    # Mock the record_metric method to track calls and return mock objects
-    with patch.object(MetricsService, "record_metric") as mock_record_metric:
-        # Configure mock to return different objects for each call
-        mock_flag_metric = MagicMock(spec=RawMetric)
-        mock_latency_metric = MagicMock(spec=RawMetric)
-        mock_rule_metric = MagicMock(spec=RawMetric)
-        mock_segment_metric = MagicMock(spec=RawMetric)
 
-        mock_record_metric.side_effect = [
-            mock_flag_metric,
-            mock_latency_metric,
-            mock_rule_metric,
-            mock_segment_metric,
-        ]
-
-        # Call the service method
-        result = MetricsService.record_flag_evaluation(
-            db=mock_db_session,
-            feature_flag_id=sample_feature_flag_id,
-            user_id=user_id,
-            targeting_rule_id=targeting_rule_id,
-            segment_id=segment_id,
-            latency_ms=latency_ms,
-        )
-
-        # Verify record_metric was called 4 times for different metric types
-        assert mock_record_metric.call_count == 4
-
-        # Verify the calls with expected parameters
-        flag_eval_call = call(
-            mock_db_session,
-            RawMetricCreate(
-                metric_type=MetricType.FLAG_EVALUATION,
-                feature_flag_id=sample_feature_flag_id,
-                user_id=user_id,
-                targeting_rule_id=targeting_rule_id,
-                segment_id=segment_id,
-            ),
-        )
-
-        latency_call = call(
-            mock_db_session,
-            RawMetricCreate(
-                metric_type=MetricType.LATENCY,
-                feature_flag_id=sample_feature_flag_id,
-                user_id=user_id,
-                value=latency_ms,
-            ),
-        )
-
-        rule_call = call(
-            mock_db_session,
-            RawMetricCreate(
-                metric_type=MetricType.RULE_MATCH,
-                feature_flag_id=sample_feature_flag_id,
-                user_id=user_id,
-                targeting_rule_id=targeting_rule_id,
-            ),
-        )
-
-        segment_call = call(
-            mock_db_session,
-            RawMetricCreate(
-                metric_type=MetricType.SEGMENT_MATCH,
-                feature_flag_id=sample_feature_flag_id,
-                user_id=user_id,
-                segment_id=segment_id,
-            ),
-        )
-
-        mock_record_metric.assert_has_calls(
-            [flag_eval_call, latency_call, rule_call, segment_call]
-        )
-
-        # Verify the result is the first metric (flag evaluation)
-        assert result == mock_flag_metric
+def test_a_flag_evaluation_alone_is_one_row(mock_db_session, sample_feature_flag_id):
+    MetricsService.record_flag_evaluation(
+        db=mock_db_session, feature_flag_id=sample_feature_flag_id, user_id="u-1"
+    )
+    rows = _written(mock_db_session)
+    assert [row.metric_type for row in rows] == [MetricType.FLAG_EVALUATION]
 
 
 @pytest.mark.regression
@@ -195,13 +136,10 @@ def test_a_flag_evaluation_builds_its_rows_with_no_metadata(
     the user's attributes with every evaluation. The keyword names are
     checked, not ``.metadata``, because the misspelling leaves that ``None``.
     """
-    with (
-        patch.object(MetricsService, "record_metric") as recorded,
-        patch(
-            "backend.app.services.metrics_service.RawMetricCreate",
-            wraps=RawMetricCreate,
-        ) as built,
-    ):
+    with patch(
+        "backend.app.services.metrics_service.RawMetricCreate",
+        wraps=RawMetricCreate,
+    ) as built:
         MetricsService.record_flag_evaluation(
             db=mock_db_session,
             feature_flag_id=sample_feature_flag_id,
@@ -214,7 +152,7 @@ def test_a_flag_evaluation_builds_its_rows_with_no_metadata(
     assert built.call_count == 4
     for made in built.call_args_list:
         assert not {"metadata", "meta_data"} & set(made.kwargs), made.kwargs
-    assert [c.args[1].metadata for c in recorded.call_args_list] == [None] * 4
+    assert [row.meta_data for row in _written(mock_db_session)] == [None] * 4
 
 
 def test_raw_metric_create_drops_an_unknown_meta_data_keyword():
@@ -235,16 +173,15 @@ def test_a_flag_evaluation_stores_the_value_it_is_given_on_its_own_row(
 ):
     """The ``flag_evaluation`` row carries ``value``; the latency row keeps
     its own value and the rule row none."""
-    with patch.object(MetricsService, "record_metric") as recorded:
-        MetricsService.record_flag_evaluation(
-            db=mock_db_session,
-            feature_flag_id=sample_feature_flag_id,
-            user_id="u-1",
-            targeting_rule_id="rule-1",
-            latency_ms=1.5,
-            value=1.0,
-        )
-    rows = [c.args[1] for c in recorded.call_args_list]
+    MetricsService.record_flag_evaluation(
+        db=mock_db_session,
+        feature_flag_id=sample_feature_flag_id,
+        user_id="u-1",
+        targeting_rule_id="rule-1",
+        latency_ms=1.5,
+        value=1.0,
+    )
+    rows = _written(mock_db_session)
     assert [(r.metric_type, r.value) for r in rows] == [
         (MetricType.FLAG_EVALUATION, 1.0),
         (MetricType.LATENCY, 1.5),
@@ -310,6 +247,43 @@ def test_an_answer_an_error_decided_stores_no_value():
     )
     assert answer["reason"] == "error"
     assert stored is None
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("failing", ["add_all", "commit"])
+def test_a_failed_write_is_rolled_back_and_the_answer_returned(failing, caplog):
+    """The session serves the rest of the request, and no row of the failed
+    evaluation is left in it for a later commit."""
+    from backend.app.services.feature_flag_service import FeatureFlagService
+
+    session = MagicMock()
+    getattr(session, failing).side_effect = RuntimeError("no room: u-1")
+    answer = FeatureFlagService(session).evaluate_flag_detailed(_flag(), "u-1", {})
+    assert answer == {"enabled": True, "reason": "rollout", "rule_id": None}
+    session.rollback.assert_called_once_with()
+    assert "Failed to record metrics for flag valued: RuntimeError" in caplog.text
+    assert "u-1" not in caplog.text
+
+
+@pytest.mark.regression
+def test_a_rollback_that_fails_too_still_returns_the_answer():
+    from backend.app.services.feature_flag_service import FeatureFlagService
+
+    session = MagicMock()
+    session.commit.side_effect = RuntimeError("the connection is gone")
+    session.rollback.side_effect = RuntimeError("still gone")
+    answer = FeatureFlagService(session).evaluate_flag_detailed(_flag(), "u-1", {})
+    assert answer == {"enabled": True, "reason": "rollout", "rule_id": None}
+    session.rollback.assert_called_once_with()
+
+
+def test_a_stored_evaluation_is_not_rolled_back():
+    from backend.app.services.feature_flag_service import FeatureFlagService
+
+    session = MagicMock()
+    FeatureFlagService(session).evaluate_flag_detailed(_flag(), "u-1", {})
+    session.commit.assert_called_once_with()
+    session.rollback.assert_not_called()
 
 
 def test_log_error(mock_db_session, sample_feature_flag_id):

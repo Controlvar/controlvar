@@ -5,9 +5,9 @@ A production evaluation records the id of the rule it matched in
 rule or ``default_rule`` used to be saved, and every production evaluation
 that reached that rule answered 500. Every write that carries flag rules now
 answers 422 at ``targeting_rules`` and saves nothing. A flag stored with such
-an id before keeps its rules, and its matching production evaluations answer
-500 until the id is shortened; ``python -m backend.scripts.check_targeting_rules``
-lists it.
+an id before keeps its rules. Its matching production evaluations are answered,
+and leave no record until the id is shortened (they answered 500 before #2755);
+``python -m backend.scripts.check_targeting_rules`` lists it.
 """
 
 import json
@@ -22,7 +22,8 @@ from backend.app.models.feature_flag import (
     FeatureFlagStatus,
     FlagEnvironmentSetting,
 )
-from backend.app.models.metrics.metric import RawMetric
+from backend.app.models.metrics.metric import ErrorLog, RawMetric
+from backend.app.services.safety_service import SafetyService
 from backend.scripts import check_targeting_rules
 
 pytestmark = [pytest.mark.integration, pytest.mark.regression]
@@ -247,9 +248,9 @@ def test_a_promotion_of_a_stored_long_id_is_refused(developer_client, db_session
 def test_a_flag_stored_with_a_long_id_is_listed_and_can_be_fixed(
     developer_client, db_session, keys, developer_user, capsys
 ):
-    """A row stored before the check: its matching evaluations answer 500
-    until the id is shortened, the check script lists it, and a PUT with a
-    shorter id fixes it."""
+    """A row stored before the check: its matching evaluations are answered but
+    not recorded until the id is shortened, the check script lists it, and a PUT
+    with a shorter id fixes it."""
     key = f"rid2179-{uuid.uuid4().hex[:8]}"
     keys.append(key)
     flag = FeatureFlag(
@@ -270,11 +271,29 @@ def test_a_flag_stored_with_a_long_id_is_listed_and_can_be_fixed(
         in capsys.readouterr().out.splitlines()
     )
 
-    # Its matching evaluations still fail until the id is shortened.
+    def recorded() -> int:
+        db_session.expire_all()
+        return (
+            db_session.query(RawMetric)
+            .filter(RawMetric.feature_flag_id == flag.id)
+            .count()
+        )
+
+    # Its matching evaluations are answered, and none of their rows is stored.
     unhandled = TestClient(app, raise_server_exceptions=False)
-    assert _evaluate(unhandled, key) == 500
+    assert _evaluate(unhandled, key) == 200
     user_flags = unhandled.get(f"{FLAGS}/user/u1", params={"context": json.dumps(US)})
-    assert user_flags.status_code == 500
+    assert user_flags.status_code == 200
+    assert user_flags.json()[key] is True
+    assert recorded() == 0
+
+    # What that means for the safety monitor: an error is counted, and with no
+    # evaluation to divide it by the rate stays 0.0.
+    db_session.add(ErrorLog(feature_flag_id=flag.id, error_type="client", message="x"))
+    db_session.commit()
+    seen = SafetyService(db_session).get_error_metrics(db_session, flag.id)
+    assert (seen["total_evaluations"], seen["error_count"]) == (0, 1)
+    assert seen["error_rate"] == 0.0
 
     # Its other fields can still be changed; its rules sent back are refused.
     assert (
@@ -292,6 +311,7 @@ def test_a_flag_stored_with_a_long_id_is_listed_and_can_be_fixed(
     )
     assert fixed.status_code == 200, fixed.text
     assert _evaluate(developer_client, key) == 200
+    assert recorded() == 3
 
 
 def test_experiment_rules_are_unaffected():

@@ -304,7 +304,7 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
         4,
         OTHER,
     ),
-    (f"{_S}metrics_service.py::MetricsService.record_metric", _MT, _A): (1, OTHER),
+    (f"{_S}metrics_service.py::MetricsService._raw_metric", _MT, _A): (1, OTHER),
     (f"{_S}metrics_service.py::_delete_other_total_keys", _MT, _A): (1, OTHER),
     (f"{_S}metrics_service.py::_group_key", _MT, _A): (1, OTHER),
     (f"{_S}results_batch.py::_event_names", _EN, _A): (1, OTHER),

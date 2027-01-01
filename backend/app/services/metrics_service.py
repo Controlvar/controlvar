@@ -273,24 +273,12 @@ class MetricsService:
     """
 
     @staticmethod
-    def record_metric(db: Session, data: RawMetricCreate) -> RawMetric:
-        """
-        Record a new raw metric.
-
-        Args:
-            db: Database session
-            data: Metric data to record
-
-        Returns:
-            The created raw metric
-        """
-        # Set timestamp if not provided
-        timestamp = data.timestamp or datetime.utcnow()
-
-        # Create the raw metric
-        metric = RawMetric(
+    def _raw_metric(data: RawMetricCreate) -> RawMetric:
+        """The ``raw_metrics`` row of *data*, stamped now when it has no time;
+        not added to any session."""
+        return RawMetric(
             metric_type=data.metric_type,
-            timestamp=timestamp,
+            timestamp=data.timestamp or datetime.utcnow(),
             feature_flag_id=data.feature_flag_id,
             targeting_rule_id=data.targeting_rule_id,
             user_id=data.user_id,
@@ -299,12 +287,6 @@ class MetricsService:
             count=data.count,
             meta_data=data.metadata,
         )
-
-        db.add(metric)
-        db.commit()
-        db.refresh(metric)
-
-        return metric
 
     @staticmethod
     def record_flag_evaluation(
@@ -315,9 +297,15 @@ class MetricsService:
         segment_id: Optional[UUID] = None,
         latency_ms: Optional[float] = None,
         value: Optional[float] = None,
-    ) -> RawMetric:
+    ) -> None:
         """
-        Record a feature flag evaluation.
+        Record a feature flag evaluation: one ``flag_evaluation`` row, plus a
+        ``latency``, a ``rule_match`` and a ``segment_match`` row for what was
+        given.
+
+        The rows are written in one commit and not read back (#2755), so they
+        are stored together or not at all. When the write fails this raises
+        and leaves the rollback to the caller, which owns the session.
 
         The ``flag_evaluation`` row carries no metadata: the targeting
         context the client sent (the user's attributes) is not stored. Its
@@ -336,53 +324,53 @@ class MetricsService:
             latency_ms: Time taken to evaluate the flag in milliseconds
             value: 1.0 or 0.0 for an answer the percentage rollout decided,
                 else None
-
-        Returns:
-            The created raw metric
         """
-        # Record the flag evaluation metric
-        metric_data = RawMetricCreate(
-            metric_type=MetricType.FLAG_EVALUATION,
-            feature_flag_id=feature_flag_id,
-            user_id=user_id,
-            targeting_rule_id=targeting_rule_id,
-            segment_id=segment_id,
-            value=value,
-        )
-
-        metric = MetricsService.record_metric(db, metric_data)
-
-        # If latency was provided, record it as a separate metric
-        if latency_ms is not None:
-            latency_data = RawMetricCreate(
-                metric_type=MetricType.LATENCY,
-                feature_flag_id=feature_flag_id,
-                user_id=user_id,
-                value=latency_ms,
-            )
-            MetricsService.record_metric(db, latency_data)
-
-        # If a targeting rule was matched, record it
-        if targeting_rule_id:
-            rule_data = RawMetricCreate(
-                metric_type=MetricType.RULE_MATCH,
+        records = [
+            RawMetricCreate(
+                metric_type=MetricType.FLAG_EVALUATION,
                 feature_flag_id=feature_flag_id,
                 user_id=user_id,
                 targeting_rule_id=targeting_rule_id,
+                segment_id=segment_id,
+                value=value,
             )
-            MetricsService.record_metric(db, rule_data)
+        ]
+
+        # If latency was provided, record it as a separate metric
+        if latency_ms is not None:
+            records.append(
+                RawMetricCreate(
+                    metric_type=MetricType.LATENCY,
+                    feature_flag_id=feature_flag_id,
+                    user_id=user_id,
+                    value=latency_ms,
+                )
+            )
+
+        # If a targeting rule was matched, record it
+        if targeting_rule_id:
+            records.append(
+                RawMetricCreate(
+                    metric_type=MetricType.RULE_MATCH,
+                    feature_flag_id=feature_flag_id,
+                    user_id=user_id,
+                    targeting_rule_id=targeting_rule_id,
+                )
+            )
 
         # If a segment was matched, record it
         if segment_id:
-            segment_data = RawMetricCreate(
-                metric_type=MetricType.SEGMENT_MATCH,
-                feature_flag_id=feature_flag_id,
-                user_id=user_id,
-                segment_id=segment_id,
+            records.append(
+                RawMetricCreate(
+                    metric_type=MetricType.SEGMENT_MATCH,
+                    feature_flag_id=feature_flag_id,
+                    user_id=user_id,
+                    segment_id=segment_id,
+                )
             )
-            MetricsService.record_metric(db, segment_data)
 
-        return metric
+        db.add_all([MetricsService._raw_metric(record) for record in records])
+        db.commit()
 
     @staticmethod
     def log_error(db: Session, data: ErrorLogCreate) -> ErrorLog:
