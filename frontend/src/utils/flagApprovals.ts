@@ -10,6 +10,7 @@
  * (202) is still shown as waiting, because it is told apart by its body.
  */
 import type { ApprovalChangeSummary, ApprovalRequest } from '@/services/approvalRequests';
+import { unknownValueText } from '@/types/experiments';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import {
   FLAG_ENVIRONMENTS,
@@ -287,8 +288,14 @@ export const ROLLOUT_REFUSED =
   'be activated, resumed, advanced by hand or changed while it is active. A ' +
   'superuser can turn approval off. Nothing was changed.';
 
-/** `approver_refusal_text`: someone who may not decide a request in *environment*. */
+/**
+ * `approver_refusal_text`: someone who may not decide a request in *environment*.
+ * An approver role this dashboard does not know is said as unknown.
+ */
 export function approverRefusalText(environment: string, role: string): string {
+  if (role !== 'ADMIN' && role !== 'DEVELOPER') {
+    return `Only an approver for ${environment} can approve or reject this change. ${unknownValueText('approver role')}.`;
+  }
   const who = role === 'DEVELOPER' ? 'the DEVELOPER or ADMIN role' : 'the ADMIN role';
   return `Only an approver for ${environment} can approve or reject this change: a user with ${who}, or a superuser.`;
 }

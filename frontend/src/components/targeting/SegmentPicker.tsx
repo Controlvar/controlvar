@@ -1,6 +1,7 @@
 import React, { createContext, useContext } from 'react';
 import type { SegmentList } from '@/hooks/useSegmentList';
 import type { Segment } from '@/services/segments';
+import { unknownValueText } from '@/types/experiments';
 import { segmentRulesAreValid } from '@/utils/segmentRules';
 
 /** Most distinct segments one ruleset may name (the API refuses an eleventh with 422). */
@@ -41,6 +42,7 @@ export const UNAVAILABLE_SEGMENT_WARNING =
 export const SEGMENT_LIMIT_HINT = `A ruleset can use at most ${MAX_SEGMENTS_PER_RULESET} segments.`;
 
 function kindLabel(segment: Segment): string {
+  if (segment.kind !== 'id_list' && segment.kind !== 'rules') return unknownValueText('kind');
   return segment.kind === 'id_list' ? 'ID list' : 'Rules';
 }
 

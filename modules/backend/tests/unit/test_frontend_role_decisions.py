@@ -426,9 +426,9 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
     (
         _APP_SHELL,
         "className={`inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-[11px] "
-        "font-semibold whitespace-nowrap ${ROLE_COLORS[user.role]}`}",
+        "font-semibold whitespace-nowrap ${userRoleColor(user.role)}`}",
     ): (1, NOTHING, "the header's role chip: its colour"),
-    (_APP_SHELL, "{USER_ROLE_LABELS[user.role]}"): (
+    (_APP_SHELL, "{userRoleLabel(user.role)}"): (
         1,
         NOTHING,
         "the header's role chip: its label",
@@ -448,6 +448,11 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
         NOTHING,
         "fills the edit form's role picker",
     ),
+    (_EDIT_USER, "{role !== null && !ROLES.includes(role) && ("): (
+        2,
+        NOTHING,
+        "offers a role this dashboard does not know in the picker, as unknown",
+    ),
     (_EDIT_USER, "{role === null && ("): (
         1,
         NOTHING,
@@ -465,9 +470,9 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
     (
         _USER_TABLE,
         "className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium "
-        "${ROLE_COLORS[user.role]}`}",
+        "${userRoleColor(user.role)}`}",
     ): (1, NOTHING, "a row's role chip: its colour"),
-    (_USER_TABLE, "{USER_ROLE_LABELS[user.role]}"): (
+    (_USER_TABLE, "{userRoleLabel(user.role)}"): (
         1,
         NOTHING,
         "a row's role chip: its label",
@@ -514,6 +519,16 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
         NOTHING,
         "a workspace member's badge",
     ),
+    (_MEMBERS, "{!ROLES.includes(member.role) && ("): (
+        1,
+        NOTHING,
+        "offers a member role this dashboard does not know in the picker, as unknown",
+    ),
+    (_MEMBERS, "<option value={member.role} disabled>"): (
+        1,
+        NOTHING,
+        "that option's value",
+    ),
     (_MEMBERS, "value={member.role}"): (
         1,
         NOTHING,
@@ -533,6 +548,11 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
         "policies[key] = { requiresApproval: requires, "
         "approverRole: typeof role === 'string' ? role : 'ADMIN' };",
     ): (1, NOTHING, _APPROVER),
+    (_FLAG_APPROVALS, "if (role !== 'ADMIN' && role !== 'DEVELOPER') {"): (
+        2,
+        NOTHING,
+        "approverRefusalText words an approver role this dashboard does not know",
+    ),
     (
         _FLAG_APPROVALS,
         "const who = role === 'DEVELOPER' "
@@ -556,8 +576,8 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
 }
 
 #: Reads per class, and in all: a classification that loses or gains one fails.
-EXPECTED_READS = {CONVERTED: 7, BASE: 20, NOTHING: 37}
-EXPECTED_TOTAL = 64
+EXPECTED_READS = {CONVERTED: 7, BASE: 20, NOTHING: 43}
+EXPECTED_TOTAL = 70
 
 
 # ---------------------------------------------------------------------------

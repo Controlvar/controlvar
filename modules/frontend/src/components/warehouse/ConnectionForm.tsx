@@ -54,6 +54,7 @@ import {
   DATABRICKS_WAREHOUSE_ID,
   DATABRICKS_WAREHOUSE_ID_HELP,
   FieldErrors,
+  isKnownWarehouseType,
   REDSHIFT_CLUSTER,
   REDSHIFT_CLUSTER_HELP,
   REDSHIFT_DATABASE,
@@ -76,6 +77,7 @@ import {
   checkSnowflakeRole,
   formatBytes,
   gigabytesToBytes,
+  UNKNOWN_WAREHOUSE_TYPE,
 } from '@modules/components/warehouse/validation';
 
 type Values = Record<string, string>;
@@ -433,6 +435,10 @@ export function ConnectionForm({ mode, connectors, connection, onSaved, onCancel
   const validate = (): ConnectionBody | null => {
     if (!type || !typeEnabled) {
       setSubmitError(type ? `${warehouseName(type)} isn't available on this deployment yet.` : 'Choose a warehouse.');
+      return null;
+    }
+    if (!isKnownWarehouseType(type)) {
+      setSubmitError(UNKNOWN_WAREHOUSE_TYPE);
       return null;
     }
     const found = check(type, values, serviceAccountJson, keyRequired, shape, clientSecret, secretRule);

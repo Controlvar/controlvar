@@ -6,6 +6,7 @@ import {
   ApiKey,
   UserRole,
   USER_ROLE_LABELS,
+  userRoleLabel,
 } from '@/types/admin';
 import { isApiError } from '@/services/api';
 import { PASSWORD_RULES } from '@/services/password';
@@ -641,6 +642,12 @@ export function EditUserModal({
           {role === null && (
             <option value="" disabled>
               No role set: choose one
+            </option>
+          )}
+          {/* Without its own entry the select would show the first role as the user's. */}
+          {role !== null && !ROLES.includes(role) && (
+            <option value={role} disabled>
+              {userRoleLabel(role)}
             </option>
           )}
           {ROLES.map((r) => (

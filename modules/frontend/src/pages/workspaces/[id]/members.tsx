@@ -11,6 +11,7 @@ import {
   WorkspaceMember,
   workspaceService,
 } from '@modules/services/workspaces';
+import { unknownValueText } from '@/types/experiments';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 
 const ROLE_BADGE: Record<WorkspaceMember['role'], { label: string; className: string }> = {
@@ -445,6 +446,12 @@ function WorkspaceMembersPage() {
                             aria-label={`Role for ${member.username}`}
                             className="border border-slate-200 rounded-md px-2 py-1 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
                           >
+                            {/* Without its own entry the select would show Admin as the member's role. */}
+                            {!ROLES.includes(member.role) && (
+                              <option value={member.role} disabled>
+                                {unknownValueText('role')}
+                              </option>
+                            )}
                             {ROLES.filter((r) => r !== 'OWNER').map((r) => (
                               <option key={r} value={r}>
                                 {ROLE_BADGE[r].label}

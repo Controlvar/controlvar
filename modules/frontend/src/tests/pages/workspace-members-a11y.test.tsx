@@ -84,6 +84,21 @@ describe("a member's role select", () => {
   });
 });
 
+it('a role this dashboard does not know is not shown as Admin', async () => {
+  (workspaceService.listMembers as jest.Mock).mockResolvedValue([
+    MEMBERS[0],
+    { ...MEMBERS[1], role: 'zz_new_value' },
+  ]);
+  renderInAppRoot(
+    <ModulesProvider initial={{ profile: 'full', modules: ['workspaces'], version: 'test' }}>
+      <WorkspaceMembersPage />
+    </ModulesProvider>,
+  );
+  await screen.findByText('bob');
+  const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Role for bob' });
+  expect(select.selectedOptions[0]).toHaveTextContent('Unknown role (newer than this dashboard)');
+});
+
 describe('the workspace pages use no slate-400 text', () => {
   const PAGES = [
     'index.tsx',

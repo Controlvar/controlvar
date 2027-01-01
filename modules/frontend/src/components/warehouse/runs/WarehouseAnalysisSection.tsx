@@ -25,6 +25,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useModule } from '@/contexts/ModulesContext';
 import { isApiError } from '@/services/api';
 import { MODULES } from '@/services/modules';
+import { unknownValueText } from '@/types/experiments';
 import {
   BETA_EXPLANATION,
   RUN_POLL_MS,
@@ -96,8 +97,9 @@ function statusSentence(run: WarehouseRun): string {
     case 'succeeded':
       return `Analysis succeeded at ${utcText(run.finished_at)}.`;
     case 'failed':
-    default:
       return `Analysis failed at ${utcText(run.finished_at)}.`;
+    default:
+      return `This analysis is on ${where}.`;
   }
 }
 
@@ -275,7 +277,7 @@ export default function WarehouseAnalysisSection({ experiment }: WarehouseAnalys
         <div role="status" aria-live="polite" data-testid="warehouse-run-status">
           {latest ? (
             <p className="text-sm text-slate-800" data-status={latest.status}>
-              <span className="font-medium">{STATUS_TEXT[latest.status] ?? latest.status}:</span>{' '}
+              <span className="font-medium">{STATUS_TEXT[latest.status] ?? unknownValueText('status')}:</span>{' '}
               {statusSentence(latest)}
             </p>
           ) : null}
@@ -367,7 +369,7 @@ export default function WarehouseAnalysisSection({ experiment }: WarehouseAnalys
                     <td className="py-1 pr-4">
                       <time dateTime={r.created_at ?? undefined}>{utcText(r.created_at)}</time>
                     </td>
-                    <td className="py-1 pr-4">{STATUS_TEXT[r.status] ?? r.status}</td>
+                    <td className="py-1 pr-4">{STATUS_TEXT[r.status] ?? unknownValueText('status')}</td>
                     <td className="py-1 pr-4">{r.connection_name}</td>
                     <td className="py-1">{r.error_code ?? '—'}</td>
                   </tr>

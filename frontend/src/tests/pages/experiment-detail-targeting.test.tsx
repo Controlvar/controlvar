@@ -804,6 +804,15 @@ describe('Who can join — saving', () => {
     ]);
   });
 
+  it('an unknown correction is named in the analysis line', async () => {
+    install({ status: 'draft', correction_method: 'zz_new_value' as unknown as 'none', confidence_level: 0.95 });
+    render(<ExperimentDetailPage />);
+    await section();
+    expect(screen.getByTestId('experiment-analysis')).toHaveTextContent(
+      '95% confidence · Unknown correction (newer than this dashboard)',
+    );
+  });
+
   // EM condition 9 (#580): the API refuses correction_method or
   // confidence_level in a PUT once the experiment has left draft, so the only
   // PUT the dashboard sends must never carry them, even when the experiment it

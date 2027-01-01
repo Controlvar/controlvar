@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PersonHistoryLink } from '@/components/audit/ItemHistoryLink';
 import { AdminService } from '@/services/admin';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isApiError } from '@/services/api';
-import { AdminUser, ROLE_COLORS, USER_ROLE_LABELS, UserListResponse } from '@/types/admin';
+import { AdminUser, userRoleColor, userRoleLabel, UserListResponse } from '@/types/admin';
 
 /**
  * A delete that timed out may still have been carried out, so it is not
@@ -246,9 +246,9 @@ export function UserTable({
                     <td className="px-6 py-4">
                       {user.role ? (
                         <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${ROLE_COLORS[user.role]}`}
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${userRoleColor(user.role)}`}
                         >
-                          {USER_ROLE_LABELS[user.role]}
+                          {userRoleLabel(user.role)}
                         </span>
                       ) : (
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border border-dashed border-slate-300 text-slate-600">

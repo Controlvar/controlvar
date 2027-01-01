@@ -32,6 +32,7 @@ import {
   WAREHOUSE_MODULE_NOTICE,
   WarehouseHeader,
   errorText,
+  metricTypeText,
   notAvailableText,
 } from '@modules/components/warehouse/common';
 import { SourceForm } from '@modules/components/warehouse/SourceForm';
@@ -323,7 +324,7 @@ function SourcePage() {
           ))}
           {s.kind === 'metric' && (
             <>
-              <Row label="Metric type">{s.metric_type === 'mean' ? 'Mean' : 'Proportion'}</Row>
+              <Row label="Metric type">{metricTypeText(s.metric_type)}</Row>
               <Row label="Lower is better">{s.lower_is_better === true ? 'Yes' : 'No'}</Row>
               <Row label="Conversion window">{s.conversion_window_hours} hours after assignment</Row>
               {s.cap_value !== null && <Row label="Cap per user">{s.cap_value}</Row>}

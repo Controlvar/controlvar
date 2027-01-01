@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { FeatureFlagsService, FlagEnvironmentSettings, FlagEnvironmentsResponse } from '@/services/featureFlags';
+import { unknownValueText } from '@/types/experiments';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { isNoRules } from '@/utils/experimentTargeting';
 import {
@@ -53,7 +54,8 @@ const COMPARE_ORDER: FlagEnvironment[] = [...FLAG_ENVIRONMENTS].reverse();
 function statusText(settings: FlagEnvironmentSettings): string {
   const status = typeof settings.status === 'string' ? settings.status.toLowerCase() : '';
   if (status === 'archived') return 'Archived';
-  return status === 'active' ? 'On' : 'Off';
+  if (status === 'active') return 'On';
+  return status === 'inactive' || status === '' ? 'Off' : unknownValueText('status');
 }
 
 /** Targeting rules in a few words: the dashboard shape's groups and conditions, or "None". */
