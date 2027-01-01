@@ -837,6 +837,9 @@ class FeatureFlagService:
         # Track evaluation time for latency metrics
         start_time = time.time()
 
+        # Read now: after a failed write the flag's row may not be readable.
+        flag_key = flag.key
+
         # Initialize tracking variables
         targeting_rule_id: Optional[str] = None
         result = False
@@ -965,10 +968,26 @@ class FeatureFlagService:
                 # The type only: a database error's text repeats the row's
                 # parameters, the user id among them.
                 logger.error(
-                    f"Failed to record metrics: {type(metrics_error).__name__}"
+                    f"Failed to record metrics for flag {flag_key}: "
+                    f"{type(metrics_error).__name__}"
                 )
+                self._discard_failed_record()
 
         return {"enabled": result, "reason": reason, "rule_id": targeting_rule_id}
+
+    def _discard_failed_record(self) -> None:
+        """Roll the session back after an evaluation's rows could not be
+        stored: none of them is left to go out with a later commit, and the
+        session serves the rest of the request (the flag's own value, the
+        other flags of ``get_user_flags``). Never raises."""
+        if self.db is None:
+            return
+        try:
+            self.db.rollback()
+        except Exception as rollback_error:
+            logger.error(
+                f"Failed to roll back metrics: {type(rollback_error).__name__}"
+            )
 
     def _prerequisites_met(
         self,
