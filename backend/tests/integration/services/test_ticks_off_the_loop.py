@@ -119,9 +119,9 @@ _SITE_FILES = {
 def _site(frame) -> Optional[str]:
     """The site a checkout belongs to: the innermost frame that names one.
 
-    ``run record:<name>`` and ``lock:<name>`` carry the scheduler's name from
-    the frame's own ``name`` argument; ``None`` is a checkout from anywhere
-    else.
+    ``run record:<name>``, ``last run:<name>`` and ``lock:<name>`` carry the
+    scheduler's name from the frame's own ``name`` argument; ``None`` is a
+    checkout from anywhere else.
     """
     while frame is not None:
         path = frame.f_code.co_filename.replace(os.sep, "/")
@@ -130,6 +130,10 @@ def _site(frame) -> Optional[str]:
             function == "_persist_run"
         ):
             return f"run record:{frame.f_locals.get('name')}"
+        if path.endswith("backend/app/core/scheduler_tick.py") and (
+            function == "_last_completed_run"
+        ):
+            return f"last run:{frame.f_locals.get('name')}"
         if path.endswith("backend/app/core/scheduler_lock.py") and (
             function == "_acquire"
         ):
@@ -734,6 +738,11 @@ def _metrics_case(request, app_db, db_session):
 def _bandit_case(request, app_db, db_session):
     # Narrowed to no experiment at all: the pass reads and updates nothing.
     app_db.narrowing.criteria = {Experiment: []}
+    # A run another test recorded a moment ago would have this one skipped.
+    db_session.query(SchedulerRun).filter(
+        SchedulerRun.scheduler_name == "bandit"
+    ).delete(synchronize_session=False)
+    db_session.commit()
     run = ("success", 0, 0, {"updated": 0, "skipped": 0, "errors": 0})
     return (
         BanditSchedulerRunner(interval_minutes=1, run_in_tests=True),
@@ -769,7 +778,10 @@ def test_one_tick_checks_out_nothing_on_the_loop_thread(
     # loop's thread. A site missing from the left means the walk saw nothing
     # there (vacuous); a None key, a checkout from somewhere unexpected.
     tally = app_db.checkouts.on_loop(loop_thread)
-    assert tally == {name: 0, f"lock:{name}": 0, f"run record:{name}": 0}, (
+    want = {name: 0, f"lock:{name}": 0, f"run record:{name}": 0}
+    if name == "bandit":  # the one scheduler that runs once per interval
+        want[f"last run:{name}"] = 0
+    assert tally == want, (
         f"checkouts on the loop's thread per site, want 0 each: {tally}"
     )
     assert app_db.elsewhere == [], "a checkout reached the original engine"

@@ -252,6 +252,10 @@ The bandit scheduler (`BanditSchedulerRunner` in `backend/app/core/bandit_schedu
 process and recalculates weights for every ACTIVE experiment whose `optimization_type` is not `fixed`.
 The cadence is `BANDIT_UPDATE_INTERVAL_MINUTES` (default 5). It does not run under `APP_ENV=test`.
 
+With several API processes, the weights are still updated once per interval: a process whose turn comes later in
+the same interval finds the recorded run and skips it. A failed run does not count, so the next process whose turn
+comes tries again. A restarted API waits until the next update is due.
+
 ### Where the counts come from
 
 For each variant the scheduler needs pulls (assignments) and successes (conversions). Sources are tried in order:

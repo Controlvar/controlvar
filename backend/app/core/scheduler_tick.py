@@ -7,7 +7,9 @@ three guarantees:
 
 1. **Single runner per tick** — the work runs under the PostgreSQL advisory
    lock from :mod:`backend.app.core.scheduler_lock`; a replica that does not
-   get the lock skips the tick.
+   get the lock skips the tick. The lock covers one tick, not one interval: a
+   replica whose timer fires after the lock is released runs the work again,
+   unless the scheduler passes ``once_per_seconds`` (only the bandit does).
 2. **Run history** — every executed tick is persisted through
    :meth:`SchedulerHealthService.record_run` (``scheduler_runs`` table), which
    feeds ``GET /api/v1/scheduler/health``. The write runs in a worker thread
@@ -31,8 +33,8 @@ import functools
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Mapping, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Callable, Mapping, Optional, Tuple
 
 from sqlalchemy.engine import Engine
 
@@ -45,6 +47,10 @@ STATUS_SUCCESS = "success"
 STATUS_PARTIAL = "partial"
 STATUS_FAILED = "failed"
 STATUS_SKIPPED = "skipped"
+
+# ``once_per_seconds``: a run this small a part of the interval early still
+# counts as due, so a timer or a clock correction of a moment skips nothing.
+INTERVAL_SLACK = 0.01
 
 
 @dataclass
@@ -80,6 +86,8 @@ class TickOutcome:
     duration_seconds: float
     result: TickResult
     error: Optional[str] = None
+    # Set only when ``once_per_seconds`` skipped the tick: seconds until due.
+    due_in_seconds: Optional[float] = None
 
     @property
     def ran(self) -> bool:
@@ -118,12 +126,55 @@ def _persist_run(
         logger.warning("scheduler %s: could not record run (%s)", name, exc)
 
 
+def _last_completed_run(name: str) -> Tuple[Optional[datetime], Optional[datetime]]:
+    """
+    PostgreSQL's time now, and the start of *name*'s last run that did its work.
+
+    A failed run is not counted, so the next tick tries again. A partial run
+    is: it wrote its results for every item but the failed ones. A start later
+    than PostgreSQL's own time (its clock was set back) is ignored, or it would
+    stop the scheduler until that time came.
+
+    Never raises: ``(None, None)`` when the history cannot be read, and the
+    caller then runs the tick, because an extra run is better than none.
+    """
+    try:
+        from sqlalchemy import func, select
+
+        from backend.app.db.session import SessionLocal
+        from backend.app.models.scheduler_run import SchedulerRun
+
+        db = SessionLocal()
+        try:
+            last_start = (
+                select(func.max(SchedulerRun.started_at))
+                .where(
+                    SchedulerRun.scheduler_name == name,
+                    SchedulerRun.status.in_((STATUS_SUCCESS, STATUS_PARTIAL)),
+                    SchedulerRun.started_at <= func.clock_timestamp(),
+                )
+                .scalar_subquery()
+            )
+            now, last = db.execute(select(func.clock_timestamp(), last_start)).one()
+            return now, last
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.warning(
+            "scheduler %s: could not read its last run, running the tick (%s)",
+            name,
+            exc,
+        )
+        return None, None
+
+
 async def run_locked_tick(
     name: str,
     tick: Callable[[], Awaitable[Any]],
     *,
     engine: Optional[Engine] = None,
     record: bool = True,
+    once_per_seconds: Optional[float] = None,
 ) -> TickOutcome:
     """
     Run one scheduler tick under the advisory lock and record the outcome.
@@ -135,14 +186,27 @@ async def run_locked_tick(
         tick: Zero-argument coroutine function doing the work.
         engine: Engine for the lock connection (defaults to the app engine).
         record: Persist the run through ``SchedulerHealthService`` (default).
+        once_per_seconds: Run the work once in this many seconds however many
+            replicas there are: skip the tick when the run history holds a
+            successful or partial run that started less than this long ago, by
+            PostgreSQL's clock. The run record is then written before the lock
+            is released; written after it, a second replica could take the
+            lock, find no record and run again. ``None`` (the default) skips
+            only while the lock is held, and records after its release.
 
     Returns:
         A :class:`TickOutcome`. ``outcome.acquired`` is ``False`` when the tick
-        was skipped because another replica holds the lock.
+        was skipped: another replica holds the lock, or, with
+        ``outcome.due_in_seconds`` set, this interval's work is already done.
 
     Raises:
         Whatever *tick* raised, after the failed run has been recorded.
+        ValueError: ``once_per_seconds`` with ``record=False``, which leaves
+            nothing for the next replica to read.
     """
+    if once_per_seconds is not None and not record:
+        raise ValueError("once_per_seconds needs the run record")
+
     started_at = datetime.now(timezone.utc)
     t0 = time.perf_counter()
 
@@ -160,6 +224,35 @@ async def run_locked_tick(
                 duration_seconds=completed_at.timestamp() - started_at.timestamp(),
                 result=TickResult(),
             )
+
+        if once_per_seconds is not None:
+            now, last = await run_in_worker(
+                functools.partial(_last_completed_run, name),
+                label=f"{name} last run",
+            )
+            if now is not None:
+                # The record carries PostgreSQL's time, so that every replica
+                # compares it with the clock that wrote it.
+                started_at, t0 = now, time.perf_counter()
+            if now is not None and last is not None:
+                elapsed = (now - last).total_seconds()
+                if elapsed < once_per_seconds * (1 - INTERVAL_SLACK):
+                    prom.record_scheduler_tick(name, STATUS_SKIPPED, 0.0)
+                    logger.info(
+                        "scheduler %s: already ran this interval (at %s), tick skipped",
+                        name,
+                        last.isoformat(),
+                    )
+                    return TickOutcome(
+                        name=name,
+                        status=STATUS_SKIPPED,
+                        acquired=False,
+                        started_at=started_at,
+                        completed_at=started_at,
+                        duration_seconds=0.0,
+                        result=TickResult(),
+                        due_in_seconds=once_per_seconds - elapsed,
+                    )
 
         error: Optional[str] = None
         exc_to_raise: Optional[Exception] = None
@@ -183,24 +276,26 @@ async def run_locked_tick(
             error = str(exc) or exc.__class__.__name__
             exc_to_raise = exc
 
-    completed_at = datetime.now(timezone.utc)
-    duration = time.perf_counter() - t0
+        if once_per_seconds is not None:
+            # Still under the lock: the next replica to take it must find this.
+            duration = time.perf_counter() - t0
+            completed_at = started_at + timedelta(seconds=duration)
+            await _record_tick(
+                name, started_at, completed_at, duration, status, result, error
+            )
 
-    prom.record_scheduler_tick(name, status, duration)
-    if status == STATUS_SUCCESS:
-        prom.record_scheduler_success(name)
-
-    if record:
-        # In a worker thread, like the tick bodies (#1690): the write checks a
-        # connection out of the pool, and when every connection is held by a
-        # request waiting for this event loop, a checkout made on the loop's
-        # own thread waits the whole pool timeout and stops the API answering
-        # for that long -- and then the run record is lost as well.
-        await run_in_worker(
-            functools.partial(
-                _persist_run, name, started_at, completed_at, status, result, error
-            ),
-            label=f"{name} run record",
+    if once_per_seconds is None:
+        completed_at = datetime.now(timezone.utc)
+        duration = time.perf_counter() - t0
+        await _record_tick(
+            name,
+            started_at,
+            completed_at,
+            duration,
+            status,
+            result,
+            error,
+            persist=record,
         )
 
     if exc_to_raise is not None:
@@ -216,6 +311,36 @@ async def run_locked_tick(
         result=result,
         error=error,
     )
+
+
+async def _record_tick(
+    name: str,
+    started_at: datetime,
+    completed_at: datetime,
+    duration: float,
+    status: str,
+    result: TickResult,
+    error: Optional[str],
+    *,
+    persist: bool = True,
+) -> None:
+    """Count an executed tick in the metrics and, by default, the run history."""
+    prom.record_scheduler_tick(name, status, duration)
+    if status == STATUS_SUCCESS:
+        prom.record_scheduler_success(name)
+
+    if persist:
+        # In a worker thread, like the tick bodies (#1690): the write checks a
+        # connection out of the pool, and when every connection is held by a
+        # request waiting for this event loop, a checkout made on the loop's
+        # own thread waits the whole pool timeout and stops the API answering
+        # for that long -- and then the run record is lost as well.
+        await run_in_worker(
+            functools.partial(
+                _persist_run, name, started_at, completed_at, status, result, error
+            ),
+            label=f"{name} run record",
+        )
 
 
 async def run_in_worker(work: Callable[[], Any], *, label: str) -> Any:

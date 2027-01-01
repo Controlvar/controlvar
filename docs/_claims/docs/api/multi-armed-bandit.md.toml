@@ -371,6 +371,21 @@ text = "It does not run under APP_ENV=test."
 by = ["test:backend/tests/unit/services/test_bandit_scheduler.py::TestBanditSchedulerRunner::test_start_is_skipped_in_test_environment"]
 
 [[unit]]
+text = "With several API processes, the weights are still updated once per interval: a process whose turn comes later in the same interval finds the recorded run and skips it."
+by = [
+    "test:backend/tests/integration/services/test_bandit_history_db.py::TestOneUpdatePerInterval::test_the_second_process_writes_nothing",
+    "test:backend/tests/integration/services/test_bandit_history_db.py::TestOneUpdatePerInterval::test_a_process_waking_as_the_run_is_recorded_writes_nothing",
+]
+
+[[unit]]
+text = "A failed run does not count, so the next process whose turn comes tries again."
+by = ["test:backend/tests/unit/core/test_scheduler_lock.py::TestOncePerInterval::test_a_failed_run_does_not_use_up_the_interval"]
+
+[[unit]]
+text = "A restarted API waits until the next update is due."
+by = ["test:backend/tests/integration/services/test_bandit_history_db.py::TestOneUpdatePerInterval::test_the_second_process_writes_nothing"]
+
+[[unit]]
 text = "Where the counts come from"
 by = ["exempt:label"]
 
