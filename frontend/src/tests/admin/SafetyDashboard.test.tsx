@@ -299,7 +299,8 @@ describe('SafetyDashboard', () => {
     expect(screen.getByTestId('rollback-modal-effect')).toHaveTextContent(
       'The flag will be turned off for every user, including users matched by a targeting ' +
         "rule. They get the flag's off value. If it has an active rollout schedule, that " +
-        "schedule is paused. To serve it again, turn it on from the flag's page.",
+        "schedule is paused. To serve it again, turn it on from the flag's page. " +
+        'Once you confirm, the server answers off. An app that already has an answer can keep it, usually for up to 5 minutes, and longer on an open screen or an offline device.',
     );
     expect(screen.getByTestId('rollback-modal')).not.toHaveTextContent(/stays active/i);
   });
@@ -505,7 +506,8 @@ describe('SafetyDashboard rollback dialog on the shared Dialog (#369)', () => {
   const EFFECT =
     'The flag will be turned off for every user, including users matched by a targeting rule. ' +
     "They get the flag's off value. If it has an active rollout schedule, that schedule is paused. " +
-    "To serve it again, turn it on from the flag's page.";
+    "To serve it again, turn it on from the flag's page. " +
+    'Once you confirm, the server answers off. An app that already has an answer can keep it, usually for up to 5 minutes, and longer on an open screen or an offline device.';
 
   it('opens as a modal dialog named "Confirm Rollback" and described by what the rollback does', async () => {
     await openRollbackModalForSecondFlag();

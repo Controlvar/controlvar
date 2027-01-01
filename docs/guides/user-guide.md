@@ -775,7 +775,8 @@ advance it: **Start stage** or **Complete stage** on the flag's page, or
 ### Disabling / Rolling Back
 
 To disable a flag, turn it off with the switch at the top of its page; it then
-shows **Not serving**. Setting the rollout percentage to 0 is not the same: users matched by a
+shows **Not serving**. The server answers off now; an app that already has an answer can keep it,
+usually for up to 5 minutes (see [Turning a Flag Off](../feature-flags/kill-switch.md)). Setting the rollout percentage to 0 is not the same: users matched by a
 targeting rule keep the flag.
 
 If you have safety monitoring configured, the platform can roll the flag back automatically when

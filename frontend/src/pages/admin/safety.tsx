@@ -11,6 +11,7 @@ import { FeatureFlagsService } from '@/services/featureFlags';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { FlagSafetyStatus, RollbackRecord } from '@/types/admin';
 import { mapWithConcurrency } from '@/utils/concurrency';
+import { ROLL_BACK_REACH } from '@/utils/flagApprovals';
 import { withAdminGuard } from '@/components/admin/withAdminGuard';
 
 interface RollbackModal {
@@ -346,7 +347,8 @@ export function SafetyDashboard() {
               <p data-testid="rollback-modal-effect" className="mt-4">
                 The flag will be turned off for every user, including users matched by a targeting
                 rule. They get the flag&apos;s off value. If it has an active rollout schedule, that
-                schedule is paused. To serve it again, turn it on from the flag&apos;s page.
+                schedule is paused. To serve it again, turn it on from the flag&apos;s page.{' '}
+                {ROLL_BACK_REACH}
               </p>
             </>
           }
