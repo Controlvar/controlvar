@@ -127,6 +127,18 @@ describe('module gate', () => {
   });
 });
 
+it('a run status this dashboard does not know is not said to have failed', async () => {
+  const status = 'zz_new_value' as unknown as 'failed';
+  install([{ path: RUNS_PATH, handler: () => ({ runs: [run({ status })] }) }]);
+  renderSection();
+  await waitFor(() =>
+    expect(screen.getByTestId('warehouse-run-status')).toHaveTextContent(
+      /^Unknown status \(newer than this dashboard\): This analysis is on .+ · Prod analytics\.$/,
+    ),
+  );
+  expect(document.body).not.toHaveTextContent(/failed|zz_new_value/i);
+});
+
 describe('roles', () => {
   it('ANALYST reads runs, sees why it cannot start one, and never lists connections', async () => {
     as('ANALYST');

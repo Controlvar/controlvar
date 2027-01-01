@@ -1,7 +1,7 @@
-import { NEWER_READ_ONLY } from '@/types/experiments';
+import { NEWER_READ_ONLY, unknownValueText } from '@/types/experiments';
 import { CorrectionMethod, MetricResult, StatisticalTestUsed, VariantResult } from '@/types/results';
 import {
-  correctionName,
+  correctionPhrase,
   formatAlpha,
   formatConfidence,
 } from '@/components/results/shared/analysisSettings';
@@ -35,7 +35,7 @@ export function correctionLabel(method: CorrectionMethod | undefined): string | 
     case 'benjamini_hochberg':
       return 'BH';
     default:
-      return method && method !== 'none' ? `Unknown ${NEWER_READ_ONLY}` : null;
+      return method && method !== 'none' ? unknownValueText('correction') : null;
   }
 }
 
@@ -581,7 +581,7 @@ export function reconciliationNote(
     if (adjustedShown && correctionMethod) {
       const adjusted = variant.adjusted_p_value as number;
       return (
-        `Not significant after the ${correctionName(correctionMethod)} correction for ` +
+        `Not significant after the ${correctionPhrase(correctionMethod)} for ` +
         `${comparisons} comparisons (adjusted p ${formatPOnSide(adjusted, threshold, false)}), ` +
         'although the unadjusted interval excludes 0.'
       );

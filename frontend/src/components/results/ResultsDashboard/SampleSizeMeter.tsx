@@ -9,7 +9,7 @@ import {
   SampleSizeUnavailableReason,
 } from '@/types/results';
 import { NEWER_READ_ONLY, unknownValueText } from '@/types/experiments';
-import { correctionName } from '@/components/results/shared/analysisSettings';
+import { correctionAside, correctionName } from '@/components/results/shared/analysisSettings';
 import { formatAmount, meanLabelForType } from '@/components/results/shared/resultFormat';
 
 /**
@@ -709,8 +709,8 @@ export function SampleSizeMeter({
             {correction_method === 'none'
               ? `With ${variants} variants, this plan makes no correction for comparing several variants with the control${overrides.correction_method === undefined ? ': the experiment is set to no correction' : ''}. Choose a correction to plan each comparison at ${pct(significance / comparisons, 3)} significance.`
               : overrides.correction_method === undefined
-                ? `With ${variants} variants, this plan uses the experiment's correction (${correctionName(correction_method)}): each of the ${comparisons} comparisons with the control is planned at ${pct(alpha, 3)} significance.`
-                : `With ${variants} variants, each of the ${comparisons} comparisons with the control is planned at ${pct(alpha, 3)} significance (${correctionName(correction_method)}).`}
+                ? `With ${variants} variants, this plan uses the experiment's correction ${correctionAside(correction_method)}: each of the ${comparisons} comparisons with the control is planned at ${pct(alpha, 3)} significance.`
+                : `With ${variants} variants, each of the ${comparisons} comparisons with the control is planned at ${pct(alpha, 3)} significance ${correctionAside(correction_method)}.`}
           </p>
         )}
 

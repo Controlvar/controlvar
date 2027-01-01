@@ -548,6 +548,11 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
         "policies[key] = { requiresApproval: requires, "
         "approverRole: typeof role === 'string' ? role : 'ADMIN' };",
     ): (1, NOTHING, _APPROVER),
+    (_FLAG_APPROVALS, "if (role !== 'ADMIN' && role !== 'DEVELOPER') {"): (
+        2,
+        NOTHING,
+        "approverRefusalText words an approver role this dashboard does not know",
+    ),
     (
         _FLAG_APPROVALS,
         "const who = role === 'DEVELOPER' "
@@ -571,8 +576,8 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
 }
 
 #: Reads per class, and in all: a classification that loses or gains one fails.
-EXPECTED_READS = {CONVERTED: 7, BASE: 20, NOTHING: 41}
-EXPECTED_TOTAL = 68
+EXPECTED_READS = {CONVERTED: 7, BASE: 20, NOTHING: 43}
+EXPECTED_TOTAL = 70
 
 
 # ---------------------------------------------------------------------------

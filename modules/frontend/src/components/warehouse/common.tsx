@@ -324,6 +324,12 @@ export const CREDENTIALS_STATUS_TEXT: Record<CredentialsStatus, string> = {
   pending_key: 'New key waiting: test the connection to switch to it',
 };
 
+/** A metric source's type; one this dashboard does not know says so. */
+export function metricTypeText(type: string | null | undefined): string {
+  if (type === 'mean') return 'Mean';
+  return type && type !== 'proportion' ? unknownValueText('metric type') : 'Proportion';
+}
+
 /** The credentials line; a status this dashboard does not know says so. */
 export function credentialsStatusText(status: CredentialsStatus): string {
   return CREDENTIALS_STATUS_TEXT[status] ?? unknownValueText('credentials status');

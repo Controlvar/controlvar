@@ -5,10 +5,12 @@
  * value itself is not shown.
  */
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { UserTable } from '@/components/admin/users/UserTable';
 import { EditUserModal } from '@/components/admin/users/EditUserModal';
+import { ExperimentDecisionCriteriaSection } from '@/components/experiments/ExperimentDecisionCriteriaSection';
 import { ExperimentVarianceReductionSection } from '@/components/experiments/ExperimentVarianceReductionSection';
+import { EnvironmentComparison } from '@/components/feature-flags/FlagEnvironmentSections';
 import { BayesianPanel } from '@/components/results/Bayesian/BayesianPanel';
 import { CupedResultsPanel } from '@/components/results/Cuped/CupedResultsPanel';
 import { MetricComparisonTable } from '@/components/results/MetricComparison/MetricComparisonTable';
@@ -17,7 +19,10 @@ import { verdictWords } from '@/components/results/ResultsDashboard/RecordDecisi
 import { SampleSizeMeter } from '@/components/results/ResultsDashboard/SampleSizeMeter';
 import { EarlyStoppingBanner } from '@/components/results/Sequential/EarlyStoppingBanner';
 import { correctionName } from '@/components/results/shared/analysisSettings';
+import { SegmentPicker, SegmentPickerContext } from '@/components/targeting/SegmentPicker';
 import { AdminService } from '@/services/admin';
+import { FeatureFlagsService, FlagEnvironmentsResponse, RolloutGuardrail } from '@/services/featureFlags';
+import type { Segment } from '@/services/segments';
 import { renderInAppRoot } from '@/tests/helpers/renderInAppRoot';
 import fixtures from '@/tests/fixtures/decision-blocks.json';
 import type { AdminUser } from '@/types/admin';
@@ -31,6 +36,14 @@ import type {
   VariantResult,
 } from '@/types/results';
 import type { MSPRTResult } from '@/types/sequential';
+import { approverRefusalText } from '@/utils/flagApprovals';
+import {
+  checkRolloutGuardrails,
+  GUARDRAILS_NOT_ACCEPTED,
+  metricGuardrailLine,
+  rolloutGuardrailDraft,
+  rolloutGuardrailLine,
+} from '@/utils/guardrails';
 
 jest.mock('@/services/admin');
 
@@ -128,17 +141,19 @@ describe('results', () => {
 
   it('the analysis line: an unknown correction is not "None"', () => {
     expect(correctionName('none')).toBe('None');
-    expect(correctionName(unknown())).toBe('Unknown (newer than this dashboard)');
+    expect(correctionName(unknown())).toBe(newer('correction'));
     const results = { ...decided(), correction_method: unknown<'none'>(), metrics: [threeArms] };
     expect(analysisSentence(results)).toContain(
-      'Unknown (newer than this dashboard) correction for the 2 comparisons with the control',
+      'confidence · Unknown correction (newer than this dashboard) for the 2 comparisons with the control',
     );
   });
 
   it('the metric table: an unknown correction shows the adjusted p-values the verdicts use', () => {
     render(<MetricComparisonTable metrics={[threeArms]} correctionMethod={unknown()} confidenceLevel={0.95} />);
     expect(screen.getAllByText('0.0600')).toHaveLength(2);
-    expect(document.body.textContent).toContain('(Unknown (newer than this dashboard)). A variant is significant');
+    expect(document.body.textContent).toContain(
+      'on each metric (unknown correction, newer than this dashboard). A variant is significant',
+    );
   });
 
   it('CUPED: an unknown correction is still said', () => {
@@ -161,7 +176,7 @@ describe('results', () => {
       computed_at: '2026-01-01T00:00:00Z',
     } as unknown as CupedResultsResponse;
     render(<CupedResultsPanel state={{ status: 'ready', data }} onRetry={jest.fn()} controlNames={{}} />);
-    expect(document.body.textContent).toContain('p-values are corrected with Unknown (newer than this dashboard)');
+    expect(document.body.textContent).toContain(`p-values are corrected with ${newer('correction')} across`);
   });
 
   it('Bayesian: an unknown decision is not "No decision"', () => {
@@ -195,8 +210,10 @@ describe('the sample size tab', () => {
   it('an unknown correction: the select does not show None', () => {
     render(<SampleSizeMeter data={{ ...plan, correction_method: unknown() }} onRecalculate={jest.fn()} />);
     const select = screen.getByTestId<HTMLSelectElement>('sample-size-correction-input');
-    expect(select.selectedOptions[0]).toHaveTextContent('Unknown (newer than this dashboard)');
-    expect(screen.getByTestId('sample-size-correction-note')).toHaveTextContent('(Unknown (newer than this dashboard))');
+    expect(select.selectedOptions[0]).toHaveTextContent(newer('correction'));
+    expect(screen.getByTestId('sample-size-correction-note')).toHaveTextContent(
+      '(unknown correction, newer than this dashboard)',
+    );
   });
 
   it('an unknown reason for no plan', () => {
@@ -233,6 +250,87 @@ describe('the experiment page', () => {
     render(<ExperimentVarianceReductionSection experiment={experiment} mayChange onSaved={jest.fn()} />);
     expect(screen.getByTestId('cuped-settings-view-method')).toHaveTextContent(newer('method'));
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('a target of an unknown kind is not read as a relative one, and no form offers to replace it', () => {
+    const experiment = {
+      id: 'e',
+      status: 'draft',
+      metrics: [],
+      decision_criteria: { target_effect: { kind: RAW, value: 0.05 }, min_runtime_days: 7 },
+    } as unknown as Experiment;
+    render(<ExperimentDecisionCriteriaSection experiment={experiment} mayChange onSaved={jest.fn()} />);
+    expect(screen.getByTestId('decision-settings-view')).toHaveTextContent(`At least 7 days; ${newer('target kind')}.`);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it("a metric's guardrail: an unknown action is not \"Alert only\"", () => {
+    const line = metricGuardrailLine({ action: unknown(), max_harm_percent: 5, min_users: 1000 });
+    expect(line).toContain(`Guardrail (beta): ${newer('action')} when more than 5%`);
+  });
+});
+
+describe('flags', () => {
+  const guardrail = {
+    id: 'g',
+    name: 'Errors',
+    event_name: 'error',
+    lower_is_better: true,
+    action: RAW,
+    max_harm_percent: 5,
+    min_users: 1000,
+  } as unknown as RolloutGuardrail;
+
+  it("a schedule's guardrail: an unknown action is not \"Alert only\"", () => {
+    expect(rolloutGuardrailLine(guardrail)).toContain(`Event error: ${newer('action')} when more than 5%`);
+  });
+
+  it('a guardrail with an unknown action is kept in the edit form, and its save is refused', () => {
+    const draft = rolloutGuardrailDraft(guardrail);
+    expect(draft.action).toBe(RAW);
+    expect(checkRolloutGuardrails([draft])).toEqual([
+      { index: 0, field: 'action', message: GUARDRAILS_NOT_ACCEPTED },
+    ]);
+  });
+
+  it('the environment comparison: an unknown status is not "Off"', async () => {
+    const environments = ['production', 'staging', 'development'].map((environment) => ({
+      environment,
+      status: environment === 'staging' ? RAW : 'inactive',
+      is_active: false,
+      rollout_percentage: 0,
+      targeting_rules: null,
+      configured: true,
+      updated_at: null,
+    }));
+    const answer = { flag_id: 'f', key: 'flag', environments } as unknown as FlagEnvironmentsResponse;
+    jest.spyOn(FeatureFlagsService, 'getEnvironments').mockResolvedValue(answer);
+    render(<EnvironmentComparison flagId="f" />);
+    fireEvent.click(screen.getByRole('button', { name: /Compare environments/ }));
+    const cells = (await screen.findByTestId('compare-status')).querySelectorAll('td');
+    expect(Array.from(cells).map((td) => td.textContent)).toEqual(['Off', newer('status'), 'Off']);
+  });
+
+  it('the segment picker: an unknown kind is not "Rules", and stays chosen', () => {
+    const segment = { id: 's1', name: 'Beta users', kind: RAW, rules: null, status: 'active' } as unknown as Segment;
+    const list = { state: 'ready' as const, segments: [segment], retry: jest.fn() };
+    const onChange = jest.fn();
+    render(
+      <SegmentPickerContext.Provider value={{ list, used: ['s1'] }}>
+        <SegmentPicker label="Segment" value="s1" onChange={onChange} />
+      </SegmentPickerContext.Provider>,
+    );
+    const select = screen.getByRole<HTMLSelectElement>('combobox');
+    expect(select.value).toBe('s1');
+    expect(select.selectedOptions[0]).toHaveTextContent(`Beta users · ${newer('kind')}`);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('an approval request: an unknown approver role is not "the ADMIN role"', () => {
+    expect(approverRefusalText('production', RAW)).toBe(
+      `Only an approver for production can approve or reject this change. ${newer('approver role')}.`,
+    );
   });
 });
 

@@ -33,6 +33,7 @@ import {
   UtcTime,
   WarehouseHeader,
   errorText,
+  metricTypeText,
 } from '@modules/components/warehouse/common';
 import { Tabs } from '@modules/components/warehouse/Tabs';
 import { formatBytes, formatSeconds } from '@modules/components/warehouse/validation';
@@ -214,7 +215,7 @@ function SourcesPanel({ data, kind }: { data: Data; kind: SourceKind }) {
                   <td className="py-2 pr-4 text-slate-800">{byId.get(s.connection_id)?.name ?? '—'}</td>
                   <td className="py-2 pr-4 font-mono text-xs text-slate-800">{s.table}</td>
                   {kind === 'metric' && (
-                    <td className="py-2 pr-4 text-slate-800">{s.metric_type === 'mean' ? 'Mean' : 'Proportion'}</td>
+                    <td className="py-2 pr-4 text-slate-800">{metricTypeText(s.metric_type)}</td>
                   )}
                   <td className="py-2 pr-4 text-slate-800">
                     {s.validated_at ? <UtcTime value={s.validated_at} /> : 'Not validated'}

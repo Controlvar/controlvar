@@ -11,7 +11,7 @@ import { SRM_QUALIFIER } from './SrmNotice';
 import { pct, PLANNED_SAMPLE_FOR_EFFECT } from './SampleSizeMeter';
 import {
   comparisonsOf,
-  correctionName,
+  correctionPhrase,
   describeSettings,
   formatConfidence,
   mostComparisons,
@@ -193,8 +193,8 @@ export function analysisSentence(experiment: ExperimentResultsResponse): string 
       : `${level} confidence · no correction`;
   }
   return k >= 2
-    ? `${level} confidence · ${correctionName(method)} correction for the ${k} comparisons with the control on each metric`
-    : `${level} confidence · ${correctionName(method)} correction`;
+    ? `${level} confidence · ${correctionPhrase(method)} for the ${k} comparisons with the control on each metric`
+    : `${level} confidence · ${correctionPhrase(method)}`;
 }
 
 /**

@@ -9,12 +9,14 @@ import { renderInAppRoot as render } from '@/tests/helpers/renderInAppRoot';
 import { ModulesProvider } from '@/contexts/ModulesContext';
 import type { UserMe } from '@/services/api';
 import { ConnectionForm } from '@modules/components/warehouse/ConnectionForm';
+import { SourceForm } from '@modules/components/warehouse/SourceForm';
 import ConnectionPage from '@modules/pages/warehouse/connections/[id]';
 import WarehousePage from '@modules/pages/warehouse/index';
+import SourcePage from '@modules/pages/warehouse/sources/[id]';
 import NewSourcePage from '@modules/pages/warehouse/sources/new';
 import { warehouseService } from '@modules/services/warehouse';
-import type { Connection, Connector } from '@modules/services/warehouse';
-import { WAREHOUSE_INFO, connection, connectors, user } from './fixtures';
+import type { Connection, Connector, Source } from '@modules/services/warehouse';
+import { WAREHOUSE_INFO, connection, connectors, metricSource, user } from './fixtures';
 
 let mockUser: UserMe | null = null;
 let mockQuery: Record<string, string> = {};
@@ -35,6 +37,8 @@ jest.mock('@modules/services/warehouse', () => ({
     listConnections: jest.fn(),
     listSources: jest.fn(),
     getConnection: jest.fn(),
+    getSource: jest.fn(),
+    updateSource: jest.fn(),
     createSource: jest.fn(),
     updateConnection: jest.fn(),
   },
@@ -45,6 +49,15 @@ const RAW = 'zz_new_value';
 const UNKNOWN_TYPE = "Unknown warehouse type (newer than this dashboard), so this form can't be saved here.";
 const UNKNOWN_STATUS = 'Unknown credentials status (newer than this dashboard)';
 const newType = connection({ warehouse_type: RAW as Connection['warehouse_type'] });
+const newMetricType = metricSource({
+  metric_type: RAW as Source['metric_type'],
+  columns: {
+    unit_id: { name: 'user_id', type: 'STRING' },
+    event_at: { name: 'purchased_at', type: 'TIMESTAMP' },
+    value: { name: 'amount', type: 'FLOAT64' },
+  },
+  cap_value: 500,
+});
 const newStatus = connection({ credentials_status: RAW as Connection['credentials_status'] });
 
 function renderPage(page: React.ReactElement) {
@@ -96,4 +109,40 @@ it('the connection page: an unknown credentials status', async () => {
   mockQuery = { id: newStatus.id };
   renderPage(<ConnectionPage />);
   expect(await screen.findByText(UNKNOWN_STATUS)).toBeInTheDocument();
+});
+
+it('the metric source list: an unknown metric type is not "Proportion"', async () => {
+  mockQuery = { tab: 'metric' };
+  svc.listSources.mockResolvedValue([newMetricType]);
+  renderPage(<WarehousePage />);
+  const table = await screen.findByTestId('warehouse-metric-table');
+  expect(table).toHaveTextContent('Unknown metric type (newer than this dashboard)');
+  expect(table).not.toHaveTextContent('Proportion');
+});
+
+it('the source page: an unknown metric type is not "Proportion"', async () => {
+  mockQuery = { id: newMetricType.id };
+  svc.getSource.mockResolvedValue(newMetricType);
+  renderPage(<SourcePage />);
+  const details = await screen.findByTestId('warehouse-source-details');
+  expect(details).toHaveTextContent('Unknown metric type (newer than this dashboard)');
+  expect(details).not.toHaveTextContent('Proportion');
+});
+
+it('a source of an unknown metric type: an edit is not sent, so its settings are not replaced', () => {
+  render(
+    <SourceForm
+      mode="edit"
+      kind="metric"
+      connections={[connection()]}
+      source={{ ...newMetricType, connection_id: connection().id }}
+      onSaved={jest.fn()}
+      onCancel={jest.fn()}
+    />,
+  );
+  fireEvent.submit(screen.getByTestId('warehouse-source-form'));
+  expect(
+    screen.getByText("Unknown metric type (newer than this dashboard), so this form can't be saved here."),
+  ).toBeInTheDocument();
+  expect(svc.updateSource).not.toHaveBeenCalled();
 });
