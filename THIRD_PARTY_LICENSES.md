@@ -955,8 +955,8 @@ Resolved with `license-checker-rseidelsohn --production`.
 | `whatwg-url` | 5.0.0 |
 | `wrap-ansi` | 6.2.0 |
 | `wrap-ansi` | 7.0.0 |
-| `ws` | 6.2.6 |
-| `ws` | 7.5.13 |
+| `ws` | 6.2.9 |
+| `ws` | 7.5.16 |
 | `xml-naming` | 0.3.1 |
 | `xtend` | 4.0.2 |
 | `yargs` | 15.4.1 |
