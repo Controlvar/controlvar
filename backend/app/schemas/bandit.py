@@ -154,7 +154,7 @@ class BanditStatusResponse(BaseModel):
         description="Monte Carlo draws per variant used by the last Thompson-sampling tick",
     )
     engine_version: str = Field(
-        ENGINE_VERSION,
+        default_factory=lambda: ENGINE_VERSION,
         description="Statistics engine version that computed the current weights",
     )
 

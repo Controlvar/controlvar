@@ -2985,3 +2985,7 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/bandit/{experiment_id}, POST /api/v1/bandit/{experiment_id}/update, PUT /api/v1/bandit/{experiment_id}/weights, GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/results/{experiment_id}/bayesian | #2688 | The API documents no longer give engine_version a default, which was the version of the day. The field stays optional there, and every answer still carries it."
+by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_no_schema_publishes_the_engine_version_as_a_default"]

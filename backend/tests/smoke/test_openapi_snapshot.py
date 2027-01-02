@@ -433,6 +433,42 @@ CORRECTION_SETTINGS = ("correction_method", "confidence_level")
 
 
 @pytest.mark.regression
+def test_no_schema_publishes_the_engine_version_as_a_default(core_document):
+    """A published default of the running version changes every schema that
+    carries it on each engine change, though no answer's shape moved (#2688).
+    The field stays optional, and a model built without it still says which
+    engine is running."""
+    from backend.app.core.stats_engine import ENGINE_VERSION
+    from backend.app.schemas.balanced_groups import BalancedGroupsResponse
+    from backend.app.schemas.bandit import BanditStatusResponse
+    from backend.app.schemas.bayesian import BayesianResultsResponse
+    from backend.app.schemas.variance_reduction import CupedResultsResponse
+
+    schemas = core_document["components"]["schemas"]
+    carriers = {
+        name: schema
+        for name, schema in schemas.items()
+        if "engine_version" in schema.get("properties", {})
+    }
+    for model in (
+        BalancedGroupsResponse,
+        BanditStatusResponse,
+        BayesianResultsResponse,
+        CupedResultsResponse,
+    ):
+        assert model.__name__ in carriers, model.__name__
+        assert "engine_version" not in carriers[model.__name__].get("required", [])
+        field = model.model_fields["engine_version"]
+        assert field.get_default(call_default_factory=True) == ENGINE_VERSION
+    published = [
+        name
+        for name, schema in carriers.items()
+        if "default" in schema["properties"]["engine_version"]
+    ]
+    assert published == []
+
+
+@pytest.mark.regression
 def test_the_snapshot_carries_the_stored_correction_settings(stable_snapshot):
     """Regenerating the snapshot proves only that it matches the code; this
     says what the code must contain. A field missing from ExperimentResponse

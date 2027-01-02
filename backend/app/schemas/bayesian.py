@@ -279,6 +279,6 @@ class BayesianResultsResponse(BaseModel):
         description="Monte Carlo samples drawn per variant.",
     )
     engine_version: str = Field(
-        ENGINE_VERSION,
+        default_factory=lambda: ENGINE_VERSION,
         description="Statistics engine version that produced these results.",
     )
