@@ -7,7 +7,7 @@
   "gap_s": 10,
   "max_errors": 0,
   "max_dropped": 0,
-  "max_stolen_permille": null,
+  "max_stolen_permille": 10,
   "steps": {
     "evaluate": {
       "gate": true,

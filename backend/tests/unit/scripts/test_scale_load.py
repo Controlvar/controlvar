@@ -68,7 +68,7 @@ def test_the_committed_rates_and_limits():
         "gap_s": 10,
         "max_errors": 0,
         "max_dropped": 0,
-        "max_stolen_permille": None,
+        "max_stolen_permille": 10,
     }
     evaluations = {"p95": 80, "p99": 200}
     assert {name: step["limits_ms"] for name, step in steps.items()} == {
@@ -442,16 +442,18 @@ def test_the_first_thing_wrong_decides_what_a_run_is(jobs, facts, state, usable)
     assert ("; only 0 samples of commit waits" in said) == ("pg_samples" in str(facts))
 
 
-def test_the_stolen_cpu_has_no_limit_until_one_is_set(jobs, config):
-    _tamper(jobs / "load-job-evaluate-2", cpu=_cpu(400))
+def test_a_run_with_more_stolen_cpu_than_the_limit_is_invalid(jobs, config):
+    _tamper(jobs / "load-job-evaluate-2", cpu=_cpu(10))
     code, _, said = _verdict(jobs)
     assert "evaluate run 2: valid; API cpu0; PostgreSQL cpu1, nginx cpu1" in said
-    assert code == 0 and "stolen CPU 400 per mille (limit unset)" in said
-    limited = {**config, "max_stolen_permille": 399}
-    sl.CONFIG.write_text(json.dumps(limited), "utf-8")
-    _tamper(jobs / "load-job-evaluate-2", config=limited)
+    assert code == 0 and "stolen CPU 10 per mille" in said
+    _tamper(jobs / "load-job-evaluate-2", cpu=_cpu(11))
     said = _verdict(jobs)[2]
-    assert "evaluate run 2: INVALID; " in said and "mille, at most 399\n" in said
+    assert "evaluate run 2: INVALID; " in said and "mille, at most 10\n" in said
+    unset = {**config, "max_stolen_permille": None}
+    sl.CONFIG.write_text(json.dumps(unset), "utf-8")
+    _tamper(jobs / "load-job-evaluate-2", config=unset)
+    assert "stolen CPU 11 per mille (limit unset)" in _verdict(jobs)[2]
 
 
 def test_fewer_runs_than_the_method_s_are_recorded_and_never_pass(jobs):
