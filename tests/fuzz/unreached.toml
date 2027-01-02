@@ -580,6 +580,27 @@
 # connection (403), and neither route is an SDK route, so the other lists do not
 # change. The lists are 145 for superuser, 227 for viewer and 9 for sdk.
 
+# Then #2599's metric changes and activation event changed the experiment create
+# and update bodies: #2731 added delay and lookback windows and retention
+# metrics, #2732 ratio metrics, #2788 funnel metrics, and the activation event
+# followed. No operation was added. As #1607 found, a change to the requests
+# generated for one operation changes the ids Schemathesis reuses from earlier
+# answers in the operations after it. The superuser pass now sends a
+# GET /api/v1/bandit/{experiment_id} and a
+# POST /api/v1/bandit/{experiment_id}/update that name a stored bandit
+# experiment (200), so it reaches both, and those two entries are gone.
+# POST /api/v1/experiments/{experiment_id}/complete stays listed: on main at
+# 63929d79, before #2788 and the activation event, one request named an
+# experiment the coverage phase had started (200) and the run was red with one
+# listed but reached; with those two every stored id sent answers 400 again.
+# Which change moved which entry was not measured, so the body changes are the
+# likely cause, not a proven one. Read from fuzz_check's evaluation of local
+# runs at this seed: the superuser pass on 63929d79, whose counts equal those of
+# fuzz.yml run 53146786776 (154 reached), and the three passes on main at
+# 25aa5966 with #2788 and the activation event (155, 71 and 11 reached). The
+# viewer and sdk lists do not change. The lists are 143 for superuser, 227 for
+# viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -1009,17 +1030,7 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 
 [[unreached]]
 pass = "superuser"
-operation = "GET /api/v1/bandit/{experiment_id}"
-reason = "No request names a stored bandit experiment: an id that names no stored row, or a fixed-allocation experiment, answers 404; the other requests fail validation (422)."
-
-[[unreached]]
-pass = "superuser"
 operation = "GET /api/v1/bandit/{experiment_id}/history"
-reason = "No request names a stored bandit experiment: an id that names no stored row, or a fixed-allocation experiment, answers 404; the other requests fail validation (422)."
-
-[[unreached]]
-pass = "superuser"
-operation = "POST /api/v1/bandit/{experiment_id}/update"
 reason = "No request names a stored bandit experiment: an id that names no stored row, or a fixed-allocation experiment, answers 404; the other requests fail validation (422)."
 
 [[unreached]]
