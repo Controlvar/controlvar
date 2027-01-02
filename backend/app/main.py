@@ -5,7 +5,9 @@ This module initializes the FastAPI application with all necessary middleware,
 routers, and configuration.
 """
 
+import gc
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
@@ -13,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
+from sqlalchemy.orm import configure_mappers
 
 # Import routers and settings
 from backend.app.api.api import api_router, tags_metadata
@@ -121,6 +124,26 @@ class EnvironmentNotSet(RuntimeError):
     """The API was started without ENVIRONMENT (see :func:`lifespan`)."""
 
 
+def freeze_startup_objects() -> None:
+    """Keep the objects made while starting out of later garbage collections.
+
+    A full collection visits every tracked object while no request is served,
+    and most of them are the application itself: modules, models and routes,
+    which live as long as the process. ``gc.freeze`` sets them aside. Objects
+    made later are collected as before. The mappers are configured first, so
+    that what they build is included, and garbage is collected first, because
+    a frozen cycle is never freed.
+    """
+    configure_mappers()
+    gc.collect()
+    gc.freeze()
+    logger.info(
+        "Garbage collection: %d start-up objects frozen in process %d",
+        gc.get_freeze_count(),
+        os.getpid(),
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage background scheduler lifecycle for the FastAPI app.
@@ -148,6 +171,9 @@ async def lifespan(app: FastAPI):
         logger.info("Test environment: background schedulers are not started")
         yield
         return
+
+    # Each worker process runs this, before its first scheduler tick.
+    freeze_startup_objects()
 
     logger.info("Starting experiment scheduler")
     # The singleton is built at import with the class default; the configured
