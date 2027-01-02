@@ -10,6 +10,38 @@ longer applies and release-please can generate this file directly. Until it
 does, entries below 0.2.2 are hand-written and the links in them are the
 reason why.
 
+## [0.54.0](https://github.com/Controlvar/controlvar/compare/v0.53.0...v0.54.0) (2027-01-02)
+
+
+### Features
+
+* **experiments:** an activation event limits the results to the users who sent it ([#2789](https://github.com/Controlvar/controlvar/issues/2789)) ([1400db7](https://github.com/Controlvar/controlvar/commit/1400db710631e6af185a9144dbed84e38ce33500))
+* **metrics:** delay and lookback windows, and retention metrics ([#2731](https://github.com/Controlvar/controlvar/issues/2731)) ([f191f47](https://github.com/Controlvar/controlvar/commit/f191f475464a381b57e7b8ad11af955951411ea4))
+* **metrics:** funnel metrics, each step compared over every assigned user ([#2788](https://github.com/Controlvar/controlvar/issues/2788)) ([7f2964c](https://github.com/Controlvar/controlvar/commit/7f2964cb29c708e4c7e2f3b4bd483796ec64db83))
+* **metrics:** ratio metrics with a delta-method interval ([#2732](https://github.com/Controlvar/controlvar/issues/2732)) ([63929d7](https://github.com/Controlvar/controlvar/commit/63929d799716b76aae5477de44b27dff92766b96))
+
+
+### Bug Fixes
+
+* **api:** the API documents no longer give engine_version a default ([#2793](https://github.com/Controlvar/controlvar/issues/2793)) ([3d53e83](https://github.com/Controlvar/controlvar/commit/3d53e83f5ee783bf8cdde83118282740641a0ce5))
+* **dashboard:** a rollback says apps can keep the old answer for up to 5 minutes ([#2761](https://github.com/Controlvar/controlvar/issues/2761)) ([90f00f9](https://github.com/Controlvar/controlvar/commit/90f00f9542fdc27054cef32fdec033a344874bdc))
+* **dashboard:** say so when a value is newer than the dashboard ([#2762](https://github.com/Controlvar/controlvar/issues/2762)) ([bb230fc](https://github.com/Controlvar/controlvar/commit/bb230fcb80b589e0e078d687a36f406d9d3330c5))
+* **dashboard:** say when a beta label is about the numbers ([#2760](https://github.com/Controlvar/controlvar/issues/2760)) ([aefad86](https://github.com/Controlvar/controlvar/commit/aefad8676776d84609fde45a9b15ffc1031e34a8))
+* **dashboard:** say when a rollback has made a holdout's measured difference too small ([#2766](https://github.com/Controlvar/controlvar/issues/2766)) ([066be93](https://github.com/Controlvar/controlvar/commit/066be935476789a52017d508065169d597225e80))
+* **holdout:** name early events as a cause when holdout results find none in the window ([#2765](https://github.com/Controlvar/controlvar/issues/2765)) ([cb2eafe](https://github.com/Controlvar/controlvar/commit/cb2eafe0a8786278827ec6e64ae1729087eae4a3))
+* **scheduler:** run the bandit update once per interval however many API processes there are ([#2763](https://github.com/Controlvar/controlvar/issues/2763)) ([85e07bb](https://github.com/Controlvar/controlvar/commit/85e07bb96cca98d1da7a45b721d491d6d8f18c2d))
+* **stats:** the Bayesian stopping rule needs 10 of each outcome in every variant ([#2781](https://github.com/Controlvar/controlvar/issues/2781)) ([2effb92](https://github.com/Controlvar/controlvar/commit/2effb92a78175b3d59d262febdb82d41e4331750))
+* **warehouse:** a change to a saved Snowflake warehouse is kept while its new key is tested ([#2784](https://github.com/Controlvar/controlvar/issues/2784)) ([25aa596](https://github.com/Controlvar/controlvar/commit/25aa596653b19653f52d9c0db20b1d96bc045bc1))
+* **warehouse:** an edit of a source and its validation no longer overwrite each other ([#2776](https://github.com/Controlvar/controlvar/issues/2776)) ([8d21bc8](https://github.com/Controlvar/controlvar/commit/8d21bc85bf98a28f8527f9d8cb067e98297cc83d))
+* **warehouse:** publish a source's table as nullable in the API schema ([#2764](https://github.com/Controlvar/controlvar/issues/2764)) ([b28e3a0](https://github.com/Controlvar/controlvar/commit/b28e3a0d16d2b21b8e5a62e8943becf87e7b5063))
+
+
+### Documentation
+
+* **holdout:** say when a user is first seen and what excluded_users counts ([#2782](https://github.com/Controlvar/controlvar/issues/2782)) ([5f23496](https://github.com/Controlvar/controlvar/commit/5f234965ba15cca1d028acae7817a01bcd38ee54))
+* how to run a factorial experiment ([#2743](https://github.com/Controlvar/controlvar/issues/2743)) ([f634f04](https://github.com/Controlvar/controlvar/commit/f634f0470592c09e08f64117f34be944375ad303))
+* **stability:** what a beta feature must pass to become stable ([#2768](https://github.com/Controlvar/controlvar/issues/2768)) ([5d52304](https://github.com/Controlvar/controlvar/commit/5d52304e81bf5413c7b1a18327c587afab907ef6))
+
 ## [0.53.0](https://github.com/Controlvar/controlvar/compare/v0.52.0...v0.53.0) (2026-12-29)
 
 
