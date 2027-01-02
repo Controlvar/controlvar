@@ -374,6 +374,26 @@ def test_the_load_mode_builds_the_branch_s_commit_and_always_ends_in_a_verdict()
     assert all(name.startswith("load-") for name in names), names
 
 
+def test_the_log_step_prints_no_setting_and_never_fails(tmp_path):
+    """Its own script: each command and k6's log give the env file, and fail."""
+    *_, step, down = _load()["jobs"]["load"]["steps"]
+    assert "stack.py down" in down["run"] and step["if"] == "always()"
+    env, log = tmp_path / "scale-work" / ".env", tmp_path / "scale-out/step/k6.log"
+    for file in (env, log):
+        file.parent.mkdir(parents=True)
+        file.write_text("CONTROLVAR_SCALE_PROJECT=controlvar-scale\nA=+/\nB=x+/x\nC=\n")
+    for name in ("docker", "sudo", "timeout"):
+        (tmp_path / name).write_text(f"#!/bin/sh\ncat {log}; cat {log} >&2; exit 1\n")
+        (tmp_path / name).chmod(0o755)
+    path = f"{tmp_path}:{Path(sys.executable).parent}:/usr/bin:/bin"
+    given = {"PATH": path, "RUNNER_TEMP": str(tmp_path)}
+    for count in (10, 0):  # the second time, without the env file
+        done = sr.ss.run_process(["bash", "-ec", step["run"]], given, b"")
+        assert (done.returncode, done.stdout.count(b"| B=***\n")) == (0, count), done
+        assert b"+/" not in done.stdout and b"controlvar-scale" not in done.stdout
+        env.unlink(missing_ok=True)
+
+
 def test_the_results_artifact_is_the_one_verify_downloads():
     merge = sr.se
     uploads = [

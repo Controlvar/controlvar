@@ -420,7 +420,7 @@ def test_a_run_that_says_nothing_about_the_api_is_invalid(jobs, facts, words):
 @pytest.mark.parametrize(
     "facts, state, usable",
     [
-        ({"rep": 2, "api_restarts": 1}, "INVALID", False),
+        ({"revision": "x", "api_restarts": 1}, "INVALID", False),
         ({"api_restarts": 1, "unclear": ["x"]}, "MISS", False),
         ({"api_restarts": 1, "ticks": [], "cpu": _cpu(0, False)}, "MISS", False),
         ({"unclear": ["x"], "ticks": [], "cpu": _cpu(0, False)}, RULING, False),
@@ -447,18 +447,21 @@ def test_the_stolen_cpu_has_no_limit_until_one_is_set(jobs, config):
     code, _, said = _verdict(jobs)
     assert "evaluate run 2: valid; API cpu0; PostgreSQL cpu1, nginx cpu1" in said
     assert code == 0 and "stolen CPU 400 per mille (limit unset)" in said
-    facts = {**_facts(config, "evaluate", 2), "cpu": _cpu(400)}
-    found = sl.conditions({**config, "max_stolen_permille": 399}, facts, [])
-    said = "INVALID", ["stolen CPU: 400 per mille, at most 399"]
-    assert (found["state"], found["reasons"]) == said
+    limited = {**config, "max_stolen_permille": 399}
+    sl.CONFIG.write_text(json.dumps(limited), "utf-8")
+    _tamper(jobs / "load-job-evaluate-2", config=limited)
+    said = _verdict(jobs)[2]
+    assert "evaluate run 2: INVALID; " in said and "mille, at most 399\n" in said
 
 
 def test_fewer_runs_than_the_method_s_are_recorded_and_never_pass(jobs):
-    """One calibration job: its artifact lands straight in the path."""
+    """One artifact lands straight in the path: a calibration, or the last of three."""
     one = (jobs / "load-job-evaluate-1").rename(jobs.parent / "one")
     code, found, said = _verdict(one, REVISION, "--steps=evaluate", "--runs=1")
     assert (code, found["verdict"]) == (0, "recorded"), said
     assert found["steps"]["evaluate"]["runs"][0]["problems"] == []
+    three = _verdict(one, REVISION, "--steps=evaluate")[1]["steps"]["evaluate"]["runs"]
+    assert [run["state"] for run in three] == ["valid", RULING, RULING]
     found = _verdict(jobs, REVISION, "--steps=evaluate_and_polls")[1]
     assert (found["verdict"], len(found["steps"])) == ("pass", 1)
 
@@ -904,6 +907,7 @@ def test_the_wait_is_for_the_next_tick_the_load_can_still_contain(tmp_path, conf
         ({"reset": True}, RULING, "after the load: metrics: scheduler_tick"),
         ({"dbless": True}, RULING, "after the load: docker exec"),
         ({"crash": 107}, RULING, "k6 exited 107"),
+        ({"crash": 99}, RULING, "k6 exited 99 with 0 dropped iterations"),
     ],
 )
 def test_what_breaks_under_load_keeps_the_numbers_and_never_passes(

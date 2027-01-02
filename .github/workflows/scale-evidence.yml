@@ -384,6 +384,10 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      - name: Print the last of the logs
+        if: always()
+        run: python3 scripts/scale_stack.py logs --work "$RUNNER_TEMP/scale-work" || echo "no logs"
+
       - name: Take the stack down
         if: always()
         run: python3 scripts/scale_stack.py down --work "$RUNNER_TEMP/scale-work"

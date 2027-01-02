@@ -64,6 +64,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import time
@@ -795,6 +796,23 @@ def cmd_down(work: Path, io: Io) -> None:
     io.say(f"{PROJECT} is down and its volumes are removed; {work} is kept")
 
 
+def cmd_logs(work: Path, io: Io) -> None:
+    """Print the last of the logs, each value of the env file as ***. Without that
+    file nothing is printed. The bar keeps a line from being a workflow command."""
+    state = "{{.Name}} {{json .State}} restarts={{.RestartCount}}"
+    script = f"""exec 2>&1
+    timeout 30 docker ps -aq --filter name={PROJECT} | xargs timeout 30 docker inspect --format '{state}'
+    tail -n 200 {shlex.quote(str(work.parent))}/scale-out/*/k6.log
+    timeout 30 {shlex.join(compose_argv(work, "logs", "--no-color", "--tail=1000"))} api postgres
+    sudo -n timeout 30 journalctl --no-pager -n 300 -u docker
+    sudo -n timeout 30 journalctl --no-pager -n 300 -k"""
+    done = io.run(["sh", "-xc", script], child_env(), b"")
+    text = done.stdout.decode("utf-8", "replace")
+    for value in sorted(filter(None, own_env(work).values()), key=len, reverse=True):
+        text = text.replace(value, "***")
+    io.say("\n".join(f"| {line}" for line in text.splitlines()))
+
+
 # -- the command line -----------------------------------------------------------
 
 
@@ -808,6 +826,7 @@ def parser() -> argparse.ArgumentParser:
         ("up", "write the env file once, start the stack, check it"),
         ("fixtures", "create the fixtures through the API, then preload"),
         ("down", "stop the stack and remove its volumes"),
+        ("logs", "print the last of the logs"),
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument(
@@ -848,6 +867,8 @@ def main(argv: Optional[Sequence[str]] = None, io: Optional[Io] = None) -> int:
             cmd_fixtures(
                 work, args.users, args.events, args.raw_metrics, io, args.flags
             )
+        elif args.command == "logs":
+            cmd_logs(work, io)
         else:
             cmd_down(work, io)
     except Refused as err:

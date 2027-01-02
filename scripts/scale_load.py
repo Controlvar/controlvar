@@ -808,10 +808,12 @@ def read_job(directory: Path) -> Tuple[Dict[str, Any], List[Dict[str, str]]]:
 
 def job_directory(jobs: Path, name: str, rep: int) -> Path:
     """Where a run's files are. download-artifact puts a single artifact straight
-    into *jobs*; judge_run sees to it that the files are this run's."""
+    into *jobs*: those are this run's only if they name its step and its rep."""
     directory = jobs / f"load-job-{name}-{rep}"
-    alone = (jobs / RESULTS).exists() and not directory.exists()
-    return jobs if alone else directory
+    if directory.exists() or not (jobs / RESULTS).exists():
+        return directory
+    facts = json.loads((jobs / RESULTS).read_text(encoding="utf-8"))
+    return jobs if (facts["step"], facts["rep"]) == (name, rep) else directory
 
 
 def verdict(config: Any, revision: str, jobs: Path, asked: Any) -> Dict[str, Any]:
