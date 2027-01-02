@@ -295,7 +295,7 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     ),
     (f"{_S}event_service.py::EventService.get_events_by_user", _EN, _A): (1, OTHER),
     (f"{_S}event_service.py::EventService.track_event_once", _EN, _A): (1, OTHER),
-    (f"{_S}metrics_service.py::MetricsService.aggregate_metrics", _MT, _A): (6, OTHER),
+    (f"{_S}metrics_service.py::MetricsService.aggregate_metrics", _MT, _A): (5, OTHER),
     (f"{_S}metrics_service.py::MetricsService.get_aggregated_metrics", _MT, _A): (
         4,
         OTHER,
@@ -306,6 +306,7 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     ),
     (f"{_S}metrics_service.py::MetricsService.record_metric", _MT, _A): (1, OTHER),
     (f"{_S}metrics_service.py::_delete_other_total_keys", _MT, _A): (1, OTHER),
+    (f"{_S}metrics_service.py::_group_key", _MT, _A): (1, OTHER),
     (f"{_S}results_batch.py::_event_names", _EN, _A): (1, OTHER),
     (f"{_S}results_batch.py::load_rows", _EN, _A): (1, OTHER),
     (f"{_S}results_batch.py::metric_rows", _EN, _A): (3, OTHER),

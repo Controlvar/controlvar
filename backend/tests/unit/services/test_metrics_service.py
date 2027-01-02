@@ -401,16 +401,19 @@ def test_aggregate_metrics(mock_db_session, sample_feature_flag_id):
     mock_query.filter.return_value = mock_query
     mock_query.all.return_value = [result1, result2]
 
-    # Mock the query for existing aggregations
+    # Mock the one query for the existing aggregations
     mock_agg_query = MagicMock()
-    mock_db_session.query.side_effect = [mock_query, mock_agg_query, mock_agg_query]
+    mock_db_session.query.side_effect = [mock_query, mock_agg_query]
     mock_agg_query.filter.return_value = mock_agg_query
-    mock_agg_query.first.return_value = None  # No existing aggregations
+    mock_agg_query.all.return_value = []  # No existing aggregations
 
     # Create a patch for AggregatedMetric
     with patch(
         "backend.app.services.metrics_service.AggregatedMetric"
     ) as mock_agg_metric:
+        # A MagicMock has no order of its own; the window filters compare it
+        mock_agg_metric.period_start.__ge__.return_value = True
+        mock_agg_metric.period_start.__lt__.return_value = True
         # Call the service method
         metrics_created = MetricsService.aggregate_metrics(
             db=mock_db_session,

@@ -6,7 +6,7 @@ feature flag evaluation and querying aggregated metrics for analysis.
 """
 
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Any, List, Optional
 from uuid import UUID
 
 from sqlalchemy import desc, func
@@ -246,6 +246,18 @@ def _log_rows_left_behind(
         start.isoformat(),
         period.value,
         CATCH_UP_LIMIT.days,
+    )
+
+
+def _group_key(row: Any) -> tuple:
+    """What one stored aggregate of a period stands for, of an aggregation
+    result or an ``AggregatedMetric``. A NULL key equals another NULL."""
+    return (
+        row.metric_type,
+        row.period_start,
+        row.feature_flag_id,
+        row.targeting_rule_id,
+        row.segment_id,
     )
 
 
@@ -516,23 +528,27 @@ class MetricsService:
         # Execute query to get aggregation results
         aggregation_results = query.all()
 
+        # The rows stored for the same period, window and scope, in one query
+        stored = db.query(AggregatedMetric).filter(AggregatedMetric.period == period)
+        if period == AggregationPeriod.TOTAL:
+            stored = stored.filter(AggregatedMetric.period_start == TOTAL_PERIOD_START)
+        if start_time is not None:
+            stored = stored.filter(AggregatedMetric.period_start >= start_time)
+        if end_time is not None:
+            stored = stored.filter(AggregatedMetric.period_start < end_time)
+        if feature_flag_id:
+            stored = stored.filter(AggregatedMetric.feature_flag_id == feature_flag_id)
+        if metric_type:
+            stored = stored.filter(AggregatedMetric.metric_type == metric_type)
+        # The unique index lets a group with a NULL key be stored twice; one of
+        # its rows is then overwritten, and which one is not defined.
+        stored_by_group = {_group_key(row): row for row in stored.all()}
+
         # Insert aggregated data
         metrics_created = 0
 
         for result in aggregation_results:
-            # Check if an aggregation record already exists
-            existing = (
-                db.query(AggregatedMetric)
-                .filter(
-                    AggregatedMetric.metric_type == result.metric_type,
-                    AggregatedMetric.period == period,
-                    AggregatedMetric.period_start == result.period_start,
-                    AggregatedMetric.feature_flag_id == result.feature_flag_id,
-                    AggregatedMetric.targeting_rule_id == result.targeting_rule_id,
-                    AggregatedMetric.segment_id == result.segment_id,
-                )
-                .first()
-            )
+            existing = stored_by_group.get(_group_key(result))
 
             if existing:
                 # Update existing record
