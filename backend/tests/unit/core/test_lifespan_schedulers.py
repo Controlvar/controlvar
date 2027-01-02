@@ -12,6 +12,8 @@ the test database's connections.
 
 from __future__ import annotations
 
+import gc
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -45,8 +47,10 @@ async def test_lifespan_starts_nothing_in_the_test_environment(monkeypatch):
         monkeypatch.setattr(scheduler, "stop", _stop)
 
     monkeypatch.setattr(settings, "ENVIRONMENT", "test")
+    frozen = gc.get_freeze_count()
     async with lifespan(app):
-        pass
+        # Nor does it freeze the test process's objects.
+        assert gc.get_freeze_count() == frozen
     assert started == []
 
 
@@ -67,9 +71,15 @@ async def test_lifespan_starts_and_stops_them_outside_tests(monkeypatch):
         monkeypatch.setattr(scheduler, "start", _start)
         monkeypatch.setattr(scheduler, "stop", _stop)
 
+    # Called before the first scheduler, and replaced: the real one would freeze
+    # this test process's objects.
+    monkeypatch.setattr(
+        main, "freeze_startup_objects", lambda: started.append("freeze")
+    )
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     async with lifespan(app):
-        assert set(started) == set(SCHEDULERS)
+        assert started[0] == "freeze"
+        assert set(started[1:]) == set(SCHEDULERS)
     assert {entry for entry in started if entry.startswith("stop:")} == {
         f"stop:{name}" for name in SCHEDULERS
     }

@@ -52,6 +52,8 @@ async def test_lifespan_passes_the_setting_to_the_experiment_scheduler(
     monkeypatch.setattr(experiment_scheduler, "start", _record_start)
     # Restore the singleton's interval afterwards; the lifespan sets it.
     monkeypatch.setattr(experiment_scheduler, "interval_minutes", 15)
+    # The real one would freeze this test process's objects.
+    monkeypatch.setattr(main, "freeze_startup_objects", lambda: None)
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     monkeypatch.setattr(settings, "EXPERIMENT_SCHEDULER_INTERVAL_MINUTES", configured)
 
