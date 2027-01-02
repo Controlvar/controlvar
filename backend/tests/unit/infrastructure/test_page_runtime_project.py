@@ -198,7 +198,9 @@ def test_the_counts_are_checked_after_the_run() -> None:
         "runs --project=page-runtime",
     )
     check = _one_step(
-        steps, "scripts/check_page_runtime_run.py", "checks the page-runtime counts"
+        steps,
+        f"scripts/check_page_runtime_run.py {LIST_JSON}",
+        "checks the page-runtime counts",
     )
     assert _commands(steps[check]) == [
         f"python3 scripts/check_page_runtime_run.py {LIST_JSON} {RUN_JSON} frontend/tests/e2e"
@@ -209,7 +211,9 @@ def test_the_counts_are_checked_after_the_run() -> None:
 def test_the_two_json_reports_are_kept_as_an_artifact_on_every_run() -> None:
     steps = _browser_e2e_steps()
     check = _one_step(
-        steps, "scripts/check_page_runtime_run.py", "checks the page-runtime counts"
+        steps,
+        f"scripts/check_page_runtime_run.py {LIST_JSON}",
+        "checks the page-runtime counts",
     )
     kept = _named(steps, "Keep the page-runtime JSON reports")
     assert kept > check, "the reports are kept before the check has run"

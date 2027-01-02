@@ -550,6 +550,7 @@ BROWSER_STEPS = (
     "Build the dashboard (static export)",
     "Pack the browser script (sdk/visual)",
     "Build the page-runtime fixtures",
+    "Install Firefox and WebKit",
 )
 #: The browser leg's steps, all of them, in order.
 BROWSER_LEG = (
