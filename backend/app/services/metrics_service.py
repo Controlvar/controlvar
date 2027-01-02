@@ -9,8 +9,9 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import desc, func
-from sqlalchemy.orm import Session
+from sqlalchemy import Text, and_, cast, desc, func, literal, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import array, insert
+from sqlalchemy.orm import Query, Session
 
 from backend.app.core.logging import get_logger
 from backend.app.models.metrics.metric import (
@@ -247,6 +248,80 @@ def _log_rows_left_behind(
         period.value,
         CATCH_UP_LIMIT.days,
     )
+
+
+#: What one stored aggregate of a period stands for, and what it holds.
+_GROUP_COLUMNS = (
+    "metric_type",
+    "period_start",
+    "feature_flag_id",
+    "targeting_rule_id",
+    "segment_id",
+)
+_VALUE_COLUMNS = ("count", "sum_value", "min_value", "max_value", "distinct_users")
+
+
+def _store_aggregates(
+    db: Session, period: AggregationPeriod, aggregates: Query, stored: Query
+) -> int:
+    """Write ``aggregates`` (the group and value columns) over the ``stored``
+    rows (the same columns and their id), in one statement: PostgreSQL
+    overwrites the stored rows whose values changed and inserts the groups that
+    have none. Returns how many it inserted.
+
+    The unique index lets a group with a NULL key be stored more than once;
+    every such row is overwritten and none is added."""
+    fresh, old = aggregates.cte("fresh"), stored.subquery("stored")
+
+    def nullable_keys(row):
+        # Two arrays are equal when they hold NULL in the same places, and
+        # NULL is not ''. Unlike IS NOT DISTINCT FROM, a join can hash this.
+        flag, segment = cast(row.feature_flag_id, Text), cast(row.segment_id, Text)
+        return array([flag, row.targeting_rule_id, segment])
+
+    # The statement's only join, and a FULL one, though the stored rows it adds
+    # are not used: PostgreSQL has to match it on every key at once. With no or
+    # old statistics, other joins read the stored rows again for each group.
+    same_group = and_(
+        fresh.c.metric_type == old.c.metric_type,
+        fresh.c.period_start == old.c.period_start,
+        nullable_keys(fresh.c) == nullable_keys(old.c),
+    )
+    new_values = tuple_(*(fresh.c[name] for name in _VALUE_COLUMNS))
+    old_values = tuple_(*(old.c[name] for name in _VALUE_COLUMNS))
+    matched = (
+        select(
+            fresh,
+            old.c.id.label("stored_id"),
+            new_values.is_distinct_from(old_values).label("changed"),
+        )
+        .join_from(fresh, old, same_group, full=True)
+        .cte("matched")
+    )
+    is_missing = matched.c.stored_id.is_(None)
+
+    columns, written_at = (*_GROUP_COLUMNS, *_VALUE_COLUMNS), datetime.utcnow()
+    rows = (
+        select(
+            func.coalesce(matched.c.stored_id, func.gen_random_uuid()),
+            literal(period.value),
+            literal(written_at),
+            literal(written_at),
+            *(matched.c[name] for name in columns),
+        )
+        .where(matched.c.metric_type.is_not(None), or_(is_missing, matched.c.changed))
+        # One order for every run: two at once that overwrite the same rows in
+        # different orders would deadlock.
+        .order_by(matched.c.stored_id)
+    )
+    write = insert(AggregatedMetric.__table__).from_select(
+        ["id", "period", "created_at", "updated_at", *columns], rows
+    )
+    # A changed row carries its stored id, so it overwrites that row
+    overwritten = {n: write.excluded[n] for n in ("updated_at", *_VALUE_COLUMNS)}
+    write = write.on_conflict_do_update(index_elements=["id"], set_=overwritten)
+    inserted = select(func.count()).select_from(matched).where(is_missing)
+    return db.execute(inserted.add_cte(write.cte("written"))).scalar_one()
 
 
 class MetricsService:
@@ -513,60 +588,26 @@ class MetricsService:
         if metric_type:
             query = query.filter(RawMetric.metric_type == metric_type)
 
-        # Execute query to get aggregation results
-        aggregation_results = query.all()
+        # The rows stored for the same period, window and scope
+        stored = db.query(
+            AggregatedMetric.id,
+            *(getattr(AggregatedMetric, n) for n in (*_GROUP_COLUMNS, *_VALUE_COLUMNS)),
+        ).filter(AggregatedMetric.period == period)
+        if period == AggregationPeriod.TOTAL:
+            stored = stored.filter(AggregatedMetric.period_start == TOTAL_PERIOD_START)
+        if start_time is not None:
+            stored = stored.filter(AggregatedMetric.period_start >= start_time)
+        if end_time is not None:
+            stored = stored.filter(AggregatedMetric.period_start < end_time)
+        if feature_flag_id:
+            stored = stored.filter(AggregatedMetric.feature_flag_id == feature_flag_id)
+        if metric_type:
+            stored = stored.filter(AggregatedMetric.metric_type == metric_type)
 
-        # Insert aggregated data
-        metrics_created = 0
-
-        for result in aggregation_results:
-            # Check if an aggregation record already exists
-            existing = (
-                db.query(AggregatedMetric)
-                .filter(
-                    AggregatedMetric.metric_type == result.metric_type,
-                    AggregatedMetric.period == period,
-                    AggregatedMetric.period_start == result.period_start,
-                    AggregatedMetric.feature_flag_id == result.feature_flag_id,
-                    AggregatedMetric.targeting_rule_id == result.targeting_rule_id,
-                    AggregatedMetric.segment_id == result.segment_id,
-                )
-                .first()
-            )
-
-            if existing:
-                # Update existing record
-                existing.count = result.count
-                existing.sum_value = result.sum_value
-                existing.min_value = result.min_value
-                existing.max_value = result.max_value
-                existing.distinct_users = result.distinct_users
-                db.add(existing)
-            else:
-                # Create new aggregation record
-                agg_metric = AggregatedMetric(
-                    metric_type=result.metric_type,
-                    period=period,
-                    period_start=result.period_start,
-                    feature_flag_id=result.feature_flag_id,
-                    targeting_rule_id=result.targeting_rule_id,
-                    segment_id=result.segment_id,
-                    count=result.count,
-                    sum_value=result.sum_value,
-                    min_value=result.min_value,
-                    max_value=result.max_value,
-                    distinct_users=result.distinct_users,
-                )
-                db.add(agg_metric)
-                metrics_created += 1
+        metrics_created = _store_aggregates(db, period, query, stored)
 
         if period == AggregationPeriod.TOTAL:
-            # In the same transaction as the rows just rebuilt (#2533), and
-            # after they are written: the delete is one SQL statement, and the
-            # application's sessions do not flush on their own (autoflush is
-            # off), so a pending update of the current row would otherwise
-            # reach the database after it.
-            db.flush()
+            # In the same transaction as the rows just rebuilt (#2533)
             deleted = _delete_other_total_keys(db, feature_flag_id, metric_type)
             if deleted:
                 logger.info(
