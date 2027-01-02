@@ -16,4 +16,4 @@
 # exists to prevent, reappearing in the one package the gate could not see.
 aws-cdk-lib==2.270.0
 constructs==10.8.1           # aws-cdk-lib 2.270.0 declares >=10.5.0,<11.0.0
-pytest==9.1.1
+pytest==9.2.0
