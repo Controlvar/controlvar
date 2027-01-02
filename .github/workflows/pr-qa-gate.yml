@@ -2168,6 +2168,14 @@ jobs:
           grep -qF "users exist; FIRST_SUPERUSER settings ignored" api-second.log \
             || { cat api-second.log; echo "::error::a later start did not say FIRST_SUPERUSER is ignored"; exit 1; }
 
+      # The process that checks a metric's SQL limits its own CPU time and
+      # memory, which only Linux can show: in the full image, as its normal
+      # user, with a read-only root, 1 GiB and one CPU, beside a running API of
+      # its own on the stack's database server.
+      # tests/warehouse/sql_child_proof.sh says what a pass means.
+      - name: The SQL checking process is stopped at its limits
+        run: bash tests/warehouse/sql_child_proof.sh experimently-api:full
+
       - name: Container logs (on failure)
         if: failure()
         run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml -f tests/relay/docker-compose.relay.yml logs --no-color --tail=200

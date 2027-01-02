@@ -582,7 +582,9 @@ unless you deploy with `-c bastion_ssh_cidr=<cidr>`.
 ### experimentation-compute-<env> and experimentation-fargate-<env>
 
 - **ECS Fargate** cluster
-- ECS task definition for the API container (1 vCPU, 2 GB memory)
+- ECS task definition for the API container (1 vCPU, 2 GB memory). Metrics written in SQL are
+  planned and in no release yet: with them, each API worker can use up to 384 MB more while it
+  checks SQL.
 - ECS service for the API with 3 tasks in `prod`, 2 in `dev` and `staging` and 1 in `demo`, auto-scaling from that count up to 10
 - **Application Load Balancer** with an HTTPS listener and an HTTP-to-HTTPS redirect, in front of the API and the dashboard: `/api/*`, `/health`, `/health/*` and `/metrics` go to the API, everything else to the dashboard
 - The dashboard's own ECS service, `experimentation-dashboard-<env>` (rolling deployment with the circuit breaker; 1 task in `staging`, 2 in `prod`), started on `experimentation-platform/web:bootstrap`

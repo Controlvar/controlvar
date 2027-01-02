@@ -1734,7 +1734,7 @@ reason = "K18: local image tag"
 [[keep]]
 path = ".github/workflows/pr-qa-gate.yml"
 literal = "experimently-api"
-count = 24
+count = 25
 reason = "K18: local image tag"
 
 [[keep]]
