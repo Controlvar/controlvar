@@ -67,6 +67,56 @@ class SRMResult(BaseModel):
         default_factory=dict,
         description="Observed assignment count per variant id.",
     )
+    population: Optional[Literal["assigned", "activated"]] = Field(
+        None,
+        description=(
+            "Beta.  For an experiment with an activation event, whose split "
+            "this block shows: the check runs on the assigned and on the "
+            "activated users, and warning is true when either fails.  "
+            "'assigned' when that one fails, or when nobody has activated "
+            "yet; else 'activated'.  null without an activation event."
+        ),
+    )
+
+
+class ActivationVariant(BaseModel):
+    """One variant's users, assigned and activated (#2599, beta)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    variant_id: str = Field(..., description="The variant.")
+    variant_name: str = Field(..., description="The variant's name.")
+    is_control: bool = Field(..., description="Whether it is the control.")
+    assigned_users: int = Field(..., ge=0, description="Users assigned to it.")
+    activated_users: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "Those of them who sent the activation event at or after their "
+            "assignment: the variant's sample_size."
+        ),
+    )
+
+
+class ActivationResult(BaseModel):
+    """Whom the results of an experiment with an activation event count
+    (#2599, beta)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    event_name: str = Field(..., description="The activation event.")
+    assigned_users: int = Field(..., ge=0, description="Users assigned, in all.")
+    activated_users: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "Users who activated, in all.  The others are left out of every "
+            "metric; an experiment guardrail still reads them."
+        ),
+    )
+    variants: List[ActivationVariant] = Field(
+        ..., description="The same two counts per variant."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -181,12 +231,16 @@ class VariantResult(BaseModel):
     )
     sample_size: Annotated[int, Field(ge=0)] = Field(
         ...,
-        description="Number of unique users assigned to this variant.",
+        description=(
+            "Number of unique users assigned to this variant; with an "
+            "activation event (beta), those of them who sent it."
+        ),
     )
     conversions: Optional[int] = Field(
         None,
         description=(
-            "Number of assigned users with at least one conversion event; a "
+            "Number of assigned users (with an activation event, beta, of "
+            "activated users) with at least one conversion event; a "
             "user who converts several times counts once, so this never "
             "exceeds sample_size.  For a metric analysed as a mean too: the "
             "users who sent the metric's event, whatever its value."
@@ -546,6 +600,7 @@ class MetricResult(BaseModel):
             "metric_kind_not_analysed",
             "metric_definition_lost",
             "metric_window_not_computed",
+            "activation_event_not_applied",
         ]
     ] = Field(
         None,
@@ -554,9 +609,11 @@ class MetricResult(BaseModel):
             "metric_kind_not_analysed (a kind this version of the server "
             "does not analyse, such as one stored by a newer version), "
             "metric_definition_lost (an older version saved or cloned it "
-            "without its definition: edit it again), or "
+            "without its definition: edit it again), "
             "metric_window_not_computed (a lookback or retention window while "
-            "the experiment is paused, or archived without an end_date).  Such "
+            "the experiment is paused, or archived without an end_date), or "
+            "activation_event_not_applied (the experiment has an activation "
+            "event and this metric names no event to count from it).  Such "
             "a metric has no variants and is never a winner; the other "
             "metrics are answered as usual."
         ),
@@ -815,11 +872,17 @@ class ExperimentSummary(BaseModel):
 
     total_users: int = Field(
         ...,
-        description="Total unique users enrolled across all variants.",
+        description=(
+            "Total unique users enrolled across all variants; with an "
+            "activation event (beta), those who sent it."
+        ),
     )
     total_events: int = Field(
         ...,
-        description="Total metric-relevant events recorded across all variants.",
+        description=(
+            "Total metric-relevant events recorded across all variants, "
+            "whoever sent them (an activation event does not change it)."
+        ),
     )
     total_conversions: Optional[int] = Field(
         None,
@@ -981,6 +1044,17 @@ class ExperimentResultsResponse(BaseModel):
         ),
     )
 
+    # #2599: whom these results count (null without an activation event)
+    activation: Optional[ActivationResult] = Field(
+        None,
+        description=(
+            "Beta.  The experiment's activation event, and how many of the "
+            "assigned users sent it, in all and per variant.  These results "
+            "count those users only, each from their first activation.  null "
+            "when the experiment has no activation event."
+        ),
+    )
+
     @field_validator("confidence_level", mode="before")
     @classmethod
     def validate_confidence_level(cls, v: float) -> float:
@@ -1015,7 +1089,12 @@ class DailyDataPoint(BaseModel):
     )
     sample_size: int = Field(
         ...,
-        description="Number of users included in this data point.",
+        description=(
+            "Number of users included in this data point.  With an activation "
+            "event (beta), the users who activated that day (daily) or by that "
+            "day (cumulative); an activation before the first day counts on "
+            "the first day and one after the last on the last."
+        ),
     )
     conversions: Optional[int] = Field(
         None,
@@ -1197,7 +1276,8 @@ class SampleSizeResult(BaseModel):
         ...,
         description=(
             "Users assigned so far to the smallest variant (the conservative "
-            "reference: every variant has at least this many)."
+            "reference: every variant has at least this many); with an "
+            "activation event (beta), its activated users."
         ),
     )
     is_adequate: bool = Field(

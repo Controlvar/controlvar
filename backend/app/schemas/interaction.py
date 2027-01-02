@@ -183,7 +183,9 @@ class InteractionRow(BaseModel):
             "mutual_exclusion_group, no_shared_users, no_metric, "
             "not_a_proportion_metric, metric_window_not_computed (a conversion "
             "metric with a lookback while the experiment is paused, or archived "
-            "without an end date), no_control_variant, too_few_shared_users, "
+            "without an end date), activation_event_not_applied (the experiment "
+            "has an activation event, and the test would count every shared "
+            "user), no_control_variant, too_few_shared_users, "
             "too_few_conversions."
         ),
     )

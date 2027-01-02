@@ -60,6 +60,10 @@ A funnel lead (#2599's P3) is read by its stored label, a conversion, so it is
 set up as the delayed one is: with a relative target on each path, active and
 completed, and with the absolute target and the ROPE this tree refuses for it.
 
+An activation event (#2599) is not read by the release before: its
+results count every assigned user, and a clone it makes has no activation
+event. The last test holds both, and that a draft it saves keeps the event.
+
 Since #2719 the stand-in, derived from this tree, no longer models v0.53.0's
 Bayesian engine: this tree's continues while a variant has fewer than 10 users
 who converted or did not. So the second rehearsal asserts that every
@@ -321,6 +325,118 @@ def rehearse(test_db, scratch_schema, tmp_path, older) -> None:
         assert metrics["Plain"]["event_name"] == f"purchase_{suffix}"
         assert start_status == 422, start
         assert start["unavailable_reason"] == "metric_definition_lost"
+
+
+@pytest.mark.regression
+def test_the_previous_release_counts_every_assigned_user(
+    test_db, scratch_schema, tmp_path
+):
+    """The activation event (#2599): of 12 assigned users, who all purchase, 5 send the
+    activation event first. This release counts those 5; the release before
+    reads the same rows and counts all 12. A draft it saves keeps the event,
+    even beside a metric that counts it and on a bandit; a clone it makes has
+    none."""
+    _at_head(test_db, CORE, BOOTSTRAPPED, scratch_schema, tmp_path)
+    older = _older(CORE, tmp_path, BEFORE_THIS)
+    this = tree_profiles.core_tree(tmp_path / "this-release")
+    user = _user(test_db, scratch_schema)
+    headers = {"Authorization": f"Bearer {_token(user)}"}
+    _, api_key = _insert_key(test_db, scratch_schema, user.id, "production")
+    suffix = uuid.uuid4().hex[:8]
+    body = {**_body(suffix), "activation_event_name": f"seen_{suffix}"}
+    body["metrics"] = [
+        {
+            "name": "Plain",
+            "event_name": f"purchase_{suffix}",
+            "metric_type": "conversion",
+            "is_primary": True,
+        }
+    ]
+    ((status, created, _),) = _answers(
+        this,
+        scratch_schema,
+        tmp_path,
+        [["POST", "/api/v1/experiments/", headers, body]],
+    )
+    assert status in (200, 201), created
+    url = f"/api/v1/experiments/{created['id']}"
+
+    # The release before saves the draft (a description) and clones it.
+    saved, cloned = _answers(
+        older,
+        scratch_schema,
+        tmp_path,
+        [
+            ["PUT", url, headers, {"description": "saved by the release before"}],
+            ["POST", f"{url}/clone", headers, None],
+        ],
+    )
+    assert (saved[0], cloned[0]) in ((200, 200), (200, 201)), (saved, cloned)
+
+    # It saves a pair this release refuses: the metric counts the activation
+    # event, on a bandit.
+    seen = {**body["metrics"][0], "event_name": f"seen_{suffix}"}
+    pair = {"metrics": [seen], "optimization_type": "thompson_sampling"}
+    other = {**body, "name": f"Pair {suffix}", "key": f"pair-{suffix}"}
+    ((status, paired, _),) = _answers(
+        this,
+        scratch_schema,
+        tmp_path,
+        [["POST", "/api/v1/experiments/", headers, other]],
+    )
+    assert status in (200, 201), paired
+    paired_url = f"/api/v1/experiments/{paired['id']}"
+    for tree, expected in ((this, 422), (older, 200)):
+        for part in pair.items():
+            ((status, answer, _),) = _answers(
+                tree,
+                scratch_schema,
+                tmp_path,
+                [["PUT", paired_url, headers, dict([part])]],
+            )
+            assert status == expected, (part, answer)
+    ((status, stored, _),) = _answers(
+        this, scratch_schema, tmp_path, [["GET", paired_url, headers, None]]
+    )
+    assert (status, stored["activation_event_name"]) == (200, seen["event_name"])
+    assert stored["optimization_type"] == pair["optimization_type"]
+    assert [m["event_name"] for m in stored["metrics"]] == [seen["event_name"]]
+
+    calls = [["POST", f"{url}/start", headers, None]]
+    for n in range(USERS):
+        who = {"experiment_key": body["key"], "user_id": f"m16-{suffix}-{n}"}
+        key = {"X-API-Key": api_key}
+        calls.append(["POST", "/api/v1/tracking/assign", key, who])
+        for event in (*(("seen",) if n < 5 else ()), "purchase"):
+            sent = {**who, "event_type": f"{event}_{suffix}"}
+            calls.append(["POST", "/api/v1/tracking/track", key, sent])
+    answered = _answers(this, scratch_schema, tmp_path, calls)
+    assert {a[0] for a in answered} == {200}, answered[:3]
+
+    results = ["GET", f"/api/v1/results/{created['id']}?use_cache=false", headers, None]
+    counted = {}
+    for name, tree in (("this", this), ("before", older)):
+        ((status, answer, _),) = _answers(tree, scratch_schema, tmp_path, [results])
+        assert status == 200, answer
+        (metric,) = answer["metrics"]
+        counted[name] = (
+            sum(v["sample_size"] for v in metric["variants"]),
+            sum(v["conversions"] for v in metric["variants"]),
+        )
+    print(f"[previous release] users and converting users {counted}")
+    assert counted == {"this": (5, 5), "before": (USERS, USERS)}
+
+    kept, copied = _answers(
+        this,
+        scratch_schema,
+        tmp_path,
+        [
+            ["GET", url, headers, None],
+            ["GET", f"/api/v1/experiments/{cloned[1]['id']}", headers, None],
+        ],
+    )
+    assert kept[1]["activation_event_name"] == f"seen_{suffix}"
+    assert copied[1]["activation_event_name"] is None
 
 
 #: The criteria a lead with a delay may carry: a relative target, or none.

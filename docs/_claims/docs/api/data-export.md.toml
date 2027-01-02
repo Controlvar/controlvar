@@ -364,12 +364,16 @@ text = "is_control | boolean | Whether this is the control variant"
 by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
-text = "assignments | integer | Number of users assigned to this variant (sample_size in /results)"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
+text = "assignments | integer | Number of users assigned to this variant (sample_size in /results); with an activation event (beta), those of them who sent it"
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
+]
 
 [[unit]]
-text = "conversions | integer | Number of assigned users with at least one conversion on the primary metric (a repeat purchaser counts once), within its conversion window when it has one; no column gives the window. For a funnel metric, the users who did every step"
+text = "conversions | integer | Number of assigned users with at least one conversion on the primary metric (a repeat purchaser counts once), within its conversion window when it has one; no column gives the window. For a funnel metric, the users who did every step. With an activation event, of the activated users"
 by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
     "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
     "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window",
     "test:backend/tests/integration/api/test_metric_window_results.py::test_two_metrics_on_one_event_keep_their_own_windows",
@@ -398,8 +402,9 @@ text = "relative_improvement_pct | float | Relative improvement over control (%)
 by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason"]
 
 [[unit]]
-text = "unavailable_reason | string | Why the result columns are empty although the experiment has results: its primary metric cannot be analysed (metric_kind_not_analysed, metric_definition_lost or metric_window_not_computed, as in /results); empty otherwise"
+text = "unavailable_reason | string | Why the result columns are empty although the experiment has results: its primary metric cannot be analysed (metric_kind_not_analysed, metric_definition_lost, metric_window_not_computed or activation_event_not_applied, as in /results); empty otherwise"
 by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_the_export_says_why_a_metric_with_no_event_is_empty",
     "docex:docs/api/data-export.md#experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason",
     "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_a_lost_definition_with_its_reason",
     "test:backend/tests/integration/api/test_metric_kind_route_sweep.py::test_every_route_answers_a_window_not_computed_with_its_reason",

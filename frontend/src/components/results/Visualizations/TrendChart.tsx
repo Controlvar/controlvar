@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { MetricAnalysis, VariantTimeSeries } from '@/types/results';
 import { formatAmount } from '@/components/results/shared/resultFormat';
+import { CountedUsers, useCountedUsers } from '@/components/results/shared/countedUsers';
 
 interface TrendChartProps {
   series: VariantTimeSeries[];
@@ -43,15 +44,17 @@ export function trendTooltipValue(analysis: MetricAnalysis | undefined, v: numbe
  * What Cumulative and Daily are for a mean, in the words of the user guide's
  * Trend Chart section.
  */
-export function meanTrendCaption(label: string): string {
+export function meanTrendCaption(label: string, users: CountedUsers = 'assigned'): string {
+  const who = users === 'activated' ? 'who activated' : 'assigned';
   return (
-    `Cumulative: the ${label} of the users assigned so far, from their events so far, ` +
+    `Cumulative: the ${label} of the users ${who} so far, from their events so far, ` +
     'users with none counted as 0; its last point is the mean on the Overview. ' +
-    "Daily: the day's increase in their total, over the users assigned that day."
+    `Daily: the day's increase in their total, over the users ${who} that day.`
   );
 }
 
 export function TrendChart({ series, analysis, meanLabel }: TrendChartProps) {
+  const users = useCountedUsers();
   const [viewMode, setViewMode] = useState<ViewMode>('cumulative');
   const asMean = analysis === 'mean';
 
@@ -147,7 +150,7 @@ export function TrendChart({ series, analysis, meanLabel }: TrendChartProps) {
       {asMean && (
         <>
           <p className="mt-2 text-xs text-slate-600" data-testid="trend-mean-caption">
-            {meanTrendCaption(meanLabel ?? 'mean per user')}
+            {meanTrendCaption(meanLabel ?? 'mean per user', users)}
           </p>
           {/* The chart's text alternative: each variant's last cumulative point. */}
           <p className="sr-only" data-testid="trend-last-points">

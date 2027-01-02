@@ -38,9 +38,9 @@ An experiment expected to read more than ``RESULTS_BATCH_ROW_LIMIT`` rows is
 computed by ``AnalysisService`` with its own reads, and so is an experiment
 with a metric that has a conversion window (#1934), a delay or a lookback, or
 that is not a mean or a proportion (retention, a kind this version does not
-compute, a lost definition: #2599, answered per metric), or with decision
-criteria and sequential testing on (#2598; ``computed_alone``): its rows are
-not read
+compute, a lost definition: #2599, answered per metric), or with an
+activation event (#2599), or with decision criteria and sequential testing on
+(#2598; ``computed_alone``): its rows are not read
 here, it is a part of its own whatever its weight (``sub_groups``), and
 ``_BatchedAnalysisService`` refuses a window (``WindowNotBatched``) and a
 sequential block (``SequentialNotBatched``).
@@ -83,6 +83,7 @@ from backend.app.services.analysis_service import AnalysisService
 from backend.app.services.event_matching import (
     ASSIGNMENT_LOOKUP_CHUNK,
     MetricEvents,
+    activation_event,
     any_metric_event_filter,
     conversion_event_filter,
     metric_event_name,
@@ -259,11 +260,13 @@ def has_criteria(experiment: Experiment) -> bool:
 def computed_alone(experiment: Experiment) -> bool:
     """Whether the experiment's results are computed by ``AnalysisService``,
     in a part of its own: a metric of it is not a mean or a proportion
-    (``_plain``), it has a window, or it has decision criteria and sequential
-    testing on, whose decision reads the sequential analysis that the batched
-    reads do not compute."""
+    (``_plain``), it has a window, it has an activation event (#2599), whose
+    users the batched counts do not know, or it has decision criteria and
+    sequential testing on, whose decision reads the sequential analysis that
+    the batched reads do not compute."""
     return (
         not _plain(experiment)
+        or activation_event(experiment) is not None
         or has_window(experiment)
         or (
             has_criteria(experiment)
@@ -616,9 +619,10 @@ class _BatchedAnalysisService(AnalysisService):
         return [float(total) for _, total in rows if total is not None]
 
     def _experiment_totals(self, experiment: Experiment) -> Tuple[int, int, int]:
-        if has_window(experiment):
+        if activation_event(experiment) is not None or has_window(experiment):
             raise WindowNotBatched(
-                "an experiment with a conversion window is computed by AnalysisService"
+                "an experiment with a conversion window or an activation event is "
+                "computed by AnalysisService"
             )
         key = str(experiment.id)
         return (

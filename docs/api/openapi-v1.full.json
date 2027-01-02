@@ -217,6 +217,85 @@
         "title": "APIKeyRead",
         "type": "object"
       },
+      "ActivationResult": {
+        "description": "Whom the results of an experiment with an activation event count\n(#2599, beta).",
+        "properties": {
+          "activated_users": {
+            "description": "Users who activated, in all.  The others are left out of every metric; an experiment guardrail still reads them.",
+            "minimum": 0,
+            "title": "Activated Users",
+            "type": "integer"
+          },
+          "assigned_users": {
+            "description": "Users assigned, in all.",
+            "minimum": 0,
+            "title": "Assigned Users",
+            "type": "integer"
+          },
+          "event_name": {
+            "description": "The activation event.",
+            "title": "Event Name",
+            "type": "string"
+          },
+          "variants": {
+            "description": "The same two counts per variant.",
+            "items": {
+              "$ref": "#/components/schemas/ActivationVariant"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_name",
+          "assigned_users",
+          "activated_users",
+          "variants"
+        ],
+        "title": "ActivationResult",
+        "type": "object"
+      },
+      "ActivationVariant": {
+        "description": "One variant's users, assigned and activated (#2599, beta).",
+        "properties": {
+          "activated_users": {
+            "description": "Those of them who sent the activation event at or after their assignment: the variant's sample_size.",
+            "minimum": 0,
+            "title": "Activated Users",
+            "type": "integer"
+          },
+          "assigned_users": {
+            "description": "Users assigned to it.",
+            "minimum": 0,
+            "title": "Assigned Users",
+            "type": "integer"
+          },
+          "is_control": {
+            "description": "Whether it is the control.",
+            "title": "Is Control",
+            "type": "boolean"
+          },
+          "variant_id": {
+            "description": "The variant.",
+            "title": "Variant Id",
+            "type": "string"
+          },
+          "variant_name": {
+            "description": "The variant's name.",
+            "title": "Variant Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant_id",
+          "variant_name",
+          "is_control",
+          "assigned_users",
+          "activated_users"
+        ],
+        "title": "ActivationVariant",
+        "type": "object"
+      },
       "ActiveInteractionScanResponse": {
         "description": "Summary response for a scan of all active experiment pairs.",
         "properties": {
@@ -2491,7 +2570,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.30.0",
+            "default": "1.31.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2617,7 +2696,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.30.0",
+            "default": "1.31.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -3063,7 +3142,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.30.0",
+            "default": "1.31.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -5343,7 +5422,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.30.0",
+            "default": "1.31.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -5547,7 +5626,7 @@
             "type": "number"
           },
           "sample_size": {
-            "description": "Number of users included in this data point.",
+            "description": "Number of users included in this data point.  With an activation event (beta), the users who activated that day (daily) or by that day (cumulative); an activation before the first day counts on the first day and one after the last on the last.",
             "title": "Sample Size",
             "type": "integer"
           }
@@ -8188,6 +8267,20 @@
           ]
         },
         "properties": {
+          "activation_event_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The experiment's activation event: an event name of 1 to 100 characters.  With one, the results count only the assigned users who sent it, each from their first one at or after their assignment: events before it do not count, and a metric's delay and conversion window start there.  The sample-ratio check runs on the assigned and on the activated users.  Guardrails still read every assigned user, and segments, breakdowns, balanced groups and interactions refuse the experiment (unavailable_reason activation_event_not_applied).  It must be sent before a user can see what the variants change: when a variant changes who sends it, the activated users of the variants are no longer alike.  It cannot be an event one of the experiment's metrics counts, start with the reserved prefix, or be set on a bandit experiment, and it cannot be changed once the experiment leaves draft.  Left out or null: the results count every assigned user.",
+            "title": "Activation Event Name"
+          },
           "balance_within": {
             "anyOf": [
               {
@@ -8479,6 +8572,18 @@
       "ExperimentDetailResponse": {
         "description": "The answer of ``GET /api/v1/experiments/{experiment_id}`` (#921).\n\n``ExperimentResponse`` plus the owner's display name. Only that read\ncarries it: the list and every other experiment route answer with\n``ExperimentResponse``.",
         "properties": {
+          "activation_event_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The experiment's activation event: an event name of 1 to 100 characters.  With one, the results count only the assigned users who sent it, each from their first one at or after their assignment: events before it do not count, and a metric's delay and conversion window start there.  The sample-ratio check runs on the assigned and on the activated users.  Guardrails still read every assigned user, and segments, breakdowns, balanced groups and interactions refuse the experiment (unavailable_reason activation_event_not_applied).  It must be sent before a user can see what the variants change: when a variant changes who sends it, the activated users of the variants are no longer alike.  It cannot be an event one of the experiment's metrics counts, start with the reserved prefix, or be set on a bandit experiment, and it cannot be changed once the experiment leaves draft.  null when the experiment has none.",
+            "title": "Activation Event Name"
+          },
           "balance_within": {
             "anyOf": [
               {
@@ -8881,6 +8986,18 @@
       "ExperimentResponse": {
         "description": "Model for experiment response data.",
         "properties": {
+          "activation_event_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The experiment's activation event: an event name of 1 to 100 characters.  With one, the results count only the assigned users who sent it, each from their first one at or after their assignment: events before it do not count, and a metric's delay and conversion window start there.  The sample-ratio check runs on the assigned and on the activated users.  Guardrails still read every assigned user, and segments, breakdowns, balanced groups and interactions refuse the experiment (unavailable_reason activation_event_not_applied).  It must be sent before a user can see what the variants change: when a variant changes who sends it, the activated users of the variants are no longer alike.  It cannot be an event one of the experiment's metrics counts, start with the reserved prefix, or be set on a bandit experiment, and it cannot be changed once the experiment leaves draft.  null when the experiment has none.",
+            "title": "Activation Event Name"
+          },
           "balance_within": {
             "anyOf": [
               {
@@ -9224,6 +9341,17 @@
       "ExperimentResultsResponse": {
         "description": "Top-level response schema for the experiment results endpoint.\n\nReturned by ``GET /api/v1/experiments/{experiment_id}/results``.\nContains experiment metadata, analysis configuration, a high-level\nsummary, and the full per-metric breakdown.",
         "properties": {
+          "activation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The experiment's activation event, and how many of the assigned users sent it, in all and per variant.  These results count those users only, each from their first activation.  null when the experiment has no activation event."
+          },
           "bayesian_results": {
             "anyOf": [
               {
@@ -9489,6 +9617,20 @@
           ]
         },
         "properties": {
+          "activation_event_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The experiment's activation event: an event name of 1 to 100 characters.  With one, the results count only the assigned users who sent it, each from their first one at or after their assignment: events before it do not count, and a metric's delay and conversion window start there.  The sample-ratio check runs on the assigned and on the activated users.  Guardrails still read every assigned user, and segments, breakdowns, balanced groups and interactions refuse the experiment (unavailable_reason activation_event_not_applied).  It must be sent before a user can see what the variants change: when a variant changes who sends it, the activated users of the variants are no longer alike.  It cannot be an event one of the experiment's metrics counts, start with the reserved prefix, or be set on a bandit experiment, and it cannot be changed once the experiment leaves draft.  Left out, it is not changed; null removes it.",
+            "title": "Activation Event Name"
+          },
           "balance_within": {
             "anyOf": [
               {
@@ -12674,7 +12816,7 @@
                 "type": "null"
               }
             ],
-            "description": "Number of assigned users with at least one conversion event; a user who converts several times counts once, so this never exceeds sample_size.  For a metric analysed as a mean too: the users who sent the metric's event, whatever its value.",
+            "description": "Number of assigned users (with an activation event, beta, of activated users) with at least one conversion event; a user who converts several times counts once, so this never exceeds sample_size.  For a metric analysed as a mean too: the users who sent the metric's event, whatever its value.",
             "title": "Conversions"
           },
           "denominator_total": {
@@ -12844,7 +12986,7 @@
             "title": "Relative Improvement Pct Ci"
           },
           "sample_size": {
-            "description": "Number of unique users assigned to this variant.",
+            "description": "Number of unique users assigned to this variant; with an activation event (beta), those of them who sent it.",
             "minimum": 0,
             "title": "Sample Size",
             "type": "integer"
@@ -14464,7 +14606,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when tested; otherwise the first of these that applies: mutual_exclusion_group, no_shared_users, no_metric, not_a_proportion_metric, metric_window_not_computed (a conversion metric with a lookback while the experiment is paused, or archived without an end date), no_control_variant, too_few_shared_users, too_few_conversions.",
+            "description": "Null when tested; otherwise the first of these that applies: mutual_exclusion_group, no_shared_users, no_metric, not_a_proportion_metric, metric_window_not_computed (a conversion metric with a lookback while the experiment is paused, or archived without an end date), activation_event_not_applied (the experiment has an activation event, and the test would count every shared user), no_control_variant, too_few_shared_users, too_few_conversions.",
             "title": "Unavailable Reason"
           },
           "variant_id": {
@@ -16398,7 +16540,8 @@
                 "enum": [
                   "metric_kind_not_analysed",
                   "metric_definition_lost",
-                  "metric_window_not_computed"
+                  "metric_window_not_computed",
+                  "activation_event_not_applied"
                 ],
                 "type": "string"
               },
@@ -16406,7 +16549,7 @@
                 "type": "null"
               }
             ],
-            "description": "Beta.  Why this metric is not analysed here, or null: metric_kind_not_analysed (a kind this version of the server does not analyse, such as one stored by a newer version), metric_definition_lost (an older version saved or cloned it without its definition: edit it again), or metric_window_not_computed (a lookback or retention window while the experiment is paused, or archived without an end_date).  Such a metric has no variants and is never a winner; the other metrics are answered as usual.",
+            "description": "Beta.  Why this metric is not analysed here, or null: metric_kind_not_analysed (a kind this version of the server does not analyse, such as one stored by a newer version), metric_definition_lost (an older version saved or cloned it without its definition: edit it again), metric_window_not_computed (a lookback or retention window while the experiment is paused, or archived without an end_date), or activation_event_not_applied (the experiment has an activation event and this metric names no event to count from it).  Such a metric has no variants and is never a winner; the other metrics are answered as usual.",
             "title": "Unavailable Reason"
           },
           "variants": {
@@ -20418,6 +20561,22 @@
             "title": "P Value",
             "type": "number"
           },
+          "population": {
+            "anyOf": [
+              {
+                "enum": [
+                  "assigned",
+                  "activated"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  For an experiment with an activation event, whose split this block shows: the check runs on the assigned and on the activated users, and warning is true when either fails.  'assigned' when that one fails, or when nobody has activated yet; else 'activated'.  null without an activation event.",
+            "title": "Population"
+          },
           "warning": {
             "description": "True when p_value < 0.001 (the observed split does not match the allocation).",
             "title": "Warning",
@@ -21090,7 +21249,7 @@
             "type": "string"
           },
           "current_sample_size_per_variant": {
-            "description": "Users assigned so far to the smallest variant (the conservative reference: every variant has at least this many).",
+            "description": "Users assigned so far to the smallest variant (the conservative reference: every variant has at least this many); with an activation event (beta), its activated users.",
             "title": "Current Sample Size Per Variant",
             "type": "integer"
           },
@@ -25113,7 +25272,7 @@
                 "type": "null"
               }
             ],
-            "description": "Number of assigned users with at least one conversion event; a user who converts several times counts once, so this never exceeds sample_size.  For a metric analysed as a mean too: the users who sent the metric's event, whatever its value.",
+            "description": "Number of assigned users (with an activation event, beta, of activated users) with at least one conversion event; a user who converts several times counts once, so this never exceeds sample_size.  For a metric analysed as a mean too: the users who sent the metric's event, whatever its value.",
             "title": "Conversions"
           },
           "denominator_total": {
@@ -25283,7 +25442,7 @@
             "title": "Relative Improvement Pct Ci"
           },
           "sample_size": {
-            "description": "Number of unique users assigned to this variant.",
+            "description": "Number of unique users assigned to this variant; with an activation event (beta), those of them who sent it.",
             "minimum": 0,
             "title": "Sample Size",
             "type": "integer"
@@ -26832,12 +26991,12 @@
             "title": "Total Conversions"
           },
           "total_events": {
-            "description": "Total metric-relevant events recorded across all variants.",
+            "description": "Total metric-relevant events recorded across all variants, whoever sent them (an activation event does not change it).",
             "title": "Total Events",
             "type": "integer"
           },
           "total_users": {
-            "description": "Total unique users enrolled across all variants.",
+            "description": "Total unique users enrolled across all variants; with an activation event (beta), those who sent it.",
             "title": "Total Users",
             "type": "integer"
           },
@@ -31911,7 +32070,7 @@
         ]
       },
       "post": {
-        "description": "Create new experiment.\n\nThis endpoint allows users to create a new experiment with variants and metrics.\nThe created experiment is owned by the current user.\n\nA new experiment is always created as `draft`. `status` may be left out or\nsent as `\"draft\"`; any other value is refused with 422. Start it with\n`POST /api/v1/experiments/{id}/start`.\n\n`decision_criteria` (beta, #2598) is stored only when sent: left out or\nnull, the experiment has none. A key it leaves out is stored with its\ndefault (`GET /api/v1/experiments/decision-defaults`).\n\nReturns:\n    ExperimentResponse: The created experiment\n\nRaises:\n    HTTPException 422: If the experiment data is invalid, `status` is\n        anything other than `draft`, or a bandit experiment has a metric\n        guardrail or decision criteria; or the decision criteria have an\n        absolute target above 1 and the lead metric is a conversion metric\n    HTTPException: If creation fails",
+        "description": "Create new experiment.\n\nThis endpoint allows users to create a new experiment with variants and metrics.\nThe created experiment is owned by the current user.\n\nA new experiment is always created as `draft`. `status` may be left out or\nsent as `\"draft\"`; any other value is refused with 422. Start it with\n`POST /api/v1/experiments/{id}/start`.\n\n`decision_criteria` (beta, #2598) is stored only when sent: left out or\nnull, the experiment has none. A key it leaves out is stored with its\ndefault (`GET /api/v1/experiments/decision-defaults`).\n\n`activation_event_name` (beta) makes the results count only the assigned\nusers who sent that event, from their first one. It is refused with 422\non a bandit experiment, and when a metric of the experiment counts the\nsame event.\n\nReturns:\n    ExperimentResponse: The created experiment\n\nRaises:\n    HTTPException 422: If the experiment data is invalid, `status` is\n        anything other than `draft`, or a bandit experiment has a metric\n        guardrail or decision criteria; or the decision criteria have an\n        absolute target above 1 and the lead metric is a conversion metric\n    HTTPException: If creation fails",
         "operationId": "create_experiment_api_v1_experiments__post",
         "parameters": [
           {
@@ -32609,7 +32768,7 @@
         ]
       },
       "put": {
-        "description": "Update experiment.\n\nThis endpoint allows users to update an existing experiment.\nThe caller's role must hold UPDATE on experiments; who created the\nexperiment is not considered.\n\nFields that can be updated:\n- Basic properties: name, description, hypothesis\n- Variants: if experiment is in DRAFT status\n- Metrics: if experiment is in DRAFT status\n- `balance_within`: if experiment is in DRAFT status, for every role\n  including superusers\n- Analysis settings (`correction_method`, `confidence_level`,\n  `variance_reduction_config`, `sequential_testing_enabled`,\n  `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`):\n  if experiment is in DRAFT status, for every role including superusers.\n  Outside DRAFT a request that includes one is refused, even when the\n  value equals the stored one or is null. To change one on a running\n  experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft\n  copy) and set it on the copy.\n- `optimization_type`: if experiment is in DRAFT status, for every role\n  including superusers. Outside DRAFT a request that includes it is\n  refused, even when the value equals the stored one; clone the\n  experiment to change it.\n- `decision_criteria` (beta): if experiment is in DRAFT status, for every\n  role including superusers; null removes them. Outside DRAFT a request\n  that includes it is refused, even when the value equals the stored one\n  or is null. A request that sends it clears the experiment's cached\n  results.\n- Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,\n  for every role including superusers. On a PAUSED experiment it must be\n  the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED\n  experiment a request that includes `targeting_rules` is refused, even\n  when the value equals the stored one; pause the experiment first.\n  People already assigned keep their variant; the new rules apply to\n  people not yet in the experiment once it is resumed.\n- Traffic coverage (`coverage_percentage`, beta), for every role that may\n  update, a superuser no more than the others: on a DRAFT, any value\n  with other fields; on an ACTIVE or PAUSED experiment it must be the\n  only field in the request and may only be raised (an equal value is\n  accepted); on a COMPLETED or ARCHIVED experiment it is refused. People\n  already in the experiment keep their variant. The rule is checked again\n  on the experiment as stored when the change is written, so a start,\n  completion or raise that lands first is not overwritten.\n\n`status` is not changed by an update, for any role including superusers.\nA `status` equal to the current one is accepted and changes nothing, so an\nexperiment fetched with GET can be sent back. Any other value is refused\nwith 422; status changes through `POST /api/v1/experiments/{id}/start`,\n`/pause`, `/complete` or `/archive`. `status` still counts as a field\nsent, so on a PAUSED experiment `targeting_rules` must be sent without it.\n\n`schedule` is not applied here: a request that contains it, with any\nvalue including null, is refused with 422. Schedule an experiment with\n`PUT /api/v1/experiments/{experiment_id}/schedule`.\n\nReturns:\n    ExperimentResponse: The updated experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold UPDATE on\n        experiments. This is checked before the experiment's state.\n    HTTPException 400: If the experiment's state does not allow the change\n        (the detail names the state): any change to a non-DRAFT experiment\n        by a non-superuser, other than targeting alone on a PAUSED one or\n        `coverage_percentage` alone on an ACTIVE or PAUSED one;\n        targeting outside DRAFT or PAUSED; targeting with other fields on\n        a PAUSED experiment; `coverage_percentage` on a COMPLETED or\n        ARCHIVED experiment, with other fields on an ACTIVE or PAUSED\n        one, or lower than the stored value there; variants, metrics,\n        `balance_within`, an analysis setting, `optimization_type` or the\n        decision criteria outside DRAFT\n    HTTPException 404: If the experiment doesn't exist\n    HTTPException 422: If `targeting_rules` is not a valid rule set,\n        `status` differs from the experiment's current status, the\n        request contains `schedule`, `metrics` is an empty list or repeats\n        a metric name, or a request sending `variants`,\n        `split_url_config` or `experiment_type` would leave a split URL\n        experiment whose `split_url_config` does not match its variants.\n        An empty or repeating `metrics` is refused before the\n        experiment's existence or its state is checked.\n        Also (#2415): a request sending `metrics` that leaves out or\n        renames the metric `variance_reduction_config.covariate_metric_id`\n        names (the config sent, else the stored one) while its method is\n        `cuped` or `cuped_plus`, at `[\"body\", \"metrics\"]` with the type\n        `covariate_metric_removed`; nothing is written.\n        Also (#1545): `visual_config: null` on a visual draft, and\n        `visual_config` on a draft with a scheduled start, at\n        `[\"body\", \"visual_config\"]`; and, at the field the rule is about,\n        a result in which page changes sit on the control or on an\n        experiment without `visual_config`, a goal's event_name is no\n        metric's, or a split URL experiment has `visual_config`.\n        Also (#2218), on a draft: a request sending `metrics` or\n        `optimization_type` whose result is a bandit experiment with a\n        metric guardrail.\n        Also (#2598), on a draft: a request sending the decision\n        criteria, `optimization_type` or `metrics` whose result is a\n        bandit with decision criteria, or criteria with an absolute\n        target above 1 and a conversion lead metric; at the criteria, or\n        at `[\"body\", \"optimization_type\"]` for a bandit sent without\n        them.\n\nA variant sent without `visual_changes` keeps the page changes stored\nfor the variant of the same name; `visual_changes: null` removes them.\n\nA request sending `metrics` keeps the CUPED covariate\n(`variance_reduction_config.covariate_metric_id`) on the new metric with\nexactly the same name. Under `none` or `winsorization`, one that leaves\nout or renames that metric stores `covariate_metric_id` as null.",
+        "description": "Update experiment.\n\nThis endpoint allows users to update an existing experiment.\nThe caller's role must hold UPDATE on experiments; who created the\nexperiment is not considered.\n\nFields that can be updated:\n- Basic properties: name, description, hypothesis\n- Variants: if experiment is in DRAFT status\n- Metrics: if experiment is in DRAFT status\n- `balance_within`: if experiment is in DRAFT status, for every role\n  including superusers\n- Analysis settings (`correction_method`, `confidence_level`,\n  `variance_reduction_config`, `sequential_testing_enabled`,\n  `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`):\n  if experiment is in DRAFT status, for every role including superusers.\n  Outside DRAFT a request that includes one is refused, even when the\n  value equals the stored one or is null. To change one on a running\n  experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft\n  copy) and set it on the copy.\n- `optimization_type`: if experiment is in DRAFT status, for every role\n  including superusers. Outside DRAFT a request that includes it is\n  refused, even when the value equals the stored one; clone the\n  experiment to change it.\n- `decision_criteria` (beta): if experiment is in DRAFT status, for every\n  role including superusers; null removes them. Outside DRAFT a request\n  that includes it is refused, even when the value equals the stored one\n  or is null. A request that sends it clears the experiment's cached\n  results.\n- `activation_event_name` (beta): if experiment is in DRAFT status, for\n  every role including superusers; null removes it. Outside DRAFT a\n  request that includes it is refused, even when the value equals the\n  stored one or is null. A request that sends it clears the experiment's\n  cached results.\n- Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,\n  for every role including superusers. On a PAUSED experiment it must be\n  the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED\n  experiment a request that includes `targeting_rules` is refused, even\n  when the value equals the stored one; pause the experiment first.\n  People already assigned keep their variant; the new rules apply to\n  people not yet in the experiment once it is resumed.\n- Traffic coverage (`coverage_percentage`, beta), for every role that may\n  update, a superuser no more than the others: on a DRAFT, any value\n  with other fields; on an ACTIVE or PAUSED experiment it must be the\n  only field in the request and may only be raised (an equal value is\n  accepted); on a COMPLETED or ARCHIVED experiment it is refused. People\n  already in the experiment keep their variant. The rule is checked again\n  on the experiment as stored when the change is written, so a start,\n  completion or raise that lands first is not overwritten.\n\n`status` is not changed by an update, for any role including superusers.\nA `status` equal to the current one is accepted and changes nothing, so an\nexperiment fetched with GET can be sent back. Any other value is refused\nwith 422; status changes through `POST /api/v1/experiments/{id}/start`,\n`/pause`, `/complete` or `/archive`. `status` still counts as a field\nsent, so on a PAUSED experiment `targeting_rules` must be sent without it.\n\n`schedule` is not applied here: a request that contains it, with any\nvalue including null, is refused with 422. Schedule an experiment with\n`PUT /api/v1/experiments/{experiment_id}/schedule`.\n\nReturns:\n    ExperimentResponse: The updated experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold UPDATE on\n        experiments. This is checked before the experiment's state.\n    HTTPException 400: If the experiment's state does not allow the change\n        (the detail names the state): any change to a non-DRAFT experiment\n        by a non-superuser, other than targeting alone on a PAUSED one or\n        `coverage_percentage` alone on an ACTIVE or PAUSED one;\n        targeting outside DRAFT or PAUSED; targeting with other fields on\n        a PAUSED experiment; `coverage_percentage` on a COMPLETED or\n        ARCHIVED experiment, with other fields on an ACTIVE or PAUSED\n        one, or lower than the stored value there; variants, metrics,\n        `balance_within`, an analysis setting, `optimization_type` or the\n        decision criteria outside DRAFT\n    HTTPException 404: If the experiment doesn't exist\n    HTTPException 422: If `targeting_rules` is not a valid rule set,\n        `status` differs from the experiment's current status, the\n        request contains `schedule`, `metrics` is an empty list or repeats\n        a metric name, or a request sending `variants`,\n        `split_url_config` or `experiment_type` would leave a split URL\n        experiment whose `split_url_config` does not match its variants.\n        An empty or repeating `metrics` is refused before the\n        experiment's existence or its state is checked.\n        Also (#2415): a request sending `metrics` that leaves out or\n        renames the metric `variance_reduction_config.covariate_metric_id`\n        names (the config sent, else the stored one) while its method is\n        `cuped` or `cuped_plus`, at `[\"body\", \"metrics\"]` with the type\n        `covariate_metric_removed`; nothing is written.\n        Also (#1545): `visual_config: null` on a visual draft, and\n        `visual_config` on a draft with a scheduled start, at\n        `[\"body\", \"visual_config\"]`; and, at the field the rule is about,\n        a result in which page changes sit on the control or on an\n        experiment without `visual_config`, a goal's event_name is no\n        metric's, or a split URL experiment has `visual_config`.\n        Also (#2218), on a draft: a request sending `metrics` or\n        `optimization_type` whose result is a bandit experiment with a\n        metric guardrail.\n        Also (#2598), on a draft: a request sending the decision\n        criteria, `optimization_type` or `metrics` whose result is a\n        bandit with decision criteria, or criteria with an absolute\n        target above 1 and a conversion lead metric; at the criteria, or\n        at `[\"body\", \"optimization_type\"]` for a bandit sent without\n        them.\n\nA variant sent without `visual_changes` keeps the page changes stored\nfor the variant of the same name; `visual_changes: null` removes them.\n\nA request sending `metrics` keeps the CUPED covariate\n(`variance_reduction_config.covariate_metric_id`) on the new metric with\nexactly the same name. Under `none` or `winsorization`, one that leaves\nout or renames that metric stores `covariate_metric_id` as null.",
         "operationId": "update_experiment_api_v1_experiments__experiment_id__put",
         "parameters": [
           {
@@ -32813,7 +32972,7 @@
     },
     "/api/v1/experiments/{experiment_id}/clone": {
       "post": {
-        "description": "Clone an experiment.\n\nThis endpoint creates a new experiment that is a copy of an existing experiment.\nThe cloned experiment will:\n- Have a name prefixed with \"Copy of\", shortened to fit the 100-character\n  name limit when the source's name is long\n- Be in DRAFT status\n- Have the same variants, metrics, and configuration as the original\n- Have its CUPED covariate (`variance_reduction_config.covariate_metric_id`)\n  on its own copy of the metric the original's names\n- Have the original's decision criteria (beta) and `optimization_type`\n  as stored; the request takes no body, so neither can be changed here\n- Have the current user as the owner\n\nThis is useful for creating variations of existing experiments or repeating\nsuccessful experiments with minor modifications.\n\nReturns:\n    ExperimentResponse: The newly created cloned experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold READ and CREATE on experiments\n    HTTPException 404: If the source experiment doesn't exist\n    HTTPException 422: If the source's stored visual settings or page\n        changes (#1545), which the clone copies, are not valid",
+        "description": "Clone an experiment.\n\nThis endpoint creates a new experiment that is a copy of an existing experiment.\nThe cloned experiment will:\n- Have a name prefixed with \"Copy of\", shortened to fit the 100-character\n  name limit when the source's name is long\n- Be in DRAFT status\n- Have the same variants, metrics, and configuration as the original\n- Have its CUPED covariate (`variance_reduction_config.covariate_metric_id`)\n  on its own copy of the metric the original's names\n- Have the original's decision criteria (beta), activation event (beta)\n  and `optimization_type` as stored; the request takes no body, so none\n  can be changed here\n- Have the current user as the owner\n\nThis is useful for creating variations of existing experiments or repeating\nsuccessful experiments with minor modifications.\n\nReturns:\n    ExperimentResponse: The newly created cloned experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold READ and CREATE on experiments\n    HTTPException 404: If the source experiment doesn't exist\n    HTTPException 422: If the source's stored visual settings or page\n        changes (#1545), which the clone copies, are not valid",
         "operationId": "clone_experiment_api_v1_experiments__experiment_id__clone_post",
         "parameters": [
           {

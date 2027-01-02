@@ -222,6 +222,11 @@ const REASONS: [string, string | null, string][] = [
   ['no_shared_users', null, 'Not tested: the two experiments share no users.'],
   ['no_metric', null, 'Not tested: this experiment has no metric.'],
   ['not_a_proportion_metric', null, 'Not tested: its primary metric is not a conversion metric.'],
+  [
+    'activation_event_not_applied',
+    null,
+    'Not tested: this experiment has an activation event, which this test does not apply.',
+  ],
   ['no_control_variant', null, 'Not tested: this experiment has no control variant.'],
   [
     'too_few_shared_users',

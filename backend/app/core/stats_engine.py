@@ -226,6 +226,13 @@ import numpy as np
 #: gains ``funnel_steps``, null for a metric that is not a funnel, whose
 #: numbers are otherwise 1.29.0's.
 #:
+#: 1.31.0 (#2599): the activation event. An experiment that has one
+#: analyses the assigned users who sent it, each from their first at or
+#: after their assignment; the sample-ratio check runs on the assigned
+#: and on the activated users, and either failing is inconclusive. The
+#: results gain ``activation`` and the check ``population``, both null
+#: without the event, when every number is 1.30.0's.
+#:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
 #: ``backend/tests/unit/services/test_sufficient_stats_fingerprint.py``) in the
@@ -236,7 +243,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.30.0"
+ENGINE_VERSION: str = "1.31.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

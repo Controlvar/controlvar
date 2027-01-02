@@ -30,6 +30,7 @@ import { LeadWithInterval } from '@/components/results/shared/IntervalText';
 import { percentileOrdinal } from '@/components/results/MetricComparison/MetricComparisonTable';
 import { windowSummaryLine } from '@/utils/conversionWindow';
 import { DecisionCard } from './DecisionCard';
+import { ActivationSummary } from './Activation';
 
 interface ExperimentSummaryProps {
   experiment: ExperimentResultsResponse;
@@ -361,6 +362,7 @@ export function ExperimentSummary({
         <Stat
           label={segment ? 'Events in segment' : 'Total Events'}
           value={summary.total_events.toLocaleString()}
+          detail={experiment.activation ? 'from all users' : undefined}
         />
         <Stat label="Duration" value={`${summary.duration_days}d`} />
         {/* The planned sample per variant, as on the Sample Size tab (#1244).
@@ -396,6 +398,8 @@ export function ExperimentSummary({
           />
         )}
       </div>
+
+      {experiment.activation && <ActivationSummary activation={experiment.activation} />}
 
       {/* Which effect the Planned sample is for (#1257), full width: the
           card's cell is a quarter of the row. */}

@@ -54,6 +54,9 @@ from backend.app.services.decision import (
 from backend.app.services.event_matching import (
     MetricEvents,
     _assigned_pairs,
+    activated_counts,
+    activated_starts,
+    activation_event,
     converter_pairs_any,
     count_converting_users,
     count_converting_users_any,
@@ -62,8 +65,11 @@ from backend.app.services.event_matching import (
     funnel_users,
     metric_event_filter,
     metric_events,
+    one_population,
     ratio_events,
+    refuse_activation,
     retention_cutoff,
+    window_closed,
     windowed,
     windowed_users,
 )
@@ -175,6 +181,10 @@ UNANALYSED_PRIMARY_REASONS: Dict[str, str] = {
         "experiment is paused, or archived without an end date, so no "
         "recommendation is made from it."
     ),
+    "activation_event_not_applied": (
+        "{name} names no event, so the experiment's activation event cannot be "
+        "applied to it and no recommendation is made from it."
+    ),
 }
 
 
@@ -277,14 +287,22 @@ def open_window_counts(
     window_hours: int,
     counted_at: Optional[datetime],
     members: Optional[Any] = None,
+    activation: Optional[str] = None,
 ) -> Optional[Dict[str, int]]:
     """``variant_id -> assigned users whose window was still open at
     counted_at``: assigned after ``counted_at - window_hours``, so with less
     than the full window before it. One aggregate statement. ``members``, a
-    saved segment's id, counts its members only. None when ``counted_at`` is.
+    saved segment's id, counts its members only. With the experiment's
+    ``activation`` event, the activated users whose window, which starts at
+    their activation, was still open. None when ``counted_at`` is.
     """
     if counted_at is None:
         return None
+    if activation is not None:
+        since = counted_at - timedelta(hours=window_hours)
+        return activated_counts(
+            db, experiment_id, activation, lambda start: start > since
+        )
     query = db.query(Assignment.variant_id, func.count(Assignment.id)).filter(
         Assignment.experiment_id == experiment_id,
         Assignment.created_at > counted_at - timedelta(hours=window_hours),
@@ -328,7 +346,12 @@ def add_window_keys(
         counts = None
         if hours is not None:
             counts = open_window_counts(
-                db, experiment.id, hours, counted_at, members=members
+                db,
+                experiment.id,
+                hours,
+                counted_at,
+                members=members,
+                activation=activation_event(experiment),
             )
         listed = list(result.get("variants") or [])
         for step in result.get("funnel_steps") or []:
@@ -363,6 +386,7 @@ class AnalysisService:
             return datetime.fromisoformat(value.replace("Z", "+00:00"))
         raise ValueError(f"Cannot parse datetime from {type(value)}: {value!r}")
 
+    @one_population()
     def get_experiment_results(
         self,
         experiment_id: Union[str, UUID],
@@ -482,8 +506,14 @@ class AnalysisService:
         ]
         add_window_keys(self.db, experiment, metric_definitions, metrics, computed_at)
         sample_size_adequate = self._sample_size_adequate(experiment, metrics_results)
+        activation = self._activation_block(experiment)
+        # The reasons speak of activated users once somebody is assigned: until
+        # then nobody could have activated.
+        activated = activation is not None and activation["assigned_users"] > 0
         summary.update(
-            self._summarise_decision(experiment, metrics, sample_size_adequate)
+            self._summarise_decision(
+                experiment, metrics, sample_size_adequate, activated
+            )
         )
         # A completed or archived experiment assigns no more users, so more data
         # will not come and CONTINUE_TESTING would be wrong advice. It is
@@ -498,10 +528,14 @@ class AnalysisService:
         # still gives its own reason; with no assignment it is None.
         status = str(getattr(experiment.status, "value", experiment.status)).lower()
         ended_reason = None
+        counted = "users assigned" if activation is None else "activated users"
         if status in ("completed", "archived") and summary["total_users"] == 0:
             ended_reason = (
                 f"No assignments are stored for this {status} experiment: none "
                 "were made, or they have been deleted."
+                if activation is None or activation["assigned_users"] == 0
+                else f"This experiment has ended ({status}) and no assigned user "
+                "sent its activation event, so its results count nobody."
             )
         elif (
             status in ("completed", "archived")
@@ -519,7 +553,7 @@ class AnalysisService:
             elif assigned > 0:
                 ended_reason = (
                     f"No statistically significant difference on "
-                    f"{primary['metric_name']} ({assigned} users assigned), and "
+                    f"{primary['metric_name']} ({assigned} {counted}), and "
                     "this experiment has ended. Clone it to test again."
                 )
         if ended_reason is not None:
@@ -569,6 +603,7 @@ class AnalysisService:
                     computed_at,
                     sequential_on,
                     interval,
+                    activated,
                 )
             )
 
@@ -594,6 +629,8 @@ class AnalysisService:
             "bayesian_results": bayesian_results,
             # The sample-ratio check behind the recommendation, or None.
             "srm": srm,
+            # The users the activation event leaves in, or None without one.
+            **({} if activation is None else {"activation": activation}),
             # With criteria and sequential testing: the sequential block.
             **extra,
         }
@@ -609,6 +646,7 @@ class AnalysisService:
         computed_at: datetime,
         sequential_on: bool,
         interval: Optional[SequentialInterval],
+        activated: bool = False,
     ) -> Dict[str, Any]:
         """The recommendation, its reason and ``decision`` for an experiment
         with criteria. Fails closed: criteria that cannot be read (or criteria
@@ -679,6 +717,7 @@ class AnalysisService:
                     guardrails=self._guardrail_states(experiment),
                     sequential=sequential_on,
                     interval=interval,
+                    activated=activated,
                 )
             )
         except Exception as exc:
@@ -821,14 +860,60 @@ class AnalysisService:
             or 0
         )
 
+    def _population_count(self, experiment: Experiment, variant_id: Any) -> int:
+        """How many of the variant's users the results count: those assigned,
+        or with an activation event (#2599) those who sent it
+        (``activated_counts``). Every denominator is read here or in
+        ``_closed_window_count``."""
+        activation = activation_event(experiment)
+        if activation is None:
+            return self._assignment_count(experiment.id, variant_id)
+        return activated_counts(self.db, experiment.id, activation).get(
+            str(variant_id), 0
+        )
+
+    def _activation_block(self, experiment: Experiment) -> Optional[Dict[str, Any]]:
+        """The results' ``activation``: the event, and the assigned and the
+        activated users, in all and per variant; None without an activation
+        event. The assigned are counted last, so a user who activates
+        meanwhile is never activated without being assigned."""
+        event_name = activation_event(experiment)
+        if event_name is None:
+            return None
+        activated = activated_counts(self.db, experiment.id, event_name)
+        variants = [
+            {
+                "variant_id": str(variant.id),
+                "variant_name": variant.name,
+                "is_control": bool(variant.is_control),
+                "assigned_users": self._assignment_count(experiment.id, variant.id),
+                "activated_users": activated.get(str(variant.id), 0),
+            }
+            for variant in experiment.variants
+        ]
+        return {
+            "event_name": event_name,
+            "assigned_users": sum(v["assigned_users"] for v in variants),
+            "activated_users": sum(v["activated_users"] for v in variants),
+            "variants": variants,
+        }
+
     def _closed_window_count(
         self, experiment_id: Any, variant_id: Any, events: MetricEvents
     ) -> int:
         """How many users of the variant a retention metric counts (#2599):
         those assigned no later than ``retention_cutoff``, whose window has
-        closed when the experiment's counting stopped. A metric with
-        retention is computed alone in the export (``results_batch``), so
-        this has no batched form."""
+        closed when the experiment's counting stopped. With an activation
+        event, the activated users whose window has. A metric with retention
+        is computed alone in the export (``results_batch``), so this has no
+        batched form."""
+        if events.activation is not None:
+            return activated_counts(
+                self.db,
+                experiment_id,
+                events.activation,
+                lambda start: window_closed(events, start),
+            ).get(str(variant_id), 0)
         return (
             self.db.query(func.count(Assignment.id))
             .filter(
@@ -852,19 +937,26 @@ class AnalysisService:
         experiment: Experiment,
         completed: Optional[Mapping[Any, FrozenSet[str]]] = None,
     ) -> Tuple[int, int, int]:
-        """The experiment's users, events and converting users.
+        """The experiment's users, events and converting users. With an
+        activation event the users and the converting users are of the
+        activated ones; the events are every event stored for the experiment
+        either way.
 
         ``completed`` is, by metric id, the users who did every step of each
         funnel the results read (``FunnelArms.completed``): a funnel's events
         are read once for a request, never here, and a funnel absent from it
         (refused, so not read) is left out."""
         # Get total number of users in experiment
-        total_users = (
-            self.db.query(func.count(Assignment.user_id.distinct()))
-            .filter(Assignment.experiment_id == experiment.id)
-            .scalar()
-            or 0
-        )
+        activation = activation_event(experiment)
+        if activation is not None:
+            total_users = len(activated_starts(self.db, experiment.id, activation))
+        else:
+            total_users = (
+                self.db.query(func.count(Assignment.user_id.distinct()))
+                .filter(Assignment.experiment_id == experiment.id)
+                .scalar()
+                or 0
+            )
 
         # Get total number of events
         total_events = (
@@ -899,7 +991,9 @@ class AnalysisService:
             pairs = converter_pairs_any(self.db, experiment.id, countable)
             users = frozenset(user for _, user in pairs).union(*funnels)
             return total_users, total_events, len(users)
-        if metrics and not countable:
+        if (metrics or activation is not None) and not countable:
+            # Nor the legacy events under an activation event: they have no
+            # start, so they would count users who never activated.
             return total_users, total_events, 0
         total_conversions = count_converting_users_any(
             self.db, experiment.id, countable
@@ -907,8 +1001,12 @@ class AnalysisService:
         return total_users, total_events, total_conversions
 
     def _sample_ratio_check(self, experiment: Experiment) -> Optional[Dict[str, Any]]:
-        """The sample-ratio check, or None (``sample_ratio_check``)."""
-        return sample_ratio_check(self.db, experiment.id)
+        """The sample-ratio check, or None (``sample_ratio_check``); with an
+        activation event, of the assigned and of the activated users."""
+        activation = activation_event(experiment)
+        if activation is None:
+            return sample_ratio_check(self.db, experiment.id)
+        return sample_ratio_check(self.db, experiment.id, activation)
 
     def _guardrail_rows(self, experiment: Experiment) -> Optional[List[Any]]:
         """The guardrails of the experiment's metrics (#2218), read only for
@@ -1008,8 +1106,9 @@ class AnalysisService:
         self, experiment: Experiment, metric: Metric, at: datetime
     ) -> PreparedRatioArms:
         """A ratio metric's per-user totals in each variant (#2599), read
-        by ``prepare_ratio_arms`` for every user assigned to it: a user with
-        no denominator event stays one of the variant's users."""
+        by ``prepare_ratio_arms`` for every user the results count there
+        (``_population_count``): a user with no denominator event stays one of
+        the variant's users."""
         return prepare_ratio_arms(
             self.db,
             experiment,
@@ -1019,7 +1118,7 @@ class AnalysisService:
                     "variant_id": variant.id,
                     "variant_name": variant.name,
                     "is_control": variant.is_control,
-                    "sample_size": self._assignment_count(experiment.id, variant.id),
+                    "sample_size": self._population_count(experiment, variant.id),
                 }
                 for variant in experiment.variants
             ],
@@ -1030,8 +1129,9 @@ class AnalysisService:
         self, experiment: Experiment, metric: Metric, at: datetime
     ) -> FunnelArms:
         """A funnel metric's counts per step in each variant (#2599). The
-        assigned users are counted after the events are read, so a user
-        assigned meanwhile is never a step's without being assigned."""
+        users the results count (``_population_count``) are counted after the
+        events are read, so a user assigned meanwhile is never a step's
+        without being assigned."""
         steps = funnel_events(metric, at)
         users = funnel_users(self.db, experiment.id, steps)
         return funnel_arms(
@@ -1042,7 +1142,7 @@ class AnalysisService:
                     "variant_id": variant.id,
                     "variant_name": variant.name,
                     "is_control": variant.is_control,
-                    "sample_size": self._assignment_count(experiment.id, variant.id),
+                    "sample_size": self._population_count(experiment, variant.id),
                 }
                 for variant in experiment.variants
             ],
@@ -1321,9 +1421,11 @@ class AnalysisService:
         experiment: Experiment,
         metrics: List[Dict[str, Any]],
         sample_size_adequate: bool = True,
+        activated: bool = False,
     ) -> Dict[str, Any]:
         """
         has_winner / winning_variant_id / recommendation for the summary.
+        ``activated``: the reasons speak of activated users (#2599).
 
         A significant winner is only recommended for shipping once every
         variant has reached the primary metric's minimum sample size; before
@@ -1412,7 +1514,11 @@ class AnalysisService:
                 "has_winner": False,
                 "winning_variant_id": None,
                 "recommendation": "CONTINUE_TESTING",
-                "recommendation_reason": "No users have been assigned yet.",
+                "recommendation_reason": (
+                    "No assigned user has sent the activation event yet."
+                    if activated
+                    else "No users have been assigned yet."
+                ),
             }
         return {
             "has_winner": False,
@@ -1420,7 +1526,7 @@ class AnalysisService:
             "recommendation": "CONTINUE_TESTING",
             "recommendation_reason": (
                 f"No statistically significant difference on {primary['metric_name']} yet "
-                f"({total} users assigned)."
+                f"({total} {'activated users' if activated else 'users assigned'})."
             ),
         }
 
@@ -1459,6 +1565,8 @@ class AnalysisService:
         metric: Metric,
         confidence_level: float = 0.95,
         at: Optional[datetime] = None,
+        *,
+        all_assigned: bool = False,
     ) -> Dict[str, Any]:
         """
         Calculate results for a specific metric in an experiment.
@@ -1475,6 +1583,8 @@ class AnalysisService:
                 complement is the significance level
             at: the computation's instant, which a lookback and retention
                 are placed against (now when None)
+            all_assigned: count every assigned user whatever the
+                experiment's activation event, as its guardrails do
 
         Returns:
             Dictionary containing metric results
@@ -1487,19 +1597,21 @@ class AnalysisService:
         if not control_variant:
             raise ValueError(f"Experiment {experiment.id} has no control variant")
 
-        events = metric_events(metric, at)
+        events = metric_events(metric, at, all_assigned=all_assigned)
 
-        # Get assignment counts per variant
+        # Get the number of users counted per variant
         assignments = {}
         for variant_id in variant_ids:
             if events is not None and events.retention:
                 assignments[variant_id] = self._closed_window_count(
                     experiment.id, variant_id, events
                 )
-            else:
+            elif all_assigned:
                 assignments[variant_id] = self._assignment_count(
                     experiment.id, variant_id
                 )
+            else:
+                assignments[variant_id] = self._population_count(experiment, variant_id)
 
         # Get converting users per variant
         conversions = {}
@@ -1572,6 +1684,7 @@ class AnalysisService:
             "duration_days": duration_days,
         }
 
+    @one_population()
     def get_daily_results(
         self,
         experiment_id: Union[str, UUID],
@@ -1603,6 +1716,12 @@ class AnalysisService:
         ``winsorization`` (``mean_arms.WinsorizationOutcome.as_dict``; None
         when the experiment does not store the method): with it applied,
         each user's total by each day is capped at the last day's cap.
+
+        With an activation event (#2599) a day's ``assignments`` are the users
+        who activated that day, and every total above is of the activated
+        users, each from their activation. For every metric an activation
+        before the first day counts on the first day and one after the last
+        on the last.
 
         At most one call that computes a mean metric runs per process at a
         time (``DAILY_MEAN_SLOT``); another raises ``DailyMeanBusy``.
@@ -1687,7 +1806,22 @@ class AnalysisService:
         metric's ``DailyMeanArms``, by metric id."""
         # Get daily assignments (can be optimized with a single query)
         daily_assignments = {}
-        for date in dates:
+        activation = activation_event(experiment)
+        if activation is not None:
+            # The users who activated on each day, by the same UTC days.
+            daily_assignments = {
+                date: {str(variant.id): 0 for variant in experiment.variants}
+                for date in dates
+            }
+            for _, variant_id, start in activated_starts(
+                self.db, experiment.id, activation
+            ).values():
+                # Clamped into the series, as a first conversion is below.
+                day = min(max(start.date().isoformat(), dates[0]), dates[-1])
+                activated_on = daily_assignments[day]
+                if variant_id in activated_on:
+                    activated_on[variant_id] += 1
+        for date in dates if activation is None else ():
             daily_variant_assignments = {}
 
             # Get counts by variant for this date
@@ -1892,15 +2026,7 @@ class AnalysisService:
         metrics_data: Dict[str, Dict[str, int]] = {}
         for variant in experiment.variants:
             vid = str(variant.id)
-            total = (
-                self.db.query(func.count(Assignment.id))
-                .filter(
-                    Assignment.experiment_id == experiment.id,
-                    Assignment.variant_id == variant.id,
-                )
-                .scalar()
-                or 0
-            )
+            total = self._population_count(experiment, variant.id)
             if primary_metric:
                 convs = count_converting_users(
                     self.db, experiment.id, variant.id, metric_events(primary_metric)
@@ -1910,6 +2036,7 @@ class AnalysisService:
             metrics_data[vid] = {"conversions": convs, "total": total}
         return metrics_data
 
+    @one_population()
     def compute_bayesian_results(
         self,
         experiment: Experiment,
@@ -2486,6 +2613,9 @@ class AnalysisService:
             for m in experiment.metric_definitions
             if not metric_id or str(m.id) == str(metric_id)
         ]
+
+        # A segment's rows count every assigned user (#2599).
+        refuse_activation(experiment)
 
         if not metrics:
             return {"segments": []}

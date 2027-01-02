@@ -588,7 +588,7 @@ NOT_DESIGN = {
     "decision_criteria": "analysis",
     "decision_record": "a result",
     # #2599: which users the results count (from their activation event),
-    # like the decision criteria above. Nothing writes it yet.
+    # like the decision criteria above.
     "activation_event_name": "analysis",
 }
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useCountedUsers } from '@/components/results/shared/countedUsers';
 import { unknownValueText } from '@/types/experiments';
 import {
   BayesianDecision,
@@ -170,6 +171,7 @@ export function BayesianPanel({
   meanLabel,
   experimentStatus,
 }: BayesianPanelProps) {
+  const users = useCountedUsers();
   if (!bayesian?.is_enabled) {
     if (bayesianEnabled === true) {
       return (
@@ -215,7 +217,7 @@ export function BayesianPanel({
       </div>
       {asMean && (
         <p className="text-sm text-slate-600" data-testid="bayesian-analysis-line">
-          Compares {meanLabel ?? 'mean per user'} over every assigned user (0 for a user with
+          Compares {meanLabel ?? 'mean per user'} over every {users} user (0 for a user with
           none). The posterior mean, the credible interval and the expected loss are amounts.
         </p>
       )}

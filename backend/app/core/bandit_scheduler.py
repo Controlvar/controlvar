@@ -68,6 +68,7 @@ from backend.app.services.event_matching import (
     count_assigned_users_matching,
     count_converting_users,
     metric_events,
+    refuse_activation,
 )
 from backend.app.services.metric_kinds import MetricKindRefused, analysed_as_mean
 
@@ -689,6 +690,10 @@ class BanditScheduler:
         if experiment is None:
             return None
 
+        # A bandit has no activation event (the API refuses the pair), and its
+        # pulls are every assigned user: one stored some other way is refused
+        # rather than count activated successes over assigned pulls (#2599).
+        refuse_activation(experiment)
         primary = BanditScheduler._primary_metric(experiment)
         analysed_as_mean(primary)
         events = metric_events(primary)

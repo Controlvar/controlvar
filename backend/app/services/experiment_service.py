@@ -753,6 +753,8 @@ CLONED_ANALYSIS_FIELDS = (
     # #2598: a clone is judged as its source is, with the same
     # optimization_type above; never with the decision recorded on it.
     "decision_criteria",
+    # #2599: a clone counts the same users as its source.
+    "activation_event_name",
 )
 
 
@@ -2021,6 +2023,8 @@ class ExperimentService:
             "coverage_percentage": experiment.coverage_percentage,
             # #2598: the criteria as stored, or None.
             "decision_criteria": experiment.decision_criteria,
+            # #2599: the activation event as stored, or None.
+            "activation_event_name": experiment.activation_event_name,
         }
 
         # Add variants if loaded

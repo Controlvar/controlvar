@@ -11,6 +11,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.app.core.scheduler_tick import run_in_worker
 from backend.app.services.analysis_service import days_run
+from backend.app.services.event_matching import (
+    activated_counts,
+    activation_event,
+    one_population,
+)
 from backend.app.services.mean_arms import (
     prepare_mean_arms,
     welch_arms,
@@ -83,6 +88,9 @@ class ResultsStreamingService:
         (``mean_arms.WinsorizationOutcome.as_dict``); null for a conversion
         metric and when the experiment does not store the method.
 
+        With an activation event (#2599) every count and value is of the
+        users who sent it, from their activation, as ``/results`` counts them.
+
         Returns a skeleton snapshot with 0 counts if the experiment is not found
         or if metrics data is unavailable.
 
@@ -117,6 +125,7 @@ class ResultsStreamingService:
         finally:
             db.close()
 
+    @one_population()
     def _compute_snapshot(self, experiment_id: str, db: Any, now_iso: str) -> dict:
         """Internal method: queries DB and builds snapshot dict."""
         from sqlalchemy.orm import joinedload
@@ -203,16 +212,24 @@ class ResultsStreamingService:
         try:
             from backend.app.models.assignment import Assignment
 
-            # Assignment counts per variant
-            assignment_rows = (
-                db.query(Assignment.variant_id, func.count(Assignment.id).label("cnt"))
-                .filter(Assignment.experiment_id == experiment_id)
-                .group_by(Assignment.variant_id)
-                .all()
-            )
-            assignment_map: Dict[str, int] = {
-                str(row.variant_id): int(row.cnt) for row in assignment_rows
-            }
+            # Assignment counts per variant, or with an activation event the
+            # activated users' (#2599).
+            assignment_map: Dict[str, int]
+            activation = activation_event(experiment)
+            if activation is not None:
+                assignment_map = activated_counts(db, experiment_id, activation)
+            else:
+                assignment_rows = (
+                    db.query(
+                        Assignment.variant_id, func.count(Assignment.id).label("cnt")
+                    )
+                    .filter(Assignment.experiment_id == experiment_id)
+                    .group_by(Assignment.variant_id)
+                    .all()
+                )
+                assignment_map = {
+                    str(row.variant_id): int(row.cnt) for row in assignment_rows
+                }
 
             # Conversion counts per variant, of the metric GET /results lists
             # first: the primary, else the first by name (#2383).
@@ -232,10 +249,16 @@ class ResultsStreamingService:
             # Converting users per variant, as /results counts them (#233):
             # a user with several conversion events counts once.
             events = metric_events(primary_metric)
-            conversion_map: Dict[str, int] = {
-                str(v.id): count_converting_users(db, experiment_id, v.id, events)
-                for v in variants
-            }
+            conversion_map: Dict[str, int] = (
+                {}
+                # No metric: the legacy events, which no activation event
+                # applies to.
+                if events is None and activation is not None
+                else {
+                    str(v.id): count_converting_users(db, experiment_id, v.id, events)
+                    for v in variants
+                }
+            )
 
         except MetricKindRefused:
             raise

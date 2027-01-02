@@ -98,9 +98,9 @@ NOT_SORT_KEYS = {
     # its 422.
     "decision_criteria": "not an order of experiments",
     "decision_record": "not an order of experiments",
-    # #2599: an experiment's activation event, which no request sets or
-    # answers yet; sorting by it would change the stable list and its 422.
-    "activation_event_name": "not answered",
+    # #2599: an experiment's activation event, an event's name; sorting by
+    # it would change the stable list and its 422.
+    "activation_event_name": "not an order of experiments",
 }
 
 #: The 422's message, written out from the list above.

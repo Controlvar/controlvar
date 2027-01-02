@@ -1044,3 +1044,11 @@ by = [
 [[unit]]
 text = "Under none or winsorization it is accepted and stores covariate_metric_id as null."
 by = ["test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_stores_null_under_other_methods"]
+
+[[unit]]
+text = "with an activation event (beta), the users are the activated ones and Y counts from their activation; X still reads history before the assignment"
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
+    "test:backend/tests/integration/api/test_activation_results.py::test_a_mean_reads_the_activated_users_values",
+    "test:backend/tests/integration/api/test_activation_results.py::test_cuped_s_history_ends_at_the_assignment",
+]

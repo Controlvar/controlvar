@@ -85,7 +85,6 @@ INVENTORY: Dict[str, str] = {
     "backend/app/services/analysis_service.py::AnalysisService._assignment_count": READS,
     # A retention metric's users, those whose window has closed (#2599).
     "backend/app/services/analysis_service.py::AnalysisService._closed_window_count": READS,
-    "backend/app/services/analysis_service.py::AnalysisService._bayesian_observations": READS,
     "backend/app/services/analysis_service.py::AnalysisService._experiment_totals": READS,
     "backend/app/services/analysis_service.py::AnalysisService._daily_entries": READS,
     # The daily series of a mean metric: its users assigned per day.

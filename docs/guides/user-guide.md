@@ -188,6 +188,13 @@ The metrics' guardrails are listed under them, read-only, or None. **Next** refu
 would refuse, at its field. A bandit has no decision criteria, and a line says so. The single-page
 form shows the same fields in a section of their own.
 
+Then **Activation event (optional, beta)**: an event name, or empty to count every assigned user.
+With one, the results count only the users who sent it, from their first one. Pick an event users
+send before they can see the change; [Activation event](how-events-count.md#activation-event) says
+why. An event one of the metrics counts is refused at the field, and a bandit has none. It is saved
+with the experiment and fixed once it starts; on a draft, the experiment's page changes or removes
+it.
+
 Then, optionally, the estimate. Enter your baseline conversion rate and the smallest change
 worth detecting — a *relative* change, so 5% on a 12% baseline means 12% → 12.6% — and press
 **Calculate estimate**. With two variants, at 80% power and 95% confidence that example needs 47,036 users per
@@ -360,7 +367,10 @@ Shows at a glance:
 - **Status**: Active / Completed
 - **Duration**: Whole days from the start to now, or to the end date if it has passed; paused
   days count
-- **Total Users**: Participants across all variants
+- **Total Users**: Participants across all variants; with an activation event, the activated users
+- **Activated users (beta)**, for an experiment with an
+  [activation event](how-events-count.md#activation-event): how many of the assigned users sent it,
+  the event, and how many users of each variant are left out of every metric
 - **Planned sample**: *Reached* when the smallest variant has the planned sample per variant
   in the plan the **Sample Size** tab shows before you change anything, for example "4,000 of 3,000
   per variant"; otherwise *Not yet*, with the progress, for example "203 of 69,410 per
@@ -407,6 +417,12 @@ The recommendation is then **INCONCLUSIVE**, and a "Leading" variant and the Bay
 carry a warning. So does the stopping banner on the **Sequential** tab, whatever it recommends.
 A mismatch usually means assignment or tracking is broken, so do not use the
 numbers for a decision until you find out why.
+
+With an activation event, the check runs on the assigned users and on the activated users, and the
+notice is about the assigned users when their split is off, else about the activated ones. A
+mismatch among activated users only can also mean the change moved who sends the activation event.
+The **Breakdowns** tab and the saved-segment picker are then replaced by a line that says they are
+not computed for such an experiment, and every other tab says it counts activated users.
 
 When the check finds no mismatch, one line below the summary card says so, with the threshold and
 the check's p-value. That is not proof that the split matches: a split that is off, for example
@@ -967,6 +983,8 @@ With one experiment per factor:
 - Run both over the same period, with the same targeting and full traffic coverage, and assign every
   user to both, so that all the combinations are seen.
 - Give both the same conversion event as the primary metric.
+- Set no activation event (beta) on either: the pair test does not apply one, and leaves the pair
+  untested.
 - The pair test needs at least 100 users in each combination, and at least 25 expected converters and
   25 expected non-converters there: 500 users at a 5% conversion rate.
 - Finding an interaction as large as a change's own effect takes about four times the users of an A/B

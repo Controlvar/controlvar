@@ -61,6 +61,7 @@ export type InteractionUnavailableReason =
   | 'no_shared_users'
   | 'no_metric'
   | 'not_a_proportion_metric'
+  | 'activation_event_not_applied'
   | 'no_control_variant'
   | 'too_few_shared_users'
   | 'too_few_conversions';

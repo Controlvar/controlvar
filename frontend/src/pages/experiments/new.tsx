@@ -16,6 +16,7 @@ import {
   configurationProblems,
   createInitialFormState,
   banditMetricProblem,
+  activationEventProblem,
   decisionCriteriaOf,
   decisionCriteriaProblem,
   experimentFormReducer,
@@ -30,6 +31,8 @@ import {
 import { leaveEditorNotice, sendToEditor } from '@/components/experiments/OpenVisualEditor';
 import { openEmptyWindow } from '@/utils/newWindow';
 import { focusVarianceReductionField } from '@/components/experiments/new/AnalysisSettingsFields';
+import { focusActivationField } from '@/components/experiments/new/ActivationEventField';
+import { ACTIVATION_NOT_SAVED_CREATE } from '@/utils/activationEvent';
 import { focusDecisionCriteriaField } from '@/components/experiments/new/DecisionCriteriaFields';
 import { sameCriteria } from '@/components/experiments/decisionCriteria';
 import { carriesFunnels, FUNNEL_NOT_SAVED_CREATE } from '@/utils/funnel';
@@ -161,6 +164,14 @@ export default function NewExperimentPage() {
       return;
     }
 
+    // An activation event a metric counts (#2599): the same.
+    const activationRefusal = activationEventProblem(state);
+    if (activationRefusal) {
+      setError({ message: activationRefusal });
+      focusActivationField();
+      return;
+    }
+
     // A blank condition ("+ Add Group" starts with one) would be refused by
     // the API; say so at the rules before sending anything.
     const targeting = checkTargeting(state.rules);
@@ -193,6 +204,16 @@ export default function NewExperimentPage() {
       if (!carriesFunnels(payload.metrics, created.metrics)) {
         guardArmedRef.current = false;
         setError({ message: FUNNEL_NOT_SAVED_CREATE });
+        return;
+      }
+      // The same check of the activation event (#2599): an older server drops it, and the results
+      // would count every assigned user.
+      if (
+        payload.activation_event_name !== undefined &&
+        created.activation_event_name !== payload.activation_event_name
+      ) {
+        guardArmedRef.current = false;
+        setError({ message: ACTIVATION_NOT_SAVED_CREATE });
         return;
       }
       // The echo check (#2598): the answer must carry the criteria sent. An

@@ -424,11 +424,12 @@ ADDED_AFTER = '"split_url_config":null,'
 ADDED_FIELD = '"balance_within":null,"visual_config":null,"design_etag":null,'
 #: #1932's ``coverage_percentage``, 100 for these rows (the column's default),
 #: which ``ExperimentResponse`` declares after ``confidence_level``, then
-#: #2598's ``decision_criteria``, null for these rows (they have none), which
-#: it declares last.
+#: #2598's ``decision_criteria`` and #2599's ``activation_event_name``, null
+#: for these rows (they have neither), which it declares last.
 LAST_FIELD = '"confidence_level":0.95}'
 ADDED_LAST = (
-    '"confidence_level":0.95,"coverage_percentage":100,"decision_criteria":null}'
+    '"confidence_level":0.95,"coverage_percentage":100,"decision_criteria":null,'
+    '"activation_event_name":null}'
 )
 
 

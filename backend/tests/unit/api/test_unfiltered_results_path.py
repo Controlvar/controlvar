@@ -53,7 +53,9 @@ ALIAS = f"/api/v1/experiments/{_ID}/results"
 
 
 def test_the_results_response_keeps_exactly_its_fields():
+    """``activation`` came with #2599: null without an activation event."""
     assert sorted(ExperimentResultsResponse.model_fields) == [
+        "activation",
         "bayesian_results",
         "breakdown",
         "computed_at",

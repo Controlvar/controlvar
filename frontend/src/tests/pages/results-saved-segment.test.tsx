@@ -33,6 +33,11 @@ import {
   RESULTS_NOT_FOUND,
 } from '@/components/results/ResultsDashboard/ResultsDashboard';
 import { SRM_QUALIFIER } from '@/components/results/ResultsDashboard/SrmNotice';
+import {
+  ACTIVATION_NO_BREAKDOWNS,
+  ACTIVATION_NO_SEGMENTS,
+  activationTabNote,
+} from '@/components/results/ResultsDashboard/Activation';
 import { apiError, makeRouter, routedApi } from './helpers/apiMock';
 
 jest.mock('@/services/api', () => ({
@@ -737,6 +742,82 @@ it('F7: the CUPED (beta) tab of a CUPED experiment is the sixth, and says it sho
   await screen.findByTestId('cuped-results');
   // The CUPED numbers stay the whole experiment's: the segment route is not asked for them.
   expect(calls('/api/v1/results/exp-1/cuped')).toHaveLength(1);
+});
+
+// --- an experiment with an activation event (#2599) ---------------------------------------------
+
+const ACTIVATION = {
+  event_name: 'cart_view',
+  assigned_users: 30000,
+  activated_users: 20100,
+  variants: [
+    { variant_id: 'ctrl', variant_name: 'Control', is_control: true, assigned_users: 15010, activated_users: 10060 },
+    { variant_id: 'trt', variant_name: 'Treatment', is_control: false, assigned_users: 14990, activated_users: 10040 },
+  ],
+};
+
+it('activation event: the summary says who is left out, per variant, and every tab applies it or says it does not', async () => {
+  setup({
+    cuped: true,
+    results: {
+      ...UNFILTERED,
+      sequential_testing: SEQUENTIAL,
+      activation: ACTIVATION,
+      srm: { ...SRM_PASS, population: 'activated' },
+    },
+  });
+  await openPage();
+  expect(screen.getByTestId('summary-activation-counts')).toHaveTextContent(
+    'Activated users (beta): 20,100 of 30,000 assigned',
+  );
+  expect(screen.getByTestId('summary-activation')).toHaveTextContent(
+    "Counted from each user's first cart_view. 9,900 assigned users never sent it after their assignment and are " +
+      'left out of every metric. Guardrails still count every assigned user.',
+  );
+  expect(
+    within(screen.getByTestId('summary-activation-variants'))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent),
+  ).toEqual(['Control: 4,950 of 15,010 left out', 'Treatment: 4,950 of 14,990 left out']);
+  expect(screen.getByTestId('srm-check-passed')).toHaveTextContent(
+    'Sample ratio check on the assigned and the activated users: no mismatch at the p < 0.001 threshold ' +
+      '(activated users p = 0.75).',
+  );
+  // Saved segments refuse it: no picker, and the page says why.
+  expect(screen.queryByTestId('results-segment-picker')).toBeNull();
+  expect(screen.getByTestId('activation-no-segments')).toHaveTextContent(ACTIVATION_NO_SEGMENTS);
+  for (const tab of ['Trends', 'Sample Size', 'Sequential', '⚡ Live', 'CUPED (beta)']) {
+    await userEvent.click(screen.getByRole('tab', { name: tab }));
+    expect(screen.getByTestId('activation-tab-note')).toHaveTextContent(activationTabNote('cart_view'));
+  }
+  const asked = calls(/breakdown/).length;
+  await userEvent.click(screen.getByRole('tab', { name: 'Breakdowns' }));
+  expect(screen.getByTestId('activation-tab-note')).toHaveTextContent(ACTIVATION_NO_BREAKDOWNS);
+  expect(screen.queryByTestId('breakdown-selector')).toBeNull();
+  expect(calls(/breakdown/)).toHaveLength(asked);
+  const found = await axe.run(screen.getByTestId('results-dashboard'), {
+    rules: { 'color-contrast': { enabled: false } },
+  });
+  expect(found.violations).toEqual([]);
+});
+
+it.each([
+  ['activated', 'Among activated users, the traffic split does not match the allocation.', true],
+  ['assigned', 'The traffic split does not match the allocation.', false],
+])('activation event: a mismatch among the %s users names them', async (population, heading, moved) => {
+  setup({
+    results: { ...UNFILTERED, activation: ACTIVATION, srm: { ...SRM_PASS, p_value: 0.00001, warning: true, population } },
+  });
+  await openPage();
+  const notice = screen.getByTestId('srm-notice');
+  expect(within(notice).getByRole('heading')).toHaveTextContent(heading);
+  expect(/the change moved who sends cart_view/.test(notice.textContent ?? '')).toBe(moved);
+});
+
+it('without an activation event the page says nothing of one', async () => {
+  setup({ results: { ...UNFILTERED, activation: null } });
+  await openPage();
+  expect(document.body.textContent).not.toMatch(/activat/i);
 });
 
 // --- F14: accessibility ------------------------------------------------------------------------

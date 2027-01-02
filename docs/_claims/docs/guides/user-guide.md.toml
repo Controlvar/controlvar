@@ -1096,14 +1096,6 @@ by = [
 ]
 
 [[unit]]
-text = "Total Users: Participants across all variants"
-by = [
-    "journey:experiment-results#results-page",
-    "journey:experiment-results#ratio-results-page",
-    "journey:experiment-results#floor-results-page",
-]
-
-[[unit]]
 text = "Planned sample: Reached when the smallest variant has the planned sample per variant in the plan the Sample Size tab shows before you change anything, for example \"4,000 of 3,000 per variant\"; otherwise Not yet, with the progress, for example \"203 of 69,410 per variant\"."
 by = [
     "test:frontend/src/tests/components/ExperimentSummary.test.tsx",
@@ -3120,6 +3112,10 @@ text = "Give both the same conversion event as the primary metric."
 by = ["exempt:instruction"]
 
 [[unit]]
+text = "Set no activation event (beta) on either: the pair test does not apply one, and leaves the pair untested."
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_the_views_that_do_not_apply_it_refuse"]
+
+[[unit]]
 text = "The pair test needs at least 100 users in each combination, and at least 25 expected converters and 25 expected non-converters there: 500 users at a 5% conversion rate."
 by = [
     "test:backend/tests/unit/services/test_interaction_analysis.py::test_u6_ninety_nine_users_is_too_few_and_one_hundred_is_enough",
@@ -3183,3 +3179,62 @@ by = ["test:backend/tests/integration/api/test_interaction_pair_api.py::test_a_p
 [[unit]]
 text = "With one variant per combination, leave sequential testing off: with three or more variants it tests only one of them against the control."
 by = ["test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_the_response_names_the_arms_it_compares"]
+
+[[unit]]
+text = "Then Activation event (optional, beta): an event name, or empty to count every assigned user."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-activation.test.tsx::guided setup: refused at its field when a metric counts it, else reviewed and sent",
+    "test:backend/tests/integration/api/test_activation_results.py::test_the_same_rows_without_the_event_count_everybody",
+]
+
+[[unit]]
+text = "With one, the results count only the users who sent it, from their first one."
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users"]
+
+[[unit]]
+text = "Pick an event users send before they can see the change; Activation event says why."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "An event one of the metrics counts is refused at the field, and a bandit has none."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-activation.test.tsx::guided setup: refused at its field when a metric counts it, else reviewed and sent",
+    "test:frontend/src/tests/pages/experiment-new-activation.test.tsx::a bandit has none: a line says so, and one typed before is not sent",
+]
+
+[[unit]]
+text = "It is saved with the experiment and fixed once it starts; on a draft, the experiment's page changes or removes it."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-activation.test.tsx::guided setup: refused at its field when a metric counts it, else reviewed and sent",
+    "test:frontend/src/tests/components/ExperimentActivationSection.test.tsx::saves %s",
+    "test:frontend/src/tests/components/ExperimentActivationSection.test.tsx::is read-only %s",
+    "test:backend/tests/integration/api/test_activation_writes.py::test_it_is_fixed_once_the_experiment_leaves_draft",
+]
+
+[[unit]]
+text = "Total Users: Participants across all variants; with an activation event, the activated users"
+by = [
+    "journey:experiment-results#results-page",
+    "journey:experiment-results#ratio-results-page",
+    "journey:experiment-results#floor-results-page",
+    "test:backend/tests/integration/api/test_activation_results.py::test_every_view_counts_the_activated_users",
+]
+
+[[unit]]
+text = "Activated users (beta), for an experiment with an activation event: how many of the assigned users sent it, the event, and how many users of each variant are left out of every metric"
+by = ["test:frontend/src/tests/pages/results-saved-segment.test.tsx::activation event: the summary says who is left out, per variant, and every tab applies it or says it does not"]
+
+[[unit]]
+text = "With an activation event, the check runs on the assigned users and on the activated users, and the notice is about the assigned users when their split is off, else about the activated ones."
+by = [
+    "test:backend/tests/integration/api/test_activation_results.py::test_either_failing_check_is_inconclusive_everywhere",
+    "test:frontend/src/tests/pages/results-saved-segment.test.tsx::activation event: a mismatch among the %s users names them",
+]
+
+[[unit]]
+text = "A mismatch among activated users only can also mean the change moved who sends the activation event."
+by = ["test:frontend/src/tests/pages/results-saved-segment.test.tsx::activation event: a mismatch among the %s users names them"]
+
+[[unit]]
+text = "The Breakdowns tab and the saved-segment picker are then replaced by a line that says they are not computed for such an experiment, and every other tab says it counts activated users."
+by = ["test:frontend/src/tests/pages/results-saved-segment.test.tsx::activation event: the summary says who is left out, per variant, and every tab applies it or says it does not"]

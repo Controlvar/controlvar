@@ -121,6 +121,15 @@ WINDOW_NOT_COMPUTED_SENTENCE = (
     "experiment is paused, or archived without an end date: when counting "
     "stopped is not recorded."
 )
+#: The ``unavailable_reason`` of a view that does not apply an experiment's
+#: activation event (``event_matching.refuse_activation``): it would count
+#: every assigned user beside results that count the activated ones.
+ACTIVATION_NOT_APPLIED = "activation_event_not_applied"
+ACTIVATION_NOT_APPLIED_SENTENCE = (
+    "This experiment has an activation event, and this view does not apply it: "
+    "it would count every assigned user, where the results count the users who "
+    "sent the event."
+)
 
 
 def _kind_of_name() -> Dict[str, str]:
@@ -145,7 +154,9 @@ class MetricKindRefused(Exception):
     ``kind`` is the metric's kind, or ``None`` for a type this version does
     not know (whose name is not repeated: it is stored text). The reason is
     ``KIND_NOT_ANALYSED`` unless another is given: ``DEFINITION_LOST``
-    (``lost``) or ``WINDOW_NOT_COMPUTED`` (``window_not_computed``).
+    (``lost``), ``WINDOW_NOT_COMPUTED`` (``window_not_computed``) or
+    ``ACTIVATION_NOT_APPLIED`` (``activation_not_applied``), which is about
+    the experiment rather than the metric.
     """
 
     def __init__(
@@ -176,6 +187,12 @@ class MetricKindRefused(Exception):
         """The refusal of a lookback or a retention window with no end to
         place it at (``event_matching.metric_events``)."""
         return cls(kind, WINDOW_NOT_COMPUTED, WINDOW_NOT_COMPUTED_SENTENCE)
+
+    @classmethod
+    def activation_not_applied(cls) -> "MetricKindRefused":
+        """The refusal of a view that does not apply the experiment's
+        activation event (``event_matching.refuse_activation``)."""
+        return cls(None, ACTIVATION_NOT_APPLIED, ACTIVATION_NOT_APPLIED_SENTENCE)
 
 
 async def metric_kind_refused_handler(

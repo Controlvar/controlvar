@@ -95,8 +95,9 @@ from backend.app.services.event_matching import (
     WINDOW_EVENT_BATCH,
     CovariateHistory,
     MetricEvents,
-    _assignment_starts,
     _event_instant,
+    _user_starts,
+    activated_starts,
     metric_event_filter,
     metric_events,
     window_rule,
@@ -553,9 +554,12 @@ def prepare_mean_arms(
     *,
     members: Optional[Mapping[str, Set[str]]] = None,
     at: Optional[datetime] = None,
+    all_assigned: bool = False,
 ) -> PreparedMeanArms:
     """Read each arm's per-user values of a mean metric. ``at`` is the
     instant a lookback is placed against (``metric_events``; now when None).
+    ``all_assigned`` reads every assigned user's whatever the experiment's
+    activation event, as its guardrails do.
 
     Args:
         reader: the service whose ``event_counts`` and ``value_totals`` read
@@ -593,7 +597,7 @@ def prepare_mean_arms(
             "the batched export's rows carry no user ids, so they cannot be "
             "read for a segment's members"
         )
-    events = metric_events(metric, at)
+    events = metric_events(metric, at, all_assigned=all_assigned)
     arms: List[PerUserTotals] = []
     for row in rows:
         if members is None:
@@ -985,7 +989,12 @@ def prepare_daily_mean_arms(
     first = date.fromisoformat(days[0])
     count = len(days)
     events = metric_events(metric)
-    assigned = _daily_assignments(reader.db, experiment.id, first, count)
+    activation = events.activation if events is not None else None
+    assigned = (
+        _daily_assignments(reader.db, experiment.id, first, count)
+        if activation is None
+        else _daily_activated(reader.db, experiment.id, activation, first, count)
+    )
     read = [
         (
             variant,
@@ -1101,6 +1110,18 @@ def _day_index(moment: Optional[Any], first: date, count: int) -> int:
     return min(max((day - first).days, 0), count - 1)
 
 
+def _daily_activated(
+    db: Session, experiment_id: Any, activation: str, first: date, count: int
+) -> Dict[str, List[int]]:
+    """``_daily_assignments`` of an experiment with an activation event: its
+    activated users, on the days they activated (``activated_starts``)."""
+    out: Dict[str, List[int]] = {}
+    for _, variant, start in activated_starts(db, experiment_id, activation).values():
+        days = out.setdefault(variant, [0] * count)
+        days[_day_index(start, first, count)] += 1
+    return out
+
+
 def _daily_assignments(
     db: Session, experiment_id: Any, first: date, count: int
 ) -> Dict[str, List[int]]:
@@ -1147,7 +1168,7 @@ def _daily_values(
         str(user_id)
         for (user_id,) in db.query(Event.user_id).filter(*criteria).distinct()
     ]
-    starts = _assignment_starts(db, experiment_id, senders)
+    starts = _user_starts(db, experiment_id, events, senders)
     del senders
     rule = window_rule(events) if windowed(events) else None
     counts_events = metric_type_name(metric) in EVENT_COUNT_METRIC_TYPES

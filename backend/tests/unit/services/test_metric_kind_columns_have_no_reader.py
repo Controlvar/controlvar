@@ -5,10 +5,10 @@
 ``activation_event_name`` to ``experiments``; ``Metric``, ``LibraryMetric``
 and ``Experiment`` declare them.
 
-**The activation event has no reader yet.** Besides the two model files and
-the revision, no file of the core application, its Lambda functions, its
-scripts or, in a full tree, the modules' application names it, with one
-allowance: the assignment and tracking paths leave it out of every experiment
+**The activation event is read in one place**
+(``event_matching.activation_event``): the files that name it are in
+``ACTIVATION_READERS``, each with its reason, and every analysis asks that
+function. The assignment and tracking paths leave it out of every experiment
 row they load (``assignment_service.WITHOUT_DECISION_COLUMNS``, and the same
 options in ``mutual_exclusion_service``), so those two files may name it only
 inside ``defer(Experiment.activation_event_name, raiseload=True)``. A read of
@@ -96,8 +96,23 @@ ALLOWED = {
     "backend/app/db/migrations/versions/"
     "t2599_metric_kinds_delay_lookback_and_activation_event.py",
 }
+#: The files besides ``ALLOWED`` that name the activation event, and why. No
+#: file of the warehouse analysis is one: it does not apply the event.
+ACTIVATION_READERS = {
+    "backend/app/services/event_matching.py": (
+        "activation_event, the one place an analysis reads it"
+    ),
+    "backend/app/schemas/experiment.py": "the request's and the response's field",
+    "backend/app/api/v1/endpoints/experiments.py": (
+        "fixed after draft, its refusals, and the cleared cached results"
+    ),
+    "backend/app/services/experiment_service.py": (
+        "the fields a clone copies, and the response's"
+    ),
+    "backend/app/services/audit_service.py": "recorded as a value",
+}
 #: The files besides ``ALLOWED`` that name one of the four metric columns,
-#: and why. None of them names the activation event.
+#: and why.
 READERS = {
     "backend/app/services/metric_definition.py": (
         "the one place that reads and writes them"
@@ -238,20 +253,22 @@ def naming_the_columns(roots=None) -> set[str]:
 
 def test_the_columns_are_named_only_by_the_models_the_revision_and_the_readers():
     """Every file that names one of the five is a declaration (``ALLOWED``)
-    or a classified reader of the four metric columns (``READERS``); a new
-    one fails until it is classified."""
-    assert naming_the_columns() == ALLOWED | set(READERS)
+    or a classified reader of the four metric columns (``READERS``) or of the
+    activation event (``ACTIVATION_READERS``); a new one fails until it is
+    classified."""
+    assert naming_the_columns() == ALLOWED | set(READERS) | set(ACTIVATION_READERS)
 
 
-def test_nothing_but_the_models_and_the_revision_names_the_activation_event():
-    """The activation event is P4's: nothing reads or writes it yet, the
-    readers of the metric columns included."""
+def test_the_activation_event_is_named_only_by_its_readers():
+    """A view that read the column itself, rather than ask
+    ``event_matching``, could count another population: it fails here."""
     named = {
         name
         for name in scanned_files()
         if _names_the_activation_event(name, _text(name))
     }
-    assert named == ALLOWED - {"backend/app/models/library_metric.py"}
+    declared = ALLOWED - {"backend/app/models/library_metric.py"}
+    assert named == declared | set(ACTIVATION_READERS)
 
 
 def test_the_hot_path_files_defer_the_activation_event_and_name_it_nowhere_else():
@@ -432,9 +449,22 @@ WINDOW_FIELDS_OF = {
 DEFINITION_SCHEMAS = ("RatioDefinition", "FunnelDefinition")
 
 
+#: The schemas with an experiment's activation event.
+ACTIVATION_FIELDS_OF = {
+    f"backend.app.schemas.experiment.{name}"
+    for name in (
+        "ExperimentCreate",
+        "ExperimentUpdate",
+        "ExperimentResponse",
+        "ExperimentDetailResponse",
+    )
+}
+
+
 def test_the_request_and_response_fields_are_exactly_these():
-    """No schema carries a metric's kind or the activation event (the kind
-    is a public metric_type); a ``definition`` is a ratio's public
+    """No schema carries a metric's kind (it is a public metric_type); the
+    activation event is a field of exactly the experiment's create, update and
+    two answers (``ACTIVATION_FIELDS_OF``); a ``definition`` is a ratio's public
     numerator and denominator or a funnel's steps (``DEFINITION_SCHEMAS``),
     never the stored column, which for a single-event metric is answered as event_name; the
     windows are fields of exactly the schemas in ``WINDOW_FIELDS_OF``."""
@@ -453,6 +483,9 @@ def test_the_request_and_response_fields_are_exactly_these():
         name: {field for field in model.model_fields if field in COLUMNS}
         for name, model in models.items()
     }
+    activation = {n for n, f in carrying.items() if "activation_event_name" in f}
+    assert activation == ACTIVATION_FIELDS_OF
+    carrying = {n: f - {"activation_event_name"} for n, f in carrying.items()}
     carrying = {name: fields for name, fields in carrying.items() if fields}
     assert carrying == WINDOW_FIELDS_OF
     for name, fields in carrying.items():

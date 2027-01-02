@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExperimentResultsResponse, MetricResult } from '@/types/results';
 import { analysedAsMean, isKnownAnalysis } from '@/components/results/shared/resultFormat';
+import { CountedUsers, useCountedUsers } from '@/components/results/shared/countedUsers';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { windowText } from '@/utils/conversionWindow';
 
@@ -23,6 +24,7 @@ import { windowText } from '@/utils/conversionWindow';
 /** Paused, or archived with no end: what is said instead of a count. */
 export const WINDOW_STOPPED_SENTENCE =
   'Events sent while the experiment is paused or archived are not counted, so users assigned shortly before it stopped have less than the full window.';
+const WINDOW_STOPPED_ACTIVATED = WINDOW_STOPPED_SENTENCE.replace('users assigned', 'users who activated');
 
 /** The completed and archived line's last sentence: a pause is not stored, so it cannot be counted. */
 export const WINDOW_PAUSE_SENTENCE =
@@ -72,14 +74,20 @@ function readAtEnd(results: Timing): boolean {
 }
 
 /** The line for one metric, or null when there is nothing to say. */
-export function windowNotice(results: Timing, metric: MetricResult): string | null {
+export function windowNotice(
+  results: Timing,
+  metric: MetricResult,
+  users: CountedUsers = 'assigned',
+): string | null {
   const hours = metric.conversion_window_hours;
   if (typeof hours !== 'number') return null;
   if (metric.variants.length === 0 || metric.variants.some((v) => !('open_window_users' in v))) return null;
   const name = metric.metric_name;
   const status = (results.status ?? '').toLowerCase();
   const atEnd = readAtEnd(results);
-  if (!atEnd && (status === 'paused' || status === 'archived')) return `${name}: ${WINDOW_STOPPED_SENTENCE}`;
+  if (!atEnd && (status === 'paused' || status === 'archived')) {
+    return `${name}: ${users === 'activated' ? WINDOW_STOPPED_ACTIVATED : WINDOW_STOPPED_SENTENCE}`;
+  }
   if (!atEnd && status !== 'active' && status !== 'draft') return null;
 
   const counts = metric.variants.map((v) => v.open_window_users);
@@ -87,13 +95,13 @@ export function windowNotice(results: Timing, metric: MetricResult): string | nu
   const open = (counts as number[]).reduce((sum, c) => sum + c, 0);
   const total = metric.variants.reduce((sum, v) => sum + v.sample_size, 0);
   if (total === 0) return null;
-  const users = `${count(open)} of ${count(total)} ${total === 1 ? 'user' : 'users'} (${share(open, total)})`;
+  const stillOpen = `${count(open)} of ${count(total)} ${total === 1 ? 'user' : 'users'} (${share(open, total)})`;
   const span = windowText(hours);
 
   if (atEnd) {
     // Shown at 0 too: a pause longer than the window gives 0, and the last sentence still applies.
     return (
-      `${name}: ${users} had less than ${span} before the experiment ended. ` +
+      `${name}: ${stillOpen} had less than ${span} before the experiment ended. ` +
       'Events received after it ended are not counted, so this does not change. ' +
       WINDOW_PAUSE_SENTENCE
     );
@@ -114,7 +122,7 @@ export function windowNotice(results: Timing, metric: MetricResult): string | nu
     .map((v) => `${v.variant_name} ${share(v.open_window_users as number, v.sample_size)}`)
     .join(', ');
   return (
-    `${name}: ${users} ${open === 1 ? 'was' : 'were'} still inside their ${span} ` +
+    `${name}: ${stillOpen} ${open === 1 ? 'was' : 'were'} still inside their ${span} ` +
     `when these results were computed (${computed}). ` +
     `They are in the sample size, and ${counted}. ` +
     'The numbers and the comparison can change, in either direction. ' +
@@ -123,8 +131,11 @@ export function windowNotice(results: Timing, metric: MetricResult): string | nu
 }
 
 /** Every metric's line, in the results' order. */
-export function windowNotices(results: Timing & Pick<ExperimentResultsResponse, 'metrics'>): string[] {
-  return results.metrics.map((m) => windowNotice(results, m)).filter((line): line is string => line !== null);
+export function windowNotices(
+  results: Timing & Pick<ExperimentResultsResponse, 'metrics'>,
+  users: CountedUsers = 'assigned',
+): string[] {
+  return results.metrics.map((m) => windowNotice(results, m, users)).filter((line): line is string => line !== null);
 }
 
 export function ConversionWindowNotices({
@@ -132,7 +143,7 @@ export function ConversionWindowNotices({
 }: {
   results: Timing & Pick<ExperimentResultsResponse, 'metrics'>;
 }) {
-  const lines = windowNotices(results);
+  const lines = windowNotices(results, useCountedUsers());
   if (lines.length === 0) return null;
   return (
     <div className="space-y-1" data-testid="window-notices">

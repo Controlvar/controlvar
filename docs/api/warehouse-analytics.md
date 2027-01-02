@@ -112,6 +112,11 @@ assigned in, so an event earlier in that second counts there and not in the
 warehouse, and it counts an event only for the variant it was received in,
 which a warehouse table does not record.
 
+A run does not apply an experiment's
+[activation event](endpoints.md#an-activation-event-beta) (beta): it counts
+every unit in the assignment source, where `/results` counts the users who sent
+the event. The dashboard's **Warehouse analysis** section says so.
+
 With a window, users assigned within the window before the experiment stops
 never get a full window, and this cannot change after it ends. The number is
 not the N-day conversion rate: a change that makes people convert later can

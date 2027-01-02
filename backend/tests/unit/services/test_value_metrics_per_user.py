@@ -592,6 +592,9 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.30.0 (#2599): funnel metrics; a metric that is not a funnel is analysed
     # as before, and no entry here moves, so 1.29.0's entries.
     "1.30.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.31.0 (#2599): the activation event; an experiment without one is
+    # analysed as before, and no entry here moves, so 1.30.0's entries.
+    "1.31.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

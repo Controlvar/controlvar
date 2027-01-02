@@ -200,8 +200,10 @@
           "observed": {
             "a3842b74-d02b-531d-b130-5ec2f7158ec1": 2027,
             "9708d45f-1c12-5cb7-972a-67195a03b3dc": 1973
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -403,8 +405,10 @@
           "observed": {
             "5a95fc76-435f-5e4a-ae75-2dce8d8ccabb": 10000,
             "c69d614d-d548-59d2-857d-1e369cba3d19": 10000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -609,8 +613,10 @@
           "observed": {
             "e0704cbd-1539-5b27-8c12-acaab87b008c": 10000,
             "d69d40d3-b058-51b0-83e7-9ac1e7d0d6cc": 10000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -815,8 +821,10 @@
           "observed": {
             "9241d76b-dd69-5363-b97f-a4b242392e68": 10000,
             "093340e6-bd7f-5b60-8470-262bcbdb63ad": 10000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -1021,8 +1029,10 @@
           "observed": {
             "cf6538c1-d9cc-5b58-b6e6-8d61c416e9c3": 10000,
             "02906d53-3c8d-5b85-a8fe-74276e1a716f": 10000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -1227,8 +1237,10 @@
           "observed": {
             "a70e631c-3246-50cd-9087-c87b6d0916f0": 10000,
             "22a23220-d455-51bb-abea-1a66befe6f58": 8500
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -1448,8 +1460,10 @@
           "observed": {
             "c95349b0-0a9f-5da1-99b1-fbf3eecff2fc": 10000,
             "9c572765-0fe3-5773-a58c-9ffd2c80aab7": 10000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -1669,8 +1683,10 @@
           "observed": {
             "dcb023c7-4e69-595a-a5e5-d64921446ab8": 10000,
             "59f4aeda-df02-5b9d-a960-d9f4c9712976": 10000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -1872,8 +1888,10 @@
           "observed": {
             "47394173-eb3b-54f2-bfc3-bc322158e279": 10000,
             "bd786805-cf24-5208-ba10-44824fb7a9e1": 10000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -2008,8 +2026,10 @@
           "observed": {
             "77acf5c3-2b53-5810-aac4-45f3c345e558": 10000,
             "72f2dbc8-60fe-5da4-9e3c-203314036065": 10000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     },
@@ -2255,8 +2275,10 @@
           "observed": {
             "42d53762-90da-5edf-af73-d9fe2377c8bd": 120,
             "71ace10a-1076-54f8-a765-d1bb1a2f9a83": 120
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": [
         "v2"
@@ -2519,8 +2541,10 @@
           "observed": {
             "f3ab5a58-d819-510a-8bef-819ffc5e7a7d": 120,
             "9804e065-dfe7-511d-9fc2-74baaa587638": 120
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": [
         "v2"
@@ -2701,7 +2725,8 @@
         "sequential_testing": null,
         "breakdown": null,
         "bayesian_results": null,
-        "srm": null
+        "srm": null,
+        "activation": null
       },
       "zero_arms": [
         "treatment"
@@ -2960,8 +2985,10 @@
             "c14b636f-6647-551f-a7cc-4c1692cb69f2": 4000,
             "6e898b57-5feb-5467-9afb-22acd7bac2d0": 4000,
             "61163377-9b46-5640-84e2-3a2233f83bd3": 4000
-          }
-        }
+          },
+          "population": null
+        },
+        "activation": null
       },
       "zero_arms": []
     }

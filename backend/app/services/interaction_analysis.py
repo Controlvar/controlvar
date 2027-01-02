@@ -46,7 +46,7 @@ MIN_USERS_PER_CELL = 100
 MIN_EXPECTED_PER_CELL = 25
 
 #: Every ``unavailable_reason`` of the pair analysis, in the order they are
-#: checked: the first that applies wins.  The first six apply to a whole
+#: checked: the first that applies wins.  The first seven apply to a whole
 #: experiment, the last two to one treatment.
 MUTUAL_EXCLUSION_GROUP = "mutual_exclusion_group"
 NO_SHARED_USERS = "no_shared_users"
@@ -56,6 +56,9 @@ NOT_A_PROPORTION_METRIC = "not_a_proportion_metric"
 #: experiment is paused, or archived without an end date (#2599). The same
 #: code the results answer (``metric_kinds.WINDOW_NOT_COMPUTED``).
 METRIC_WINDOW_NOT_COMPUTED = "metric_window_not_computed"
+#: The experiment has an activation event, which the pair analysis does not
+#: apply (#2599, ``metric_kinds.ACTIVATION_NOT_APPLIED``).
+ACTIVATION_EVENT_NOT_APPLIED = "activation_event_not_applied"
 NO_CONTROL_VARIANT = "no_control_variant"
 TOO_FEW_SHARED_USERS = "too_few_shared_users"
 TOO_FEW_CONVERSIONS = "too_few_conversions"
@@ -66,6 +69,7 @@ UNAVAILABLE_REASONS = (
     NO_METRIC,
     NOT_A_PROPORTION_METRIC,
     METRIC_WINDOW_NOT_COMPUTED,
+    ACTIVATION_EVENT_NOT_APPLIED,
     NO_CONTROL_VARIANT,
     TOO_FEW_SHARED_USERS,
     TOO_FEW_CONVERSIONS,

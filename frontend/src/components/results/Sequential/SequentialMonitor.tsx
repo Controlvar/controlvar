@@ -1,4 +1,5 @@
 import React from 'react';
+import { useCountedUsers } from '@/components/results/shared/countedUsers';
 import { SequentialTestingResponse } from '@/types/sequential';
 import { EarlyStoppingBanner, sequentialArms } from './EarlyStoppingBanner';
 import { EvidenceRatioChart } from './EvidenceRatioChart';
@@ -48,6 +49,7 @@ export function SequentialMonitor({
   variantCount,
   decisionAlsoNeeds,
 }: SequentialMonitorProps) {
+  const users = useCountedUsers();
   // An analysis this dashboard does not know (a ratio, #2599): one read-only
   // line, never its sequence and stopping banner in a share's units.
   if (!isKnownAnalysis(data)) {
@@ -98,7 +100,7 @@ export function SequentialMonitor({
         <p className="text-sm text-slate-600" data-testid="sequential-analysis-line">
           Difference in {meanName},{' '}
           {arms ? `${arms.treatment} minus ${arms.control}` : 'treatment minus control'}, over
-          every assigned user (0 for a user with none).
+          every {users} user (0 for a user with none).
         </p>
       )}
 

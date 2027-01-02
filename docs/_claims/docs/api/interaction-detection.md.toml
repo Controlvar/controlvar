@@ -569,3 +569,7 @@ by = [
     "test:backend/tests/unit/api/test_interaction_endpoints.py::TestScanEndpoint::test_scan_viewer_gets_403",
     "test:backend/tests/unit/api/test_interaction_endpoints.py::TestAnalyzePairEndpoint::test_viewer_gets_403_naming_the_roles",
 ]
+
+[[unit]]
+text = "activation_event_not_applied | the experiment | It has an activation event (beta), which this test does not apply."
+by = ["test:backend/tests/integration/api/test_activation_results.py::test_the_views_that_do_not_apply_it_refuse"]

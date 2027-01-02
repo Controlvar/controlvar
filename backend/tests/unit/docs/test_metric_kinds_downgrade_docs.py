@@ -151,8 +151,8 @@ def test_the_documented_wait_is_the_lock_maps_one_and_a_quarter_seconds():
         "empty on every row, and every experiment and metric is answered as "
         "before.",
         "From 0.54.0 the API writes the metric columns (a metric's delay, "
-        "lookback and retention, and a ratio's or a funnel's definition); "
-        "nothing writes `activation_event_name` yet.",
+        "lookback and retention, and a ratio's or a funnel's definition), and "
+        "an experiment's `activation_event_name`.",
         "The previous release, 0.52.0, runs against this schema unchanged",
         "This upgrade waits for three locks, each with its own bound: at most 0.5 s "
         "for `experiments`, then at most 0.5 s for `metrics`, then at most 0.25 s "

@@ -44,6 +44,13 @@ import { SequentialTestingResponse } from '@/types/sequential';
 import { ExperimentSummary } from './ExperimentSummary';
 import { decisionAlsoNeeds } from './DecisionCard';
 import { SrmNotice } from './SrmNotice';
+import {
+  ACTIVATION_NO_BREAKDOWNS,
+  ACTIVATION_NO_SEGMENTS,
+  ActivationSrmNotice,
+  activationTabNote,
+} from './Activation';
+import { CountedUsersContext } from '@/components/results/shared/countedUsers';
 import { ConversionWindowNotices } from './ConversionWindowNotice';
 import { ResultsRefresh } from './ResultsRefresh';
 import { RecordDecisionPanel } from './RecordDecisionPanel';
@@ -707,9 +714,11 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
   const balanced = balanceWithin !== null;
   useEffect(() => {
     if (activeTab !== 'breakdowns' || !balanced || breakdownChosen.current) return;
+    // Refused with an activation event (#2599): the tab says so instead.
+    if (results?.activation) return;
     breakdownChosen.current = true;
     setSelectedBreakdown(BALANCED_BREAKDOWN);
-  }, [activeTab, balanced]);
+  }, [activeTab, balanced, results?.activation]);
 
   const chooseBreakdown = useCallback((dim: string | null) => {
     breakdownChosen.current = true;
@@ -914,27 +923,40 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
     segmentLoading ? 'loading' : segmentShown ? 'ready' : 'other',
     segmentShown?.summary.total_users,
   );
-  // The "all users" note at the top of every tab but the Overview.
-  const allUsersNote = chosenName ? (
+  // The note at the top of every tab but the Overview: whom it counts, for an
+  // experiment with an activation event (#2599), which has no segment results;
+  // or "all users" under a saved segment.
+  const activation = results.activation ?? null;
+  const allUsersNote = activation ? (
+    <p className="mb-4 text-sm text-slate-700 break-words" data-testid="activation-tab-note">
+      {activeTab === 'breakdowns' ? ACTIVATION_NO_BREAKDOWNS : activationTabNote(activation.event_name)}
+    </p>
+  ) : chosenName ? (
     <p className="mb-4 text-sm text-slate-700" data-testid="segment-tab-note">
       {tabNote(chosenName)}
     </p>
   ) : null;
 
-  return (
+  const page = (
     <div className="space-y-6" data-testid="results-dashboard">
       <ResultsRefresh computedAt={results.computed_at} onRefresh={refresh} />
 
       <div className="space-y-2">
-        <ResultsSegmentPicker
-          value={segmentId}
-          onChange={chooseSegment}
-          state={segmentList.state}
-          segments={segmentList.segments}
-          onRetry={segmentList.retry}
-          canCreate={canCreateSegment}
-          onEngage={() => setSegmentListWanted(true)}
-        />
+        {activation ? (
+          <p className="text-sm text-slate-700" data-testid="activation-no-segments">
+            {ACTIVATION_NO_SEGMENTS}
+          </p>
+        ) : (
+          <ResultsSegmentPicker
+            value={segmentId}
+            onChange={chooseSegment}
+            state={segmentList.state}
+            segments={segmentList.segments}
+            onRetry={segmentList.retry}
+            canCreate={canCreateSegment}
+            onEngage={() => setSegmentListWanted(true)}
+          />
+        )}
         <p role="status" aria-live="polite" className="sr-only" data-testid="segment-status">
           {statusText}
         </p>
@@ -954,7 +976,11 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
             plannedSample={plannedSample}
             zeroArms={zeroArms}
           />
-          <SrmNotice srm={results.srm} metrics={results.metrics} />
+          {activation ? (
+            <ActivationSrmNotice srm={results.srm} metrics={results.metrics} activation={activation} />
+          ) : (
+            <SrmNotice srm={results.srm} metrics={results.metrics} />
+          )}
           <ConversionWindowNotices results={results} />
           <RecordDecisionPanel experimentId={experimentId} results={results} />
         </>
@@ -1241,84 +1267,90 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
         {activeTab === 'breakdowns' && (
           <section aria-label="Segment breakdowns">
             {allUsersNote}
-            <div className="space-y-6">
-              <div>
-                <h3 className="text-base font-semibold text-slate-800 mb-4">
-                  Segment Breakdowns
-                </h3>
-                <BreakdownSelector
-                  value={selectedBreakdown}
-                  onChange={chooseBreakdown}
-                  balancedLabel={balanceWithin ? balancedOptionLabel(balanceWithin) : undefined}
-                  options={visual ? WEBSITE_BREAKDOWN_OPTIONS : undefined}
-                />
-              </div>
-
-              {breakdownLoading && (
-                <div className="animate-pulse space-y-2">
-                  <div className="h-8 bg-slate-200 rounded w-full" />
-                  <div className="h-48 bg-slate-200 rounded w-full" />
+            {!activation && (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-base font-semibold text-slate-800 mb-4">
+                    Segment Breakdowns
+                  </h3>
+                  <BreakdownSelector
+                    value={selectedBreakdown}
+                    onChange={chooseBreakdown}
+                    balancedLabel={balanceWithin ? balancedOptionLabel(balanceWithin) : undefined}
+                    options={visual ? WEBSITE_BREAKDOWN_OPTIONS : undefined}
+                  />
                 </div>
-              )}
 
-              {!breakdownLoading && !showsBalanced && breakdown && !visual && (
-                <SegmentComparisonTable breakdown={breakdown} metrics={results.metrics} />
-              )}
-
-              {!breakdownLoading && !showsBalanced && breakdown && visual && (
-                <WebsiteBreakdownTable
-                  key={breakdown.dimension}
-                  breakdown={breakdown}
-                  metrics={results.metrics}
-                />
-              )}
-
-              {!breakdownLoading && showsBalanced && balancedGroups && balanceWithin && (
-                <BalancedGroupsView
-                  setting={balanceWithin}
-                  data={balancedGroups}
-                  metrics={results.metrics}
-                />
-              )}
-
-              {!breakdownLoading && breakdownFailed && selectedBreakdown && (
-                <div className="space-y-3" data-testid="breakdown-failed">
-                  <div
-                    role="alert"
-                    className="rounded-lg border border-red-200 bg-red-50 px-4 py-3"
-                  >
-                    <p className="text-sm text-red-700">{BREAKDOWN_FAILED}</p>
+                {breakdownLoading && (
+                  <div className="animate-pulse space-y-2">
+                    <div className="h-8 bg-slate-200 rounded w-full" />
+                    <div className="h-48 bg-slate-200 rounded w-full" />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // The button unmounts while the request runs; hand focus
-                      // to the select (which keeps it) so it never drops to the page.
-                      document.getElementById('breakdown-selector')?.focus();
-                      void fetchBreakdown(selectedBreakdown);
-                    }}
-                    className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  >
-                    Try again
-                  </button>
-                </div>
-              )}
+                )}
 
-              {!breakdownLoading && !breakdownFailed && !shownBreakdown && selectedBreakdown && (
-                <p className="text-sm text-slate-500">
-                  No breakdown data available for the selected dimension.
-                </p>
-              )}
+                {!breakdownLoading && !showsBalanced && breakdown && !visual && (
+                  <SegmentComparisonTable breakdown={breakdown} metrics={results.metrics} />
+                )}
 
-              {!selectedBreakdown && (
-                <p className="text-sm text-slate-500">
-                  Select a dimension above to view segment-level results.
-                </p>
-              )}
-            </div>
+                {!breakdownLoading && !showsBalanced && breakdown && visual && (
+                  <WebsiteBreakdownTable
+                    key={breakdown.dimension}
+                    breakdown={breakdown}
+                    metrics={results.metrics}
+                  />
+                )}
+
+                {!breakdownLoading && showsBalanced && balancedGroups && balanceWithin && (
+                  <BalancedGroupsView
+                    setting={balanceWithin}
+                    data={balancedGroups}
+                    metrics={results.metrics}
+                  />
+                )}
+
+                {!breakdownLoading && breakdownFailed && selectedBreakdown && (
+                  <div className="space-y-3" data-testid="breakdown-failed">
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-red-200 bg-red-50 px-4 py-3"
+                    >
+                      <p className="text-sm text-red-700">{BREAKDOWN_FAILED}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // The button unmounts while the request runs; hand focus
+                        // to the select (which keeps it) so it never drops to the page.
+                        document.getElementById('breakdown-selector')?.focus();
+                        void fetchBreakdown(selectedBreakdown);
+                      }}
+                      className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {!breakdownLoading && !breakdownFailed && !shownBreakdown && selectedBreakdown && (
+                  <p className="text-sm text-slate-500">
+                    No breakdown data available for the selected dimension.
+                  </p>
+                )}
+
+                {!selectedBreakdown && (
+                  <p className="text-sm text-slate-500">
+                    Select a dimension above to view segment-level results.
+                  </p>
+                )}
+              </div>
+            )}
           </section>
         )}
       </div>
     </div>
+  );
+
+  return (
+    <CountedUsersContext.Provider value={activation ? 'activated' : 'assigned'}>{page}</CountedUsersContext.Provider>
   );
 }

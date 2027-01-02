@@ -48,8 +48,9 @@ const SRM_KEYS: Every<SrmResult> = {
   warning: true,
   expected: true,
   observed: true,
+  population: true,
 };
-const SRM_NULLABLE: Nullable<SrmResult> = {};
+const SRM_NULLABLE: Nullable<SrmResult> = { population: true };
 
 const BAYESIAN_KEYS: Every<BayesianResultsResponse> = {
   is_enabled: true,

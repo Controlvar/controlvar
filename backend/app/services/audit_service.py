@@ -91,6 +91,9 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         # left out holds its default). By name only, a create entry would not
         # hold it at all.
         "decision_criteria",
+        # #2599 (beta): the event that decides which users the results count, a
+        # name of at most 100 characters as a metric's event is.
+        "activation_event_name",
     ),
     EntityType.USER: ("username", "role", "is_active", "is_superuser"),
     EntityType.API_KEY: ("name", "scopes", "expires_at", "user_id", "environment"),
