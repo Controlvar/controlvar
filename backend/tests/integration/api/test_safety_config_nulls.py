@@ -273,7 +273,8 @@ def test_the_safety_monitor_checks_a_flag_whose_stored_metrics_are_null(
 ):
     """Checked, not skipped: the monitor used to fail reading the config and
     move on to the next flag. The checks it runs are recorded rather than read
-    from its log, because other tests reconfigure logging."""
+    from its log, because other tests reconfigure logging. A flag with no
+    threshold is counted without this check (#2795), so that is turned off."""
     flag = _flag(db_session)
     _store_null_metrics(db_session, flag)
 
@@ -289,6 +290,7 @@ def test_the_safety_monitor_checks_a_flag_whose_stored_metrics_are_null(
         patch("backend.app.core.safety_scheduler.SessionLocal", session_factory),
         patch.object(scheduler, "_notification_service", MagicMock()),
         patch.object(SafetyService, "check_feature_flag_safety", recording_check),
+        patch.object(SafetyService, "flags_with_nothing_to_check", return_value=set()),
     ):
         asyncio.run(scheduler.check_feature_flags_safety())
 

@@ -120,7 +120,7 @@ class SafetyScheduler:
         """
         Run :meth:`check_feature_flags_safety` in a worker thread (#1690).
 
-        The check is synchronous SQLAlchemy, a few queries per ACTIVE flag,
+        The check is synchronous SQLAlchemy, a few queries per flag it checks,
         behind ``async def``s that never suspend. On the event loop it stopped
         the API answering anything for its whole run, every 5 minutes
         (measured locally: 0.3-0.6 s at 100 ACTIVE flags, about 3 s at
@@ -155,7 +155,9 @@ class SafetyScheduler:
         1. Every ACTIVE feature flag, whatever its global rollout percentage:
            a flag at 0% whose targeting rules serve users is checked too (#629)
         2. For each flag, check if safety monitoring is enabled
-        3. If enabled, check safety metrics
+        3. If enabled, check safety metrics. A flag with no threshold to
+           compare (``SafetyService.flags_with_nothing_to_check``) is always
+           healthy: it is counted as checked, without queries of its own
         4. If auto-rollback is enabled and safety check fails, trigger rollback
            -- unless ``rollback_change`` says the rollback would change nothing
 
@@ -186,8 +188,28 @@ class SafetyScheduler:
 
             safety_service = SafetyService(db)
 
-            # Check each feature flag for safety issues
-            for feature_flag in active_flags:
+            # Count the flags with nothing to check; every other flag is
+            # checked below, with its own reads of the settings and its config.
+            nothing_to_check = safety_service.flags_with_nothing_to_check()
+            to_check = [f for f in active_flags if f.id not in nothing_to_check]
+            skipped_count = len(active_flags) - len(to_check)
+            if skipped_count:
+                try:
+                    # The read each of their checks ended with: it creates the
+                    # default settings row on first use.
+                    await safety_service.async_get_safety_settings()
+                except Exception:
+                    # Settings that cannot be read fail every flag's check.
+                    to_check = active_flags
+                else:
+                    checked_count += skipped_count
+                    logger.info(
+                        "%d feature flag(s) have no safety threshold to check",
+                        skipped_count,
+                    )
+
+            # Check each remaining feature flag for safety issues
+            for feature_flag in to_check:
                 try:
                     # Get safety configuration for the feature flag
                     config = await safety_service.async_get_feature_flag_safety_config(

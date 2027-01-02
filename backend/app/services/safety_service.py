@@ -18,11 +18,11 @@ underneath them and are also handy in tests.
 
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import Text, and_, cast, func, or_
 from sqlalchemy.orm import Session
 
 from backend.app.core.logger import failure_detail
@@ -647,6 +647,46 @@ class SafetyService:
     # ------------------------------------------------------------------
     # Safety checks
     # ------------------------------------------------------------------
+
+    def flags_with_nothing_to_check(self) -> Set[UUID]:
+        """The ACTIVE flags whose check has no threshold to compare.
+
+        Monitoring is on and the metrics that apply are null or ``{}``: the
+        stored configuration's, or ``default_metrics`` for a flag with no
+        configuration. Such a flag is always healthy. Any other value is left
+        to the check, one that cannot be read included, so it still fails
+        there.
+
+        One query, of ids only: a configuration loaded here as an object would
+        stay in the session, and a later read of it would return these values
+        instead of the ones an operator saved since.
+        """
+        default_metrics = (
+            self.db.query(SafetySettings.default_metrics).limit(1).scalar_subquery()
+        )
+
+        def empty(metrics: Any) -> Any:
+            # SQL NULL, JSON null or {}; jsonb has one text for each of the two.
+            return func.coalesce(cast(metrics, Text), "null").in_(("null", "{}"))
+
+        rows = (
+            self.db.query(FeatureFlag.id)
+            .outerjoin(
+                FeatureFlagSafetyConfig,
+                FeatureFlagSafetyConfig.feature_flag_id == FeatureFlag.id,
+            )
+            .filter(
+                FeatureFlag.status == FeatureFlagStatus.ACTIVE,
+                or_(
+                    and_(FeatureFlagSafetyConfig.id.is_(None), empty(default_metrics)),
+                    and_(
+                        FeatureFlagSafetyConfig.enabled.is_(True),
+                        empty(FeatureFlagSafetyConfig.metrics),
+                    ),
+                ),
+            )
+        )
+        return {flag_id for (flag_id,) in rows}
 
     async def check_feature_flag_safety(
         self, feature_flag_id: UUID
