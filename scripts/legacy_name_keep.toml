@@ -556,6 +556,12 @@ count = 1
 reason = "K4: advisory-lock namespace; N-1 and N must take the same lock"
 
 [[keep]]
+path = "scripts/scale_load.py"
+literal = "experimently.scheduler."
+count = 1
+reason = "K4: advisory-lock namespace; it reads the locks the API takes"
+
+[[keep]]
 path = "backend/app/db/bootstrap.py"
 literal = "experimently.bootstrap."
 count = 1

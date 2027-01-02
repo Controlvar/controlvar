@@ -22,7 +22,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg2
@@ -224,6 +224,29 @@ def test_the_rows_an_evaluation_stores_are_the_ones_the_load_verdict_expects(
         "rule_match": 1,
         "all": 5,
     }
+
+
+def test_a_tick_that_is_still_running_is_read_from_its_lock(test_db, db_session):
+    """scale_load.py's own query, beside the row the API writes when a tick ends."""
+    from backend.app.core.scheduler_lock import scheduler_lock
+    from backend.app.models.scheduler_run import SchedulerRun
+
+    sl = _load("scale_load_for_preload", SCRIPT.with_name("scale_load.py"))
+    at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    ended = {"completed_at": at + timedelta(seconds=2), "status": "success"}
+    db_session.add(SchedulerRun(scheduler_name="metrics", started_at=at, **ended))
+    db_session.flush()
+    query = text(sl.TICKS_SQL.format(schema=SCHEMA))
+    since = datetime.now(timezone.utc).timestamp() * 1000 - 1000
+    with scheduler_lock("safety", engine=test_db) as acquired:
+        assert acquired
+        first, *_, last = db_session.execute(query).scalars().all()
+    assert first == "metrics|1767225600000|1767225602000|success"
+    name, began, end, status = last.split("|")
+    assert (name, end, status) == ("safety", "0", "running")
+    assert since <= int(began) <= since + 60_000
+    assert "|running" not in "".join(db_session.execute(query).scalars())
+    db_session.rollback()
 
 
 def test_it_refuses_a_partly_loaded_experiment(test_db, db_session, scale_ab):

@@ -13,6 +13,7 @@ actionlint covers the syntax in the lint job.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -233,7 +234,8 @@ def test_each_planted_defect_is_named(old, new, words):
 def test_the_dispatch_is_six_request_types_times_three_runs_seven_at_once():
     document = _load()
     inputs = document["on"]["workflow_dispatch"]["inputs"]
-    assert set(inputs) == {"mode", "scenarios", "repetitions", "image_branch"}
+    wanted = "mode scenarios repetitions image_branch load_steps"
+    assert list(inputs) == wanted.split()
     assert inputs["mode"]["type"] == "choice"
     assert inputs["mode"]["options"] == ["measure", "smoke", "load"]
     assert inputs["mode"]["default"] == "measure"
@@ -315,6 +317,20 @@ def test_the_load_mode_builds_the_branch_s_commit_and_always_ends_in_a_verdict()
     assert jobs["load-plan"]["if"] == (
         "github.event_name == 'workflow_dispatch' && inputs.mode == 'load'"
     )
+    method = json.loads((REPO_ROOT / "tests" / "scale" / "load.json").read_text())
+    inputs = document["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["load_steps"]["default"].split() == list(method["steps"])
+    assert inputs["repetitions"]["default"] == str(method["runs"])
+    for word in ("plan", "verdict"):
+        command, steps = f"scale_load.py {word} ", jobs[f"load-{word}"]["steps"]
+        (step,) = [s for s in steps if command in s.get("run", "")]
+        assert '--steps="$STEPS" --runs="$RUNS"' in step["run"]
+        assert step["env"]["STEPS"] == "${{ inputs.load_steps }}"
+        assert step["env"]["RUNS"] == "${{ inputs.repetitions }}"
+    asking = [n for n, s in _steps(document) if s.get("run", "").endswith(" --load")]
+    assert asking == ["load"]
+    # The longest job (prepare, wait, load, an API too busy to answer), and room.
+    assert jobs["load"]["timeout-minutes"] >= 12 + 15 + 11 + 5 + 15
     revision = "${{ needs.load-plan.outputs.revision }}"
     harness, source = [
         step["with"]

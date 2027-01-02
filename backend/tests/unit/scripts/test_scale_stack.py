@@ -566,6 +566,7 @@ def test_there_is_no_way_to_aim_it_at_another_target(work):
         "--help",
         "--work",
         "--http-port",
+        "--load",
         "--users",
         "--flags",
         "--events",
@@ -577,6 +578,15 @@ def test_there_is_no_way_to_aim_it_at_another_target(work):
 
 
 # -- up -------------------------------------------------------------------------
+
+
+def test_only_up_for_the_load_mode_adds_the_collection_log(work):
+    world = World()
+    assert _up(world, work) == 0
+    assert _up(world, work, "--load") == 0
+    plain, load = [c[0] for c in world.compose_calls() if "up" in c[0]]
+    assert plain == ss.compose_argv(work, "up", "-d")
+    assert load == [*plain[:-2], "-f", str(ss.LOAD_OVERRIDE_FILE), "up", "-d"]
 
 
 def test_up_writes_its_env_file_once_and_privately(work):

@@ -11,6 +11,7 @@ FakeWorld. Nothing here runs Docker, k6 or a stack.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import gzip
 import importlib.util
 import io
@@ -67,6 +68,7 @@ def test_the_committed_rates_and_limits():
         "gap_s": 10,
         "max_errors": 0,
         "max_dropped": 0,
+        "max_stolen_permille": None,
     }
     evaluations = {"p95": 80, "p99": 200}
     assert {name: step["limits_ms"] for name, step in steps.items()} == {
@@ -101,6 +103,7 @@ def test_the_committed_rates_and_limits():
         (lambda c: c.update(note="x"), "the keys are not"),
         (lambda c: c.update(runs=0), "runs is 1 to 9"),
         (lambda c: c.update(max_errors=-1), "max_errors is not a whole number"),
+        (lambda c: c.update(max_stolen_permille="5"), "neither a whole number nor"),
         (lambda c: c.update(steps={}), "steps is empty"),
         (
             lambda c: c["steps"]["evaluate"]["limits_ms"].clear(),
@@ -194,7 +197,26 @@ def _facts(config, name, rep) -> Dict[str, Any]:
         "stored_rows": _stored(_rows(config, name)),
         "scheduler_metrics": "present",
         "scheduler_ticks": fx.ticks(safety={"success": 2}),
+        "thread_siblings": fx.SMT,
+        "cpu_split": sl.layout(fx.SMT),
+        "window_ms": [1_000_000, 1_600_000],
+        "ticks": [METRICS, SAFETY],
+        "unclear": [],
+        "cpu": _cpu(3),
+        "pg_samples_ms_active_waiting_on_commit": [[1_000_000, 1, 0]] * 300,
     }
+
+
+METRICS, SAFETY = ([n, 1_000_000, 1_600_000, "success"] for n in ("metrics", "safety"))
+RULING = "NEEDS A RULING"
+NO_TICK = "no metrics tick started and ended inside the load"
+
+
+def _cpu(stolen, sampled=True):
+    thread = {"busy_permille": 500, "steal_permille": 0}
+    threads = dict.fromkeys(se.THREADS, thread)
+    threads["cpu1"] = {**thread, "steal_permille": stolen}
+    return {"sampled": sampled, "samples": 600, "cpu": {}, "threads": threads}
 
 
 def _write(directory: Path, facts, rows) -> None:
@@ -215,7 +237,7 @@ def jobs(config, tmp_path) -> Path:
     return base
 
 
-def _verdict(jobs: Path, revision: str = REVISION):
+def _verdict(jobs: Path, revision: str = REVISION, *chosen: str):
     out = jobs.parent / "verdict.json"
     said = io.StringIO()
     code = sl.main(
@@ -227,6 +249,7 @@ def _verdict(jobs: Path, revision: str = REVISION):
             str(out),
             "--revision",
             revision,
+            *chosen,
         ],
         sl.sr.Io(out=said),
     )
@@ -346,7 +369,10 @@ def test_whole_runs_within_the_limits_pass(jobs):
         ({"stored_rows": "one of another type"}, "evaluations sent store"),
         ({"stored_rows": None}, "stored rows None"),
         # The load the gate asks for was not there.
-        ({"scheduler_ticks": {}}, "no safety check finished during the run"),
+        ({"ticks": [METRICS]}, "no safety check finished during the run"),
+        ({"ticks": [METRICS, [*SAFETY[:2], 999_999, "success"]]}, "no safety check"),
+        ({"ticks": [METRICS, [*SAFETY[:2], 1_600_001, "success"]]}, "no safety check"),
+        ({"ticks": [METRICS, [*SAFETY[:3], "failed"]]}, "no safety check finished"),
         (
             {"scheduler_ticks": fx.ticks(safety={"success": 1, "failed": 1})},
             "failed scheduler ticks: safety",
@@ -367,6 +393,74 @@ def test_one_thing_wrong_in_one_run_fails_the_verdict(jobs, change, words):
     assert words in said and said.endswith("verdict: FAIL\n")
     # The other gate is judged on its own.
     assert found["steps"]["evaluate_and_polls"]["verdict"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "facts, words",
+    [
+        ({"ticks": [["metrics", 999_999, 1_100_000, "success"]]}, NO_TICK),
+        ({"ticks": [["metrics", 1_500_000, 1_600_001, "success"]]}, NO_TICK),
+        ({"ticks": [["metrics", 1_100_000, 0, "running"]]}, NO_TICK),
+        ({"ticks": [["safety", 1_100_000, 1_200_000, "success"]]}, NO_TICK),
+        ({"cpu": _cpu(0, sampled=False)}, "stolen CPU were not recorded"),
+        ({"cpu": {**_cpu(0), "samples": 8}}, "8 CPU samples in a 10 s window"),
+        ({"rows": _each(60, start_lag_us="9000")}, "started requests late"),
+        ({"rows": lambda rows: rows[:5]}, "evaluate_get: no request was measured"),
+        ({"cpu_split": runs.PE_SPLIT, "thread_siblings": fx.INTERLEAVED}, "the layout"),
+    ],
+)
+def test_a_run_that_says_nothing_about_the_api_is_invalid(jobs, facts, words):
+    _tamper(jobs / "load-job-evaluate-2", **facts)
+    code, found, said = _verdict(jobs)
+    states = [run["state"] for run in found["steps"]["evaluate"]["runs"]]
+    assert (code, states) == (1, ["valid", "INVALID", "valid"])
+    assert "evaluate run 2: INVALID; " in said and words in said
+
+
+@pytest.mark.parametrize(
+    "facts, state, usable",
+    [
+        ({"rep": 2, "api_restarts": 1}, "INVALID", False),
+        ({"api_restarts": 1, "unclear": ["x"]}, "MISS", False),
+        ({"api_restarts": 1, "ticks": [], "cpu": _cpu(0, False)}, "MISS", False),
+        ({"unclear": ["x"], "ticks": [], "cpu": _cpu(0, False)}, RULING, False),
+        ({"cpu": "not what it is"}, RULING, False),
+        ({"dropped": 9, "rows": _each(60, start_lag_us="9000")}, "valid", True),
+        ({"dropped": 9, "rows": lambda rows: rows[:5]}, "valid", True),
+        ({"stored_rows": dict.fromkeys(sl.STORED, 0)}, "valid", False),
+        ({"pg_samples_ms_active_waiting_on_commit": []}, "valid", True),
+    ],
+    ids="foreign restart dead ruling unread late none unstored waits".split(),
+)
+def test_the_first_thing_wrong_decides_what_a_run_is(jobs, facts, state, usable):
+    one = (jobs / "load-job-evaluate-1").rename(jobs.parent / "one")
+    _tamper(one, **facts)
+    code, found, said = _verdict(one, REVISION, "--steps=evaluate", "--runs=1")
+    (run,) = found["steps"]["evaluate"]["runs"]
+    assert (code, run["state"], run["usable"]) == (int(not usable), state, usable)
+    assert f"evaluate run 1: {state}; " in said
+    assert ("; only 0 samples of commit waits" in said) == ("pg_samples" in str(facts))
+
+
+def test_the_stolen_cpu_has_no_limit_until_one_is_set(jobs, config):
+    _tamper(jobs / "load-job-evaluate-2", cpu=_cpu(400))
+    code, _, said = _verdict(jobs)
+    assert "evaluate run 2: valid; API cpu0; PostgreSQL cpu1, nginx cpu1" in said
+    assert code == 0 and "stolen CPU 400 per mille (limit unset)" in said
+    facts = {**_facts(config, "evaluate", 2), "cpu": _cpu(400)}
+    found = sl.conditions({**config, "max_stolen_permille": 399}, facts, [])
+    said = "INVALID", ["stolen CPU: 400 per mille, at most 399"]
+    assert (found["state"], found["reasons"]) == said
+
+
+def test_fewer_runs_than_the_method_s_are_recorded_and_never_pass(jobs):
+    """One calibration job: its artifact lands straight in the path."""
+    one = (jobs / "load-job-evaluate-1").rename(jobs.parent / "one")
+    code, found, said = _verdict(one, REVISION, "--steps=evaluate", "--runs=1")
+    assert (code, found["verdict"]) == (0, "recorded"), said
+    assert found["steps"]["evaluate"]["runs"][0]["problems"] == []
+    found = _verdict(jobs, REVISION, "--steps=evaluate_and_polls")[1]
+    assert (found["verdict"], len(found["steps"])) == ("pass", 1)
 
 
 def test_slow_polls_fail_their_gate_and_leave_the_evaluations_gate(jobs):
@@ -402,6 +496,7 @@ def test_missing_results_fail(jobs, missing):
     assert code == 1
     assert found["steps"]["evaluate"]["verdict"] == "fail"
     assert "evaluate run 3: no results: the run did not finish" in said
+    assert "evaluate run 3: NEEDS A RULING; " in said
 
 
 @pytest.mark.parametrize(
@@ -422,9 +517,11 @@ def test_results_that_cannot_be_read_fail(jobs, name, data):
 
 
 def test_the_recorded_step_never_decides(jobs):
+    _tamper(jobs / "load-job-double-1", api_restarts=1)
+    assert _verdict(jobs)[0] == 0
     shutil.rmtree(jobs / "load-job-double-1")
     code, found, said = _verdict(jobs)
-    assert code == 0
+    assert (code, found["verdict"]) == (1, "pass")
     assert found["steps"]["double"]["verdict"] == "recorded"
     assert "double run 1: no results" in said
 
@@ -486,6 +583,42 @@ def test_two_dispatches_on_different_cpu_models_are_not_comparable(jobs, model):
     assert "::error::" not in said
 
 
+def test_single_runs_on_one_cpu_model_and_core_sharing_are_paired(jobs):
+    """Not as a whole, but run by run; the threads' numbers do not matter."""
+    unknown = jobs / "load-job-evaluate_and_polls-2"
+    _tamper(unknown, cpu_model="")
+
+    def change():
+        for directory in jobs.iterdir():
+            _tamper(directory, cpu_model="AMD EPYC 7763" * (directory != unknown))
+        model = "AMD EPYC 9V45 96-Core Processor"
+        for run, seen in (("evaluate-2", fx.INTERLEAVED), ("double-1", fx.NO_SMT)):
+            cores = {"thread_siblings": seen, "cpu_split": sl.layout(seen)}
+            _tamper(jobs / f"load-job-{run}", cpu_model=model, **cores)
+        _tamper(jobs / "load-job-evaluate_and_polls-1", cpu_model=model, ticks=[])
+        nothing = dict.fromkeys(sl.STORED, 0)
+        _tamper(jobs / "load-job-evaluate-3", cpu_model=model, stored_rows=nothing)
+        _tamper(jobs / "load-job-evaluate-1", cpu_model=model, unclear=["x"])
+
+    code, said = _compare(jobs, change)
+    assert code == 1 and "different CPU models" in said
+    assert "shared cores differently (2 physical cores, 4 physical cores)" in said
+    assert "not comparable: not every run was valid, with an API that" in said
+    assert [line for line in said.splitlines() if line.startswith("pair: ")] == [
+        "pair: evaluate, run 1 before and run 2 after, both on AMD EPYC 9V45 "
+        "96-Core Processor, 2 physical cores"
+    ]
+
+
+def test_runs_that_share_cores_as_the_others_do_are_comparable(jobs):
+    def renumber():
+        split = sl.layout(fx.INTERLEAVED)
+        for directory in jobs.iterdir():
+            _tamper(directory, thread_siblings=fx.INTERLEAVED, cpu_split=split)
+
+    assert _compare(jobs, renumber)[0] == 0
+
+
 def test_two_verdicts_of_one_commit_or_other_limits_are_not_comparable(
     jobs, config, monkeypatch
 ):
@@ -519,13 +652,57 @@ def test_the_publication_path_refuses_what_this_writes(jobs):
 # ---------------------------------------------------------------------------
 # run, in test_scale_run.py's fake world
 # ---------------------------------------------------------------------------
+CROSSED = {"cpu0": "0,3", "cpu1": "1-2", "cpu2": "1-2", "cpu3": "0,3"}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "siblings, threads",
+    [
+        (fx.SMT, "011123"),
+        (fx.INTERLEAVED, "022213"),
+        (CROSSED, "033312"),
+        (fx.NO_SMT, "011123"),
+    ],
+)
+def test_the_layout_follows_the_pairs_the_vm_reports(siblings, threads):
+    names = ("api", "postgres", "web", "redis", "pg_sampler", "generator")
+    split = sl.layout(siblings)
+    assert split == dict(zip(names, threads))
+    assert sl.sr.isolation_problems(split, siblings) == []
+
+
+@pytest.mark.parametrize(
+    "siblings",
+    [
+        dict.fromkeys(se.THREADS, "0-3"),
+        {"cpu0": "0-1", "cpu1": "0-1"},
+        {**fx.NO_SMT, "cpu2": "2-3", "cpu3": "2-3"},
+        {**fx.SMT, "cpu1": "1"},
+        {**fx.INTERLEAVED, "cpu1": "1,5", "cpu3": "3,7"},
+    ],
+)
+def test_threads_that_leave_the_generator_no_core_are_refused(siblings):
+    with pytest.raises(sl.Refused, match="no physical core is free for the load"):
+        sl.layout(siblings)
+
+
 class World(runs.FakeWorld):
     """FakeWorld, with a raw_metrics table: every evaluation k6 sends stores its
     rows, unless ``stores`` is False. ``drops`` and ``restarts`` happen during
-    the step, and ``fallbacks`` are counted in it."""
+    the step, and ``fallbacks`` are counted in it. The API's metrics ticks take
+    a second and come 15 minutes after each other's end. It started ``age`` seconds
+    ago. What breaks: ``unmoved`` and ``kept`` (a container stays where it was),
+    ``silent`` (no collections), ``dbless`` and ``crash`` (k6) from the step on."""
 
     def __init__(self, tmp, *, stores=True, drops=0, restarts=0, fallbacks=0, **world):
+        for name in "unmoved kept silent tickless reset early dbless crash".split():
+            setattr(self, name, world.pop(name, None))
+        age, self.pins = world.pop("age", 60), []
         super().__init__(tmp, **world)
+        self.cpus = {runs.ID[n]: "1" for n in runs.ID} | {runs.ID["api"]: "0"}
+        self.first_tick = self.now - age * 1000
+        self.ticks_ended.append(("safety", self.now, 950))
         self.stores, self.drops = stores, drops
         self.restarts, self.fallbacks = restarts, fallbacks
         # The preload's rows are there before anything is measured.
@@ -539,9 +716,13 @@ class World(runs.FakeWorld):
             sent = sl.sr.read_records((Path(out) / "k6.csv").read_text("utf-8"))
             for kind, count in _stored(sent).items():
                 self.stored[kind] += count
+        if f"SCALE_STEP={0 if self.early else 1}" in argv:
+            self.restart_count += self.restarts
+            if self.restarts or self.reset:
+                self.ticks_ended.clear()
         if "SCALE_STEP=1" in argv:
             self.stepped = True
-            self.restart_count += self.restarts
+            self.k6["code"] = self.crash or 0
             if self.drops:
                 summary = Path(out) / "summary.json"
                 counted = json.loads(summary.read_text("utf-8"))
@@ -549,16 +730,61 @@ class World(runs.FakeWorld):
                 self.k6["code"] = sl.sr.K6_THRESHOLDS_FAILED
         return ident
 
+    def io(self):
+        return dataclasses.replace(super().io(), pin=self.pins.append)
+
+    def read(self, path):
+        for name, ident in runs.ID.items():
+            if path == f"/proc/{runs.PIDS[ident]}/status":
+                cpus = "1" if name == self.kept else self.cpus[ident]
+                return f"Name:\tx\nCpus_allowed:\tf\nCpus_allowed_list:\t{cpus}\n"
+        return super().read(path)
+
+    def inspect(self, ref):
+        (seen,) = super().inspect(ref)
+        cpus = self.cpus.get(ref, seen["HostConfig"]["CpusetCpus"])
+        return [{**seen, "HostConfig": {"CpusetCpus": cpus}}]
+
+    def ticks(self):
+        rows, start = [], self.first_tick
+        while not self.tickless and start <= self.now:
+            ended = start + 1000 if start + 1000 <= self.now else 0
+            tick = f"{start}|{ended}|{'success' if ended else 'running'}"
+            rows += [f"metrics|{tick}", f"safety|{tick}"]
+            start += 1000 + sl.METRICS_EVERY_MS
+        return "\n".join(rows) + "\n"
+
     def run(self, argv, env):
         if argv[:3] == ["docker", "exec", runs.ID["postgres"]]:
             self.calls.append(list(argv))
+            if argv[-1] == sl.TICKS_SQL.format(schema=ss.SCHEMA):
+                return self.done(self.ticks())
             assert argv[-1] == sl.STORED_SQL.format(schema=ss.SCHEMA)
+            if self.dbless and self.stepped:
+                return self.done(code=2)
             return self.done("|".join(str(n) for n in self.stored.values()) + "\n")
+        if argv[:3] == ["docker", "update", "--cpuset-cpus"]:
+            if argv[4] != runs.ID.get(self.unmoved):
+                self.cpus[argv[4]] = argv[3]
+            return self.done(argv[4])
+        if argv[:2] == ["docker", "logs"] and argv[-1] == runs.ID["api"]:
+            self.calls.append(list(argv))
+            line = "" if self.silent else "{}\nscale-gc|1793600000000|54321\n"
+            return self.done(stderr=line)
+        if argv[:2] == ["docker", "logs"] and argv[-1] == runs.ID["postgres"]:
+            line = "2026-11-02 07:00:00 UTC [27] LOG:  checkpoint starting: time\n"
+            return self.done("ready\n", stderr=line)
         done = super().run(argv, env)
         if self.stepped and self.fallbacks and argv[-1].endswith("/metrics"):
             zero, some = b"fallbacks_total 0.0", b"fallbacks_total %d.0"
             done.stdout = done.stdout.replace(zero, some % self.fallbacks)
         return done
+
+
+@pytest.fixture(autouse=True)
+def _readings(monkeypatch):
+    """A reading every second of the fake clock, not of the real one."""
+    monkeypatch.setattr(sl.sr, "CpuSampler", runs.FakeSampler)
 
 
 def _measure(tmp_path, config, name="evaluate_and_polls", rep=1, **world):
@@ -614,6 +840,120 @@ def test_a_run_measures_the_step_and_its_files_are_what_the_verdict_reads(
     assert json.loads(variables[-1]["SCALE_MIX"]) == {"evaluate_get": 80, "ruleset": 20}
 
 
+def test_a_run_waits_for_a_metrics_tick_and_records_its_conditions(tmp_path, config):
+    code, out, seen = _measure(tmp_path, config, "evaluate", siblings=fx.INTERLEAVED)
+    assert code == 0, seen.out.getvalue()
+    facts, _ = sl.read_job(out)
+    found = sl.conditions(config, facts, [])
+    assert found["state"] == "valid" and "PostgreSQL cpu2" in found["layout"]
+    begin, end = facts["window_ms"]
+    assert end - begin == 10_000
+    assert [t[0] for t in facts["ticks"]] == ["metrics", "safety"] * 2
+    assert begin < facts["ticks"][2][1] < facts["ticks"][2][2] < end
+    assert facts["full_collections_ms_us"] == [[1793600000000, 54321]]
+    window = ["--since", sl.sr.utc(begin), "--until", sl.sr.utc(end)]
+    assert ["docker", "logs", *window, runs.ID["api"]] in seen.calls
+    assert len(facts["pg_samples_ms_active_waiting_on_commit"]) == 5
+    assert "checkpoint starting" in facts["checkpoints"][0]
+    assert facts["cpu"]["cpu"] == {"api": 400, "postgres": 200}
+    assert facts["cpu"]["threads"]["cpu0"]["steal_permille"] == 0
+    assert [w["at_ms"] for w in facts["cpu_every_10_s"]] == [begin]
+    started = [c for c in seen.calls if c[:3] == ["docker", "run", "-d"]]
+    pinned = {c[4]: c[c.index("--cpuset-cpus") + 1] for c in started}
+    assert pinned == {sl.sr.SAMPLER_NAME: "1", sl.sr.GENERATOR_NAME: "3"}
+    assert seen.pins == [1]
+    sql = (tmp_path / "scale-work" / "pg_sampler.sql").read_text("utf-8")
+    assert "wait_event IN ('WALSync', 'WALWrite')" in sql and "'IO'" not in sql
+
+
+@pytest.mark.parametrize(
+    "world, words",
+    [
+        ({"unmoved": "postgres"}, "PostgreSQL runs on cpu1 after docker update"),
+        ({"kept": "redis"}, "Redis runs on cpu1 and cpu2 after docker update"),
+        ({"nproc": 2}, "the VM has 2 hardware threads, not 4"),
+        ({"silent": True}, "start the stack with up --load"),
+        ({"tickless": True}, "no metrics tick has finished since the API started"),
+        ({"refused_at": 1}, "exited 7: curl: (7) Failed to connect"),
+    ],
+    ids="docker-forgot kernel-disagrees two-threads no-gc-log no-tick refused".split(),
+)
+def test_a_stack_that_would_not_be_measured_as_planned_is_refused(
+    tmp_path, config, capsys, world, words
+):
+    code, _, seen = _measure(tmp_path, config, siblings=fx.INTERLEAVED, **world)
+    assert code == (1 if "refused_at" in world else 2)
+    assert words in capsys.readouterr().err
+    assert runs_generator() not in [call[:5] for call in seen.calls]
+
+
+def test_the_wait_is_for_the_next_tick_the_load_can_still_contain(tmp_path, config):
+    """The one 10 s away is too near; the one after it is not."""
+    facts, _ = sl.read_job(_measure(tmp_path, config, "evaluate", age=891)[1])
+    assert len(facts["ticks"]) == 2 * 3
+    assert sl.conditions(config, facts, [])["state"] == "valid"
+
+
+@pytest.mark.parametrize(
+    "world, state, words",
+    [
+        ({"restarts": 1}, "MISS", "api_restarts: 1, at most 0"),
+        ({"restarts": 1, "early": True}, "MISS", "api_restarts: 1, at most 0"),
+        ({"refused_at": 2}, RULING, "after the load: docker exec"),
+        ({"silent_at": (2, 400_000)}, RULING, "did not answer /metrics within 300 s"),
+        ({"reset": True}, RULING, "after the load: metrics: scheduler_tick"),
+        ({"dbless": True}, RULING, "after the load: docker exec"),
+        ({"crash": 107}, RULING, "k6 exited 107"),
+    ],
+)
+def test_what_breaks_under_load_keeps_the_numbers_and_never_passes(
+    tmp_path, config, monkeypatch, world, state, words
+):
+    monkeypatch.setitem(runs.USAGE, "api", -1)
+    code, out, _ = _measure(tmp_path, config, name="evaluate", **world)
+    found = sl.verdict(config, REVISION, out.parent, {"evaluate": 1})
+    (run,) = found["steps"]["evaluate"]["runs"]
+    assert (code, run["state"], run["usable"]) == (0, state, False)
+    assert words in "; ".join(run["reasons"] + run["problems"])
+    assert run["requests"]["evaluate_get"]["requests"] > 800
+    assert sl.read_job(out)[0]["cpu"]["cpu"] == {"postgres": 200}
+
+
+def test_proc_stat_going_backwards_keeps_the_run_s_files(tmp_path, config, monkeypatch):
+    monkeypatch.setitem(runs.TICKS, "cpu0", [-v for v in runs.TICKS["cpu0"]])
+    code, out, _ = _measure(tmp_path, config, "evaluate")
+    found = sl.conditions(config, sl.read_job(out)[0], [])
+    assert (code, found["reasons"]) == (0, ["busy and stolen CPU were not recorded"])
+
+
+def test_the_pause_between_metrics_ticks_is_the_api_s():
+    from backend.app.core.metrics_scheduler import metrics_scheduler
+
+    assert metrics_scheduler.interval_minutes * 60_000 == sl.METRICS_EVERY_MS
+
+
+def test_the_api_s_python_logs_each_full_collection_and_no_other():
+    import yaml
+
+    compose = yaml.safe_load(ss.LOAD_OVERRIDE_FILE.read_text("utf-8"))
+    (mount,) = compose["services"].pop("api").pop("volumes")
+    source, target = mount.removesuffix(":ro").split(":")
+    assert compose == {"services": {}}
+    hook = (ss.COMPOSE_FILE.parent / source).resolve()
+    python = re.match(r"/opt/venv/lib/python([\d.]+)/site-packages/\w+\.pth$", target)
+    dockerfile = (REPO_ROOT / "backend" / "Dockerfile").read_text("utf-8")
+    assert f"ARG PYTHON_VERSION={python[1]}\n" in dockerfile
+    code = (
+        "import gc, site; gc.disable(); site.addsitedir(%r);"
+        "gc.collect(0); gc.collect(1); gc.collect(); gc.collect()" % str(hook.parent)
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True
+    )
+    assert len(sl._COLLECTION.findall(done.stderr)) == 2, done.stderr
+    assert done.stderr.count("\n") == 2
+
+
 @pytest.mark.parametrize(
     "world, fact, value, words",
     [
@@ -638,7 +978,7 @@ def test_what_goes_wrong_during_a_run_is_recorded_and_judged(
     facts, rows = sl.read_job(out)
     assert facts[fact] == value
     _, problems = sl.judge_run(config, "evaluate", 1, REVISION, facts, rows)
-    assert len(problems) == 1 and words in problems[0]
+    assert len(problems) == 1 + ("restarts" in world) and words in problems[-1]
 
 
 def test_the_rows_are_counted_around_the_step_and_not_during_it(tmp_path, config):
@@ -647,9 +987,9 @@ def test_the_rows_are_counted_around_the_step_and_not_during_it(tmp_path, config
     code, out, world = _measure(tmp_path, config, name="evaluate")
     assert code == 0
     order = [
-        "count" if call[:3] == ["docker", "exec", runs.ID["postgres"]] else "k6"
+        "count" if call[-1] == sl.STORED_SQL.format(schema=ss.SCHEMA) else "k6"
         for call in world.calls
-        if call[:3] == ["docker", "exec", runs.ID["postgres"]]
+        if call[-1] == sl.STORED_SQL.format(schema=ss.SCHEMA)
         or call[:5] == runs_generator()
     ]
     assert order == ["k6", "count", "k6", "count"]
@@ -686,7 +1026,7 @@ def test_a_run_outside_the_method_is_refused(tmp_path, config, capsys):
 # ---------------------------------------------------------------------------
 # plan, image, fixtures
 # ---------------------------------------------------------------------------
-def _plan(branch, answer="", code=0):
+def _plan(branch, answer="", code=0, *chosen):
     calls: List[List[str]] = []
 
     def run(argv, env):
@@ -694,7 +1034,7 @@ def _plan(branch, answer="", code=0):
         return subprocess.CompletedProcess(argv, code, answer.encode(), b"")
 
     out = io.StringIO()
-    status = sl.main(["plan", f"--branch={branch}"], sl.sr.Io(run=run, out=out))
+    status = sl.main(["plan", f"--branch={branch}", *chosen], sl.sr.Io(run, out=out))
     return status, out.getvalue(), calls
 
 
@@ -710,6 +1050,25 @@ def test_the_plan_is_every_run_and_the_branch_s_one_commit():
         ("double", 1),
     ]
     assert calls[0][-2:] == ["origin", "refs/heads/perf/x"]
+
+
+@pytest.mark.parametrize(
+    "chosen, jobs",
+    [
+        (["--steps=evaluate", "--runs=1"], "evaluate 1"),
+        (["--steps=evaluate double", "--runs=2"], "evaluate 1 evaluate 2 double 1"),
+        (["--steps=triple"], None),
+        (["--steps=evaluate evaluate"], None),
+        (["--runs=4"], None),
+        (["--runs=0"], None),
+    ],
+)
+def test_a_dispatch_chooses_its_steps_and_runs(chosen, jobs):
+    status, said, _ = _plan("x", f"{REVISION}\trefs/heads/x\n", 0, *chosen)
+    assert status == (0 if jobs else 2)
+    if jobs:
+        matrix = json.loads(said.splitlines()[0].removeprefix("matrix="))["include"]
+        assert " ".join(f"{j['step']} {j['rep']}" for j in matrix) == jobs
 
 
 @pytest.mark.parametrize(

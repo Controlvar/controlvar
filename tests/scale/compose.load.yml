@@ -1,0 +1,7 @@
+# `scale_stack.py up --load` only, on top of compose.scale.yml: the api's Python
+# logs each full garbage collection. Publication never uses this file. The path
+# is relative to deploy/compose, the first Compose file's directory.
+services:
+  api:
+    volumes:
+      - ../../tests/scale/gc_log.pth:/opt/venv/lib/python3.11/site-packages/scale_gc_log.pth:ro

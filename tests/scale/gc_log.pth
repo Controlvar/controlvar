@@ -1,0 +1,2 @@
+# One line on stderr for each full collection: when it ended (ms) and how long it took (us).
+import gc, os, time; gc.callbacks.append(lambda phase, info, now=time.time_ns, write=os.write, began=[0]: info["generation"] == 2 and (began.__setitem__(0, now()) if phase == "start" else write(2, b"scale-gc|%d|%d\n" % (now() // 10**6, (now() - began[0]) // 1000))))

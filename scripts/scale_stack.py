@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The scale harness's own Compose stack: up, fixtures and down (#1608).
 
-    python3 scripts/scale_stack.py up --work DIR [--http-port PORT]
+    python3 scripts/scale_stack.py up --work DIR [--http-port PORT] [--load]
     python3 scripts/scale_stack.py fixtures --work DIR --users N --events N \\
         --raw-metrics N
     python3 scripts/scale_stack.py down --work DIR
@@ -79,6 +79,8 @@ OVERRIDE_FILE = ROOT / "tests" / "scale" / "compose.scale.yml"
 GENERATE_ENV = ROOT / "deploy" / "compose" / "generate-env.sh"
 #: The self-hosted stack's own settings: never read, never written.
 SELFHOST_ENV_FILE = ROOT / "deploy" / "compose" / ".env"
+#: ``up --load`` only: the api logs its full garbage collections.
+LOAD_OVERRIDE_FILE = ROOT / "tests" / "scale" / "compose.load.yml"
 PRELOAD_SQL = ROOT / "tests" / "scale" / "preload.sql"
 
 #: The files ``docker compose`` looks for in a directory: a work directory
@@ -476,7 +478,7 @@ def check_real_requests(values: Mapping[str, str], io: Io) -> None:
         raise Failed("the stack is up but not as measured:\n  " + "\n  ".join(problems))
 
 
-def cmd_up(work: Path, port: Optional[int], io: Io) -> None:
+def cmd_up(work: Path, port: Optional[int], io: Io, load: bool = False) -> None:
     work.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not env_file(work).exists():
         if port is not None and not 1024 <= port <= 65535:
@@ -489,7 +491,8 @@ def cmd_up(work: Path, port: Optional[int], io: Io) -> None:
             f"this stack was set up on port {values.get('HTTP_PORT')}; to change "
             f"it, take it down and use a new --work directory"
         )
-    result = io.run(compose_argv(work, "up", "-d"), child_env())
+    extra = ("-f", str(LOAD_OVERRIDE_FILE)) if load else ()
+    result = io.run(compose_argv(work, *extra, "up", "-d"), child_env())
     if result.returncode != 0:
         raise Failed(f"docker compose up failed ({result.returncode})")
     wait_ready(values, io)
@@ -819,6 +822,9 @@ def parser() -> argparse.ArgumentParser:
                 type=int,
                 help=f"the stack's port on 127.0.0.1 (default {DEFAULT_HTTP_PORT})",
             )
+            command.add_argument(
+                "--load", action="store_true", help="for scale_load.py"
+            )
         if name == "fixtures":
             for option in ("--users", "--events", "--raw-metrics"):
                 command.add_argument(option, type=int, required=True)
@@ -837,7 +843,7 @@ def main(argv: Optional[Sequence[str]] = None, io: Optional[Io] = None) -> int:
     try:
         work = work_dir(args.work)
         if args.command == "up":
-            cmd_up(work, args.http_port, io)
+            cmd_up(work, args.http_port, io, args.load)
         elif args.command == "fixtures":
             cmd_fixtures(
                 work, args.users, args.events, args.raw_metrics, io, args.flags

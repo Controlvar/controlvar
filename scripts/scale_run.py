@@ -205,12 +205,15 @@ SAMPLER_APP = "scale-sampler"
 #: server's clock. It reads state, wait_event_type, wait_event, backend_type,
 #: pid and application_name only: never ``query``, and never a row value, which
 #: would select every column (PE-S22). A test pins the exact text.
+PG_IO_WAIT = (
+    "(wait_event_type = 'IO'\n"
+    "                        OR (wait_event_type = 'LWLock' AND wait_event LIKE 'WAL%'))"
+)
 PG_SAMPLER_SQL = (
     "SELECT 'scale-sample',\n"
     "       floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint,\n"
     "       count(*) FILTER (WHERE state = 'active'),\n"
-    "       count(*) FILTER (WHERE state = 'active' AND (wait_event_type = 'IO'\n"
-    "                        OR (wait_event_type = 'LWLock' AND wait_event LIKE 'WAL%')))\n"
+    f"       count(*) FILTER (WHERE state = 'active' AND {PG_IO_WAIT})\n"
     "FROM pg_stat_activity\n"
     "WHERE backend_type = 'client backend'\n"
     "  AND pid <> pg_backend_pid()\n"
@@ -1124,6 +1127,11 @@ class Measurement:
         self.fixtures = json.loads((work / "fixtures.json").read_text(encoding="utf-8"))
         self.variants = [v["name"] for v in self.fixtures["experiment"]["variants"]]
         self.started: List[str] = []
+        # Publication's fixed layout; scale_load.py sets its own.
+        self.generator_thread = GENERATOR_THREAD
+        self.sampler_thread = SAMPLER_THREAD
+        self.driver_thread = DRIVER_THREAD
+        self.sampler_sql = PG_SAMPLER_SQL
 
     # -- facts about the machine and the stack -----------------------------------
     def host(self, generator: str) -> Dict[str, Any]:
@@ -1245,7 +1253,7 @@ class Measurement:
         """The database sampler: a psql in the stack's own postgres image, on
         SAMPLER_THREAD, on the project's network. Returns (id, cpuset)."""
         sql = self.work / "pg_sampler.sql"
-        sql.write_text(PG_SAMPLER_SQL, encoding="utf-8")
+        sql.write_text(self.sampler_sql, encoding="utf-8")
         sql.chmod(0o644)
         postgres_env = container_env(self.docker.inspect(stack.ids["postgres"]))
         self.docker.call(["docker", "rm", "-f", SAMPLER_NAME], ok=(0, 1))
@@ -1257,7 +1265,7 @@ class Measurement:
                 "--name",
                 SAMPLER_NAME,
                 "--cpuset-cpus",
-                str(SAMPLER_THREAD),
+                str(self.sampler_thread),
                 "--network",
                 stack.network,
                 "-e",
@@ -1450,7 +1458,7 @@ class Measurement:
             "--name",
             GENERATOR_NAME,
             "--cpuset-cpus",
-            str(GENERATOR_THREAD),
+            str(self.generator_thread),
             "--network",
             stack.network,
             "--user",
@@ -1656,10 +1664,10 @@ class Measurement:
         stack = self.stack()
         intended = {
             **stack.split,
-            "pg_sampler": str(SAMPLER_THREAD),
-            "generator": str(GENERATOR_THREAD),
+            "pg_sampler": str(self.sampler_thread),
+            "generator": str(self.generator_thread),
         }
-        host = self.host(str(GENERATOR_THREAD))
+        host = self.host(str(self.generator_thread))
         problems = isolation_problems(intended, host["thread_siblings"])
         if host["nproc"] != len(se.THREADS):
             problems.append(
@@ -1668,7 +1676,7 @@ class Measurement:
             )
         if problems:
             raise Refused("; ".join(problems))
-        self.io.pin(DRIVER_THREAD)
+        self.io.pin(self.driver_thread)
         sampler_id, sampler_split = self.start_sampler(stack)
         stack.split["pg_sampler"] = sampler_split
         sut = stack.system_under_test

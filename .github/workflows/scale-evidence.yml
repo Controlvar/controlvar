@@ -24,6 +24,8 @@ name: Scale evidence
 # the name compose.yml gives it, starts the same stack, and measures one run
 # (scripts/scale_load.py run); `load-verdict` judges every run from its request
 # rows and fails unless each gate's runs are all there and within the limits.
+# `load_steps` and `repetitions` can ask for less, down to one job; a gate with
+# fewer runs than the file's is recorded, never passed.
 # The workflow, the harness and the limits are the dispatched ref's, never the
 # branch's. Nothing it uploads is for publication, and merge, render and
 # provenance refuse it.
@@ -56,7 +58,7 @@ on:
         required: false
         default: 'evaluate_get assign assign_returning track batch ruleset'
       repetitions:
-        description: 'Runs of each request type, 1 to 9 (publication needs the method file''s 3)'
+        description: 'Runs of each request type, 1 to 9 (publication needs the method file''s 3); mode=load: runs of each gate, 1 to 3'
         type: string
         required: false
         default: '3'
@@ -65,6 +67,11 @@ on:
         type: string
         required: false
         default: 'main'
+      load_steps:
+        description: 'mode=load only: the steps of tests/scale/load.json to run, space-separated'
+        type: string
+        required: false
+        default: 'evaluate evaluate_and_polls double'
   pull_request:
     paths:
       - 'tests/scale/**'
@@ -304,8 +311,10 @@ jobs:
         id: plan
         env:
           IMAGE_BRANCH: ${{ inputs.image_branch }}
+          STEPS: ${{ inputs.load_steps }}
+          RUNS: ${{ inputs.repetitions }}
         run: |
-          plan="$(python3 scripts/scale_load.py plan --branch="$IMAGE_BRANCH")"
+          plan="$(python3 scripts/scale_load.py plan --branch="$IMAGE_BRANCH" --steps="$STEPS" --runs="$RUNS")"
           printf '%s\n' "$plan"
           printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
 
@@ -313,7 +322,8 @@ jobs:
     name: load (${{ matrix.step }}, run ${{ matrix.rep }})
     needs: load-plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # At most about 45: 12 to prepare, 15 to wait, 11 of load, 5 for a busy API.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       max-parallel: 7
@@ -348,7 +358,7 @@ jobs:
             image-source
 
       - name: Start the harness's own stack
-        run: python3 scripts/scale_stack.py up --work "$RUNNER_TEMP/scale-work"
+        run: python3 scripts/scale_stack.py up --work "$RUNNER_TEMP/scale-work" --load
 
       - name: Load the fixtures
         run: python3 scripts/scale_load.py fixtures --work "$RUNNER_TEMP/scale-work"
@@ -401,9 +411,12 @@ jobs:
       - name: Judge every run against tests/scale/load.json
         env:
           REVISION: ${{ needs.load-plan.outputs.revision }}
+          STEPS: ${{ inputs.load_steps }}
+          RUNS: ${{ inputs.repetitions }}
         run: >-
           python3 scripts/scale_load.py verdict --jobs "$RUNNER_TEMP/load-jobs"
           --out "$RUNNER_TEMP/load-verdict/verdict.json" --revision "$REVISION"
+          --steps="$STEPS" --runs="$RUNS"
 
       - name: Upload the verdict (not for publication)
         if: always()
